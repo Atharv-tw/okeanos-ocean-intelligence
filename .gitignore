@@ -1,0 +1,27 @@
+*.pptx
+*.pdf
+*.xlsx
+~$*
+
+# --- data & artefacts (never commit) ---
+data/
+results/
+*.nc
+*.zarr
+*.npy
+*.npz
+checkpoints/
+wandb/
+
+# --- python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ipynb_checkpoints/
+
+# --- credentials ---
+.copernicusmarine/
+.cdsapirc
+.env

@@ -1,0 +1,112 @@
+"""Day-of-year climatology: the floor every model must clear.
+
+For each calendar day and depth, predict the mean temperature observed on that
+day-of-year across the training period. It uses no surface information at all,
+so anything that cannot beat it has learned nothing.
+
+This is deliberately the first thing in the repo that produces a number. A
+measured baseline is worth more in a submission than any claim.
+
+Usage
+-----
+    python -m okeanos.baselines.climatology
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import numpy as np
+
+from okeanos.evaluate import evaluate, report, save_curve
+from okeanos.grid import SPLITS
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DATA = REPO_ROOT / "data" / "processed"
+RESULTS = REPO_ROOT / "results"
+
+
+def _years(split: str) -> list[int]:
+    a, b = SPLITS[split]
+    return list(range(int(a[:4]), int(b[:4]) + 1))
+
+
+def _load(years: list[int]):
+    """Concatenate Y and t across whichever of `years` are on disk."""
+    Ys, ts = [], []
+    for y in years:
+        yp, tp = DATA / f"Y_{y}.npy", DATA / f"t_{y}.npy"
+        if yp.exists() and tp.exists():
+            Ys.append(np.load(yp))
+            ts.append(np.load(tp))
+    if not Ys:
+        return None, None
+    return np.concatenate(Ys), np.concatenate(ts)
+
+
+def _doy(times: np.ndarray) -> np.ndarray:
+    """Day-of-year 1..366 from datetime64[D]."""
+    years = times.astype("datetime64[Y]")
+    return ((times - years).astype(int) + 1)
+
+
+def fit(Y: np.ndarray, times: np.ndarray) -> np.ndarray:
+    """Return (367, n_depth, lat, lon) lookup indexed by day-of-year."""
+    n_depth, n_lat, n_lon = Y.shape[1:]
+    clim = np.full((367, n_depth, n_lat, n_lon), np.nan, dtype="float32")
+    doy = _doy(times)
+    for d in range(1, 367):
+        sel = doy == d
+        if sel.any():
+            clim[d] = np.nanmean(Y[sel], axis=0)
+    # Fill any day-of-year never observed with the overall mean.
+    overall = np.nanmean(Y, axis=0)
+    gaps = ~np.isfinite(clim)
+    clim[gaps] = np.broadcast_to(overall, clim.shape)[gaps]
+    return clim
+
+
+def predict(clim: np.ndarray, times: np.ndarray) -> np.ndarray:
+    return clim[_doy(times)]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--eval-split", default="val", choices=list(SPLITS))
+    args = ap.parse_args()
+
+    mask_p = DATA / "mask.npy"
+    mask = np.load(mask_p) if mask_p.exists() else None
+
+    Ytr, ttr = _load(_years("train"))
+    if Ytr is None:
+        raise SystemExit(
+            f"No processed training data in {DATA}.\n"
+            "Run:  python -m okeanos.data.download_glorys --years 2010 2012\n"
+            "then: python -m okeanos.data.build_dataset --years 2010 2012"
+        )
+    print(f"train: {Ytr.shape[0]} days")
+
+    Yev, tev = _load(_years(args.eval_split))
+    if Yev is None:
+        print(f"No data for '{args.eval_split}' split yet; scoring on train "
+              "(in-sample, for pipeline validation only).")
+        Yev, tev = Ytr, ttr
+
+    clim = fit(Ytr, ttr)
+    pred = predict(clim, tev)
+
+    res = evaluate(pred, Yev, mask)
+    print(report(res, name=f"climatology  [{args.eval_split}]"))
+
+    RESULTS.mkdir(exist_ok=True)
+    np.savez(RESULTS / "baseline_climatology.npz", **{
+        k: v for k, v in res.items() if isinstance(v, np.ndarray)
+    })
+    save_curve(res, RESULTS / "rmse_by_depth_climatology.png",
+               title="Climatology baseline")
+
+
+if __name__ == "__main__":
+    main()

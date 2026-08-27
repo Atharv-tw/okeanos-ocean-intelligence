@@ -1,0 +1,31 @@
+# Okeanos run configuration.
+# The grid itself is NOT configurable - it is fixed by the problem statement
+# and lives in src/okeanos/grid.py.
+
+stage: A          # A = GLORYS-derived inputs (bootstrap), B = real satellite inputs
+
+data:
+  years: [2010, 2012]
+  raw_dir: data/raw
+  processed_dir: data/processed
+
+model:
+  arch: unet
+  base_channels: 48
+  depth: 4
+  dropout: 0.1
+
+train:
+  epochs: 60
+  batch_size: 16          # fits a 16 GB T4; drop to 4 on a 4 GB laptop GPU
+  lr: 3.0e-4
+  weight_decay: 1.0e-5
+  amp: true
+  num_workers: 2
+  seed: 42
+  # Weight deeper levels up so the easy near-surface signal does not dominate.
+  depth_weighting: true
+
+eval:
+  split: val
+  save_figures: true
