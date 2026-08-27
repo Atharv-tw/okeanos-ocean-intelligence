@@ -4,8 +4,8 @@
 ~$*
 
 # --- data & artefacts (never commit) ---
-data/
-results/
+/data/
+/results/
 *.nc
 *.zarr
 *.npy
