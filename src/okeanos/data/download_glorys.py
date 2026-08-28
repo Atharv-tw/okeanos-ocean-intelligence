@@ -158,9 +158,11 @@ def main() -> None:
         check(years)
         return
 
-    print(f"GLORYS12V1 subset  |  {LAT_MIN}-{LAT_MAX}N  {LON_MIN}-{LON_MAX}E  |  0-{MAX_DEPTH:.0f} m")
-    print(f"variables: {', '.join(VARIABLES)}")
-    print(f"target:    {RAW_DIR}\n")
+    print(f"GLORYS12V1 subset  |  {LAT_MIN}-{LAT_MAX}N  {LON_MIN}-{LON_MAX}E")
+    print(f"  profile: {', '.join(PROFILE_VARS)}  (0-{MAX_DEPTH:.0f} m)")
+    print(f"  surface: {', '.join(SURFACE_VARS)}  (0-{SURFACE_DEPTH:.0f} m)")
+    print(f"  years:   {', '.join(str(y) for y in years)}")
+    print(f"  target:  {RAW_DIR}\n")
 
     for y in years:
         try:
