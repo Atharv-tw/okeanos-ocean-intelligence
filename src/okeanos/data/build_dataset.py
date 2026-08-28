@@ -47,8 +47,11 @@ SURFACE_FROM_GLORYS = {
 }
 N_CHANNELS = len(SURFACE_FROM_GLORYS)
 
-# Days processed per pass. Sized so peak RAM stays well under a GB: one block of
-# thetao at source resolution is block x 15 x 301 x 721 float32 (~98 MB at 30).
+# Days processed per pass. One block of thetao at source resolution is
+# block x 15 x 301 x 721 float32: ~391 MB at 30 days, against 4.75 GB for a
+# whole year. Interpolation needs working space on top of that, so 30 keeps the
+# peak comfortably inside the ~1.5 GB free while a download is running. Lower it
+# if the build is ever run alongside something heavier.
 BLOCK_DAYS = 30
 
 
