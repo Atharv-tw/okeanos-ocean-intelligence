@@ -108,3 +108,24 @@ def test_resolve_years_all_covers_every_split():
 
     years = dg.resolve_years(Args())
     assert years == list(range(2010, 2023))
+
+
+def test_explicit_year_order_is_preserved():
+    """Front-loading a validation year only works if the order survives."""
+    class Args:
+        all = False
+        split = None
+        years = None
+        year_list = [2010, 2020, 2011, 2012]
+
+    assert dg.resolve_years(Args()) == [2010, 2020, 2011, 2012]
+
+
+def test_explicit_year_list_is_deduped_without_sorting():
+    class Args:
+        all = False
+        split = None
+        years = None
+        year_list = [2010, 2020, 2010, 2011]
+
+    assert dg.resolve_years(Args()) == [2010, 2020, 2011]

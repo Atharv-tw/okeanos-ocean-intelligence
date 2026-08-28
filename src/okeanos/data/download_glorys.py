@@ -239,7 +239,11 @@ def resolve_years(args) -> list[int]:
         a, b = SPLITS[args.split]
         return list(range(int(a[:4]), int(b[:4]) + 1))
     if args.year_list:
-        return sorted(set(args.year_list))
+        # Preserve the given order - it is how you front-load a validation year
+        # so a scoreable baseline exists before the whole span finishes. Dedupe
+        # without sorting.
+        seen: set[int] = set()
+        return [y for y in args.year_list if not (y in seen or seen.add(y))]
     if args.years:
         return list(range(args.years[0], args.years[1] + 1))
     return [2010]
