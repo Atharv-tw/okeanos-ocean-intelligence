@@ -151,7 +151,12 @@ def fetch(year: int, kind: str, overwrite: bool = False) -> Path | None:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
     # Land on a temp name so an interrupted run cannot leave a file that a
     # later run would mistake for complete.
-    tmp = final.with_suffix(".nc.part")
+    #
+    # The temp name must still END in '.nc': copernicusmarine appends '.nc' to
+    # any output_filename lacking it, so '<name>.nc.part' would be written as
+    # '<name>.nc.part.nc' and the rename below would fail - after the download
+    # had already completed. '.part.nc' keeps the extension it wants.
+    tmp = final.with_suffix(".part.nc")
     cm = _require_toolbox()
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
