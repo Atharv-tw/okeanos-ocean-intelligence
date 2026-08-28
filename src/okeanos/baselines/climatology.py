@@ -32,6 +32,11 @@ def _years(split: str) -> list[int]:
     return list(range(int(a[:4]), int(b[:4]) + 1))
 
 
+def _available(split: str) -> list[int]:
+    """Years of `split` actually present on disk, not merely defined."""
+    return [y for y in _years(split) if (DATA / f"Y_{y}.npy").exists()]
+
+
 def _load(years: list[int]):
     """Concatenate Y and t across whichever of `years` are on disk."""
     Ys, ts = [], []
@@ -104,6 +109,22 @@ def main() -> None:
     np.savez(RESULTS / "baseline_climatology.npz", **{
         k: v for k, v in res.items() if isinstance(v, np.ndarray)
     })
+    # Recorded so the generated report can state how each number was produced.
+    import json
+    with (RESULTS / "baseline_climatology.json").open("w", encoding="utf-8") as fh:
+        json.dump({
+            "model": "climatology",
+            # The years actually on disk, not the full split definition - the
+            # ingest is still running and quoting unavailable years would
+            # misstate what produced these numbers.
+            "train_years": _available("train"),
+            "eval_split": args.eval_split,
+            "eval_years": _available(args.eval_split),
+            "n_training_days": int(Ytr.shape[0]),
+            "features": ["day_of_year", "location"],
+            "mean_rmse": res["rmse_mean"],
+            "mean_corr": res["corr_mean"],
+        }, fh, indent=2)
     save_curve(res, RESULTS / "rmse_by_depth_climatology.png",
                title="Climatology baseline")
 

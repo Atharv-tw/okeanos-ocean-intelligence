@@ -6,6 +6,7 @@
 # --- data & artefacts (never commit) ---
 /data/
 /results/
+!reports/
 *.nc
 *.zarr
 *.npy

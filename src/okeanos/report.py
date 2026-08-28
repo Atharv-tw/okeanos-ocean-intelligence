@@ -1,0 +1,342 @@
+"""Turn saved run outputs into durable, citable artifacts.
+
+`results/` holds raw per-run arrays and is disposable. `reports/` holds the
+curated output - figures and tables meant to be read, cited in the write-up, and
+committed - so a result can be reproduced and quoted months later without
+re-running anything.
+
+Two things are generated:
+
+* **Baseline comparison** - every model's skill by depth, as one overlaid figure
+  plus CSV and Markdown tables.
+* **Dataset characterisation** - the temperature profile and data availability
+  of the processed archive, which is what justifies the modelling choices.
+
+Usage
+-----
+    python -m okeanos.report                 # everything available
+    python -m okeanos.report --dataset-only
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from okeanos.grid import DEPTHS, N_DEPTH, SPLITS
+from okeanos.log import get
+
+log = get("report")
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATA = REPO_ROOT / "data" / "processed"
+RESULTS = REPO_ROOT / "results"
+REPORTS = REPO_ROOT / "reports"
+
+# Display name -> results stem. Order is the ladder from README ground rule 4:
+# each model must beat the one above it.
+MODELS = [
+    ("Climatology", "climatology"),
+    ("Ridge", "ridge"),
+    ("Gradient boosting", "gbm"),
+    ("U-Net", "unet"),
+]
+
+PALETTE = {
+    "Climatology": "#B0561A",
+    "Ridge": "#5A6E75",
+    "Gradient boosting": "#0E7C86",
+    "U-Net": "#21295C",
+}
+
+
+def _load_results() -> list[tuple[str, dict]]:
+    out = []
+    for label, stem in MODELS:
+        path = RESULTS / f"baseline_{stem}.npz"
+        if not path.exists():
+            continue
+        with np.load(path) as z:
+            out.append((label, {k: z[k] for k in z.files}))
+    return out
+
+
+def _meta(stem: str) -> dict:
+    path = RESULTS / f"baseline_{stem}.json"
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def _aggregates(rmse: np.ndarray, corr: np.ndarray) -> dict:
+    thermo = (DEPTHS >= 50.0) & (DEPTHS <= 200.0)
+    return {
+        "rmse_sub": float(np.nanmean(rmse[1:])),
+        "corr_sub": float(np.nanmean(corr[1:])),
+        "rmse_thermo": float(np.nanmean(rmse[thermo])),
+        "corr_thermo": float(np.nanmean(corr[thermo])),
+    }
+
+
+# --------------------------------------------------------------------------
+# baseline comparison
+# --------------------------------------------------------------------------
+def baseline_tables(found: list[tuple[str, dict]]) -> tuple[str, str]:
+    """Per-depth RMSE for every model, as (csv, markdown)."""
+    labels = [lab for lab, _ in found]
+
+    csv = ["depth_m," + ",".join(f"{lab}_rmse,{lab}_corr" for lab in labels)]
+    for i, d in enumerate(DEPTHS):
+        row = [f"{d:.0f}"]
+        for _, res in found:
+            row += [f"{res['rmse'][i]:.4f}", f"{res['corr'][i]:.4f}"]
+        csv.append(",".join(row))
+
+    md = ["| Depth (m) | " + " | ".join(f"{lab} RMSE" for lab in labels) + " |",
+          "|---:|" + "---:|" * len(labels)]
+    for i, d in enumerate(DEPTHS):
+        cells = " | ".join(f"{res['rmse'][i]:.3f}" for _, res in found)
+        marker = " **" if 50.0 <= d <= 200.0 else " "
+        md.append(f"|{marker}{d:.0f}{marker.strip() and '**' or ''} | {cells} |")
+    return "\n".join(csv), "\n".join(md)
+
+
+def baseline_figure(found: list[tuple[str, dict]], path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 6.8), sharey=True)
+    for label, res in found:
+        colour = PALETTE.get(label, "#333333")
+        axes[0].plot(res["rmse"], DEPTHS, "o-", color=colour, lw=2, ms=4, label=label)
+        axes[1].plot(res["corr"], DEPTHS, "o-", color=colour, lw=2, ms=4, label=label)
+
+    for ax, xlabel in ((axes[0], "RMSE (degC)  - lower is better"),
+                       (axes[1], "Correlation  - higher is better")):
+        ax.axhspan(50, 200, color="#B0561A", alpha=0.07)
+        ax.invert_yaxis()
+        ax.set_yscale("symlog", linthresh=100)
+        ax.set_yticks([0, 10, 30, 50, 100, 200, 300, 500, 700, 1000])
+        ax.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        ax.set_xlabel(xlabel)
+        ax.grid(alpha=0.25, lw=0.6)
+    axes[0].set_ylabel("depth (m)")
+    axes[0].legend(fontsize=9, frameon=False)
+    axes[1].text(axes[1].get_xlim()[0], 125, " thermocline", va="center",
+                 fontsize=8, color="#B0561A")
+
+    fig.suptitle("Subsurface temperature reconstruction skill by depth\n"
+                 "North Indian Ocean, validated out-of-sample", fontsize=12)
+    fig.tight_layout()
+    fig.savefig(path, dpi=170)
+    plt.close(fig)
+    log.info("figure -> %s", path)
+
+
+def write_baseline_report() -> bool:
+    found = _load_results()
+    if not found:
+        log.warning("no results in %s yet", RESULTS)
+        return False
+
+    REPORTS.mkdir(exist_ok=True)
+    csv, md_table = baseline_tables(found)
+    (REPORTS / "baseline_comparison.csv").write_text(csv + "\n", encoding="utf-8")
+    baseline_figure(found, REPORTS / "baseline_comparison.png")
+
+    stem_of = dict(MODELS)
+    lines = [
+        "# Baseline comparison",
+        "",
+        "Subsurface temperature reconstruction for the North Indian Ocean",
+        "(5-30 N, 45-105 E, 0.25 deg, daily), scored out-of-sample.",
+        "",
+        "## How to read these numbers",
+        "",
+        "**Compare models on the below-surface figure, not the all-levels mean.**",
+        "The 0 m target and the SST input are the same GLORYS field at 0.494 m -",
+        "bit-identical - so every model scores near-zero error there for free and",
+        "the all-levels mean is inflated by a level nobody predicted.",
+        "",
+        "The thermocline (50-200 m) column is where reconstruction carries",
+        "operational value: upper-ocean heat content for cyclone intensification,",
+        "and the thermal structure that drives fish aggregation.",
+        "",
+        "## Headline",
+        "",
+        "| Model | Below-surface RMSE | Below-surface r | Thermocline RMSE | Thermocline r |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for label, res in found:
+        a = _aggregates(res["rmse"], res["corr"])
+        lines.append(f"| {label} | {a['rmse_sub']:.3f} | {a['corr_sub']:.3f} | "
+                     f"{a['rmse_thermo']:.3f} | {a['corr_thermo']:.3f} |")
+
+    base = found[0]
+    ba = _aggregates(base[1]["rmse"], base[1]["corr"])
+    lines += ["", "## Improvement over climatology", "",
+              "| Model | Below-surface | Thermocline |", "|---|---:|---:|"]
+    for label, res in found[1:]:
+        a = _aggregates(res["rmse"], res["corr"])
+        lines.append(
+            f"| {label} | {100 * (ba['rmse_sub'] - a['rmse_sub']) / ba['rmse_sub']:+.1f}% | "
+            f"{100 * (ba['rmse_thermo'] - a['rmse_thermo']) / ba['rmse_thermo']:+.1f}% |")
+
+    lines += ["", "## RMSE by depth (degC)", "",
+              "Thermocline levels in bold.", "", md_table, "",
+              "## Method", ""]
+    for label, _ in found:
+        m = _meta(stem_of.get(label, ""))
+        if not m:
+            continue
+        lines.append(
+            f"- **{label}** - trained on {m.get('train_years')}, evaluated on "
+            f"{m.get('eval_years')} ({m.get('eval_split')}); "
+            f"{m.get('n_training_rows') or m.get('n_training_days', 0):,} "
+            f"{'sampled rows' if m.get('n_training_rows') else 'training days'}; "
+            f"features: {', '.join(m.get('features', []))}.")
+        if "feature_importance" in m:
+            top = sorted(m["feature_importance"].items(),
+                         key=lambda kv: -kv[1])[:5]
+            lines.append("  - top features: " +
+                         ", ".join(f"{k} {v:.3f}" for k, v in top))
+
+    lines += ["", "Full per-depth values: `baseline_comparison.csv`.", ""]
+    (REPORTS / "baseline_comparison.md").write_text("\n".join(lines), encoding="utf-8")
+    log.info("wrote %s", REPORTS / "baseline_comparison.md")
+    return True
+
+
+# --------------------------------------------------------------------------
+# dataset characterisation
+# --------------------------------------------------------------------------
+def _processed_years() -> dict[str, list[int]]:
+    out = {}
+    for split, (a, b) in SPLITS.items():
+        years = [y for y in range(int(a[:4]), int(b[:4]) + 1)
+                 if (DATA / f"X_{y}.npy").exists()]
+        if years:
+            out[split] = years
+    return out
+
+
+def write_dataset_report() -> bool:
+    if not (DATA / "mask.npy").exists():
+        log.warning("no processed data yet")
+        return False
+
+    REPORTS.mkdir(exist_ok=True)
+    mask = np.load(DATA / "mask.npy")
+    years = _processed_years()
+    train_years = years.get("train", [])
+    if not train_years:
+        log.warning("no processed training years yet")
+        return False
+
+    Y = np.load(DATA / f"Y_{train_years[0]}.npy", mmap_mode="r")
+    n = Y.shape[0]
+    idx = np.linspace(0, n - 1, min(60, n)).astype(int)   # sample across the year
+
+    mean_t = np.full(N_DEPTH, np.nan)
+    std_t = np.full(N_DEPTH, np.nan)
+    valid_frac = np.full(N_DEPTH, np.nan)
+    for d in range(N_DEPTH):
+        block = np.asarray(Y[idx, d])[:, mask]
+        mean_t[d] = np.nanmean(block)
+        std_t[d] = np.nanstd(block)
+        valid_frac[d] = np.isfinite(block).mean()
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 3, figsize=(13, 6), sharey=False)
+
+    axes[0].plot(mean_t, DEPTHS, "o-", color="#0E7C86", lw=2, ms=4)
+    axes[0].fill_betweenx(DEPTHS, mean_t - std_t, mean_t + std_t,
+                          color="#0E7C86", alpha=0.15)
+    axes[0].set_xlabel("temperature (degC)")
+    axes[0].set_ylabel("depth (m)")
+    axes[0].set_title("Mean profile +/- 1 s.d.", fontsize=10)
+
+    axes[1].plot(std_t, DEPTHS, "o-", color="#B0561A", lw=2, ms=4)
+    axes[1].set_xlabel("standard deviation (degC)")
+    axes[1].set_title("Variability - what a model must explain", fontsize=10)
+
+    axes[2].plot(100 * valid_frac, DEPTHS, "o-", color="#21295C", lw=2, ms=4)
+    axes[2].set_xlabel("valid ocean cells (%)")
+    axes[2].set_title("Data availability - bathymetry cuts deep levels", fontsize=10)
+
+    for ax in axes:
+        ax.axhspan(50, 200, color="#B0561A", alpha=0.07)
+        ax.invert_yaxis()
+        ax.set_yscale("symlog", linthresh=100)
+        ax.set_yticks([0, 10, 30, 50, 100, 200, 300, 500, 700, 1000])
+        ax.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        ax.grid(alpha=0.25, lw=0.6)
+
+    fig.suptitle(f"Processed archive characterisation - {train_years[0]}, "
+                 f"North Indian Ocean", fontsize=12)
+    fig.tight_layout()
+    fig.savefig(REPORTS / "dataset_characterisation.png", dpi=170)
+    plt.close(fig)
+
+    csv = ["depth_m,mean_temp_c,std_temp_c,valid_ocean_pct"]
+    for d in range(N_DEPTH):
+        csv.append(f"{DEPTHS[d]:.0f},{mean_t[d]:.3f},{std_t[d]:.3f},"
+                   f"{100 * valid_frac[d]:.2f}")
+    (REPORTS / "dataset_characterisation.csv").write_text("\n".join(csv) + "\n",
+                                                          encoding="utf-8")
+
+    lines = [
+        "# Processed archive characterisation", "",
+        f"Domain 5-30 N, 45-105 E at 0.25 deg. Grid {mask.shape[0]} x "
+        f"{mask.shape[1]} = {mask.size:,} cells, of which {int(mask.sum()):,} "
+        f"({100 * mask.mean():.1f}%) are ocean at the surface.", "",
+        "Years processed so far:", "",
+    ]
+    for split, ys in years.items():
+        lines.append(f"- **{split}**: {', '.join(str(y) for y in ys)}")
+    lines += [
+        "", "## Why the deep levels are harder than they look", "",
+        "Validity is depth-dependent. The surface mask is not sufficient: the",
+        "sea floor is shallower than 1000 m across much of the domain, so a",
+        "large share of surface-ocean cells have no target at depth. Any loss",
+        "or metric must test validity per level, not once in two dimensions.",
+        "", "## Profile", "",
+        "| Depth (m) | Mean (degC) | s.d. (degC) | Valid ocean (%) |",
+        "|---:|---:|---:|---:|",
+    ]
+    for d in range(N_DEPTH):
+        lines.append(f"| {DEPTHS[d]:.0f} | {mean_t[d]:.2f} | {std_t[d]:.2f} | "
+                     f"{100 * valid_frac[d]:.1f} |")
+    lines += [
+        "", "The standard-deviation column is the one that matters for",
+        "modelling: it peaks in the thermocline, which is both where the signal",
+        "lives and where every baseline is weakest.", "",
+    ]
+    (REPORTS / "dataset_characterisation.md").write_text("\n".join(lines),
+                                                         encoding="utf-8")
+    log.info("wrote %s", REPORTS / "dataset_characterisation.md")
+    return True
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--dataset-only", action="store_true")
+    ap.add_argument("--baselines-only", action="store_true")
+    args = ap.parse_args()
+
+    if not args.baselines_only:
+        write_dataset_report()
+    if not args.dataset_only:
+        write_baseline_report()
+
+
+if __name__ == "__main__":
+    main()

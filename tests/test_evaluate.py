@@ -79,3 +79,33 @@ def test_report_renders_every_depth(truth):
     assert "unit-test" in text
     for d in (0, 100, 1000):
         assert str(d) in text
+
+
+def test_surface_level_is_excluded_from_the_sub_aggregate(truth):
+    """The 0 m target is the SST input, so it must not flatter the headline.
+
+    Stage A takes SST from GLORYS thetao at its shallowest level, and the 0 m
+    target selects that same level - they are bit-identical. A model that is
+    perfect at 0 m and useless below it should look useless.
+    """
+    pred = truth + 3.0
+    pred[:, 0] = truth[:, 0]          # exactly right at the surface only
+
+    r = evaluate.evaluate(pred, truth)
+    assert np.isclose(r["rmse"][0], 0.0, atol=1e-5)
+    # The all-levels mean is dragged down by the free level...
+    assert r["rmse_mean"] < 3.0
+    # ...but the comparison metric is not fooled.
+    assert np.isclose(r["rmse_mean_sub"], 3.0, atol=1e-4)
+
+
+def test_thermocline_aggregate_covers_50_to_200m(truth):
+    """The band with operational value gets its own number."""
+    from okeanos.grid import DEPTHS
+    pred = truth.copy()
+    band = (DEPTHS >= 50.0) & (DEPTHS <= 200.0)
+    pred[:, band] += 2.0
+
+    r = evaluate.evaluate(pred, truth)
+    assert np.isclose(r["rmse_thermocline"], 2.0, atol=1e-4)
+    assert r["rmse_mean_sub"] < r["rmse_thermocline"]

@@ -62,24 +62,56 @@ def corr_by_depth(pred, true, mask=None) -> np.ndarray:
     return out
 
 
+# The shallowest target level is not a prediction. In Stage A the SST input is
+# GLORYS thetao at its shallowest level and the 0 m target selects that same
+# level, so the two are bit-identical and every model scores RMSE 0 there. Even
+# in Stage B, where SST comes from a separate satellite product, the 0 m target
+# is very nearly the input. Averaging it into a headline number flatters every
+# model equally and hides where the skill actually is.
+TRIVIAL_DEPTHS = 1                 # count of leading levels excluded from *_sub
+THERMOCLINE = (50.0, 200.0)        # where reconstruction has operational value
+
+
 def evaluate(pred, true, mask=None) -> dict:
-    """All three metrics, per depth, plus ocean-volume-agnostic means."""
+    """Per-depth metrics, plus aggregates that exclude the trivial surface level.
+
+    Report `rmse_mean_sub` rather than `rmse_mean` when comparing models: the
+    latter includes a level that is handed to every model for free.
+    """
     r = rmse_by_depth(pred, true, mask)
     b = bias_by_depth(pred, true, mask)
     c = corr_by_depth(pred, true, mask)
+
+    sub = slice(TRIVIAL_DEPTHS, None)
+    thermo = (THERMOCLINE[0] <= DEPTHS) & (THERMOCLINE[1] >= DEPTHS)
+
     return {
         "depths": DEPTHS,
         "rmse": r, "bias": b, "corr": c,
         "rmse_mean": float(np.nanmean(r)),
         "corr_mean": float(np.nanmean(c)),
+        # excluding the surface level that the SST input determines outright
+        "rmse_mean_sub": float(np.nanmean(r[sub])),
+        "corr_mean_sub": float(np.nanmean(c[sub])),
+        # the band that carries the operational value
+        "rmse_thermocline": float(np.nanmean(r[thermo])),
+        "corr_thermocline": float(np.nanmean(c[thermo])),
     }
 
 
 def report(results: dict, name: str = "model", baseline: dict | None = None) -> str:
     """Readable per-depth table. Pass a baseline to show skill gain."""
+    nan = float("nan")
     lines = [
-        f"\n{name}  |  mean RMSE {results['rmse_mean']:.3f} degC"
-        f"   mean r {results['corr_mean']:.3f}",
+        f"\n{name}",
+        f"  below-surface  RMSE {results.get('rmse_mean_sub', nan):.3f} degC"
+        f"   r {results.get('corr_mean_sub', nan):.3f}"
+        "     <- compare models on this",
+        f"  thermocline    RMSE {results.get('rmse_thermocline', nan):.3f} degC"
+        f"   r {results.get('corr_thermocline', nan):.3f}",
+        f"  all levels     RMSE {results['rmse_mean']:.3f} degC"
+        f"   r {results['corr_mean']:.3f}"
+        "     (includes the 0 m level the SST input determines)",
     ]
     head = f"{'depth (m)':>10} {'RMSE':>8} {'bias':>8} {'corr':>7}"
     if baseline is not None:
