@@ -1,0 +1,151 @@
+# Okeanos — working notes
+
+Subsurface ocean temperature reconstruction for **SIH26066** (Ministry of Earth
+Sciences), Smart India Hackathon 2026. Team **Okeanos**.
+
+Idea submission deadline: **20 September 2026.**
+
+Read `README.md` for what the project is. This file is for how to work in it.
+
+---
+
+## Environment
+
+**Always use the venv.** The global Python has a broken `fastapi`/`starlette`
+pair and no project deps.
+
+```bash
+.venv/Scripts/python.exe -m pytest tests -q
+.venv/Scripts/python.exe -m ruff check src tests
+.venv/Scripts/python.exe -m okeanos.data.ingest --all --check
+```
+
+Hardware this runs on, and what it constrains:
+
+| | | Consequence |
+|---|---|---|
+| RAM | **7.3 GB** (~1.5 GB free during ingest) | Never load a year into memory. Use `mmap_mode="r"` and block processing. |
+| GPU | GTX 1650, **4 GB VRAM** | Local runs are for debugging only. Batch sizes must fit 4 GB; target deploy is a 16 GB T4. |
+| Link | **~1.3 MB/s (~10 Mbps)** | The download is bandwidth-bound. Parallelism will not speed it up. |
+| Disk | ~75 GB free | Ingest streams: build a year, then free its raw NetCDF. |
+
+## Non-negotiable correctness rules
+
+These are the ways this class of project silently produces a number that cannot
+be reproduced. Violating any of them invalidates every result downstream.
+
+1. **Mask the loss and every metric over land.** `data/processed/mask.npy` marks
+   ocean cells. Unmasked, the model spends capacity predicting land and the
+   metrics are meaningless. `evaluate.py` takes a mask — pass it.
+2. **Split by time, never randomly.** Use `grid.SPLITS`. Adjacent days are
+   near-identical, so a shuffled split leaks and inflates every score.
+3. **Report skill per depth level.** A single aggregate number hides the shape
+   of the result: near-trivial at 0–10 m (SST gives it away), genuinely useful
+   in the thermocline (50–200 m), weak below ~500 m. Say this before a judge
+   does.
+4. **Beat the baselines in order** — climatology → ridge → gradient boosting →
+   the network. A model that cannot beat day-of-year climatology has learned
+   nothing.
+5. **Overfit one batch to ~zero loss** before any long training run. It proves
+   the loop is correct.
+6. **Normalisation statistics come from the training split only**, and travel
+   with the checkpoint.
+
+## `grid.py` is the single source of truth
+
+Domain, resolution, the 15 depth levels, channel order and the time splits all
+live in `src/okeanos/grid.py`. **Import them. Never redefine them.** The grid is
+101 × 241 = 24,341 cells; those numbers appear in the pitch deck and the tests
+pin them.
+
+## Stage A vs Stage B
+
+GLORYS12V1 contains both the surface fields and the depth profile, so one
+download yields inputs and targets together.
+
+- **Stage A** — GLORYS-derived inputs. Scaffolding to build the pipeline fast.
+  Scientifically circular (model input → model target). **Never present it as a
+  result.** It has **5** input channels (`STAGE_A_CHANNELS`), not the 7 in
+  `grid.INPUT_VARS`.
+- **Stage B** — real satellite inputs (OISST, DUACS, SMAP, ERA5) with GLORYS as
+  the training target only. This is the valid configuration and the one that
+  gets presented.
+
+Infer the input channel count from the data; do not hardcode 5 or 7.
+
+## Data contract
+
+`data/processed/`, per year:
+
+```
+X_<year>.npy   (n_days,  5, 101, 241)  float32   surface inputs
+Y_<year>.npy   (n_days, 15, 101, 241)  float32   temperature by depth
+t_<year>.npy   (n_days,)               datetime64[D]
+mask.npy       (101, 241)              bool      True = ocean
+```
+
+`X_<year>.npy` is written **last**; its presence marks a complete year.
+`data/` and `results/` are gitignored — never commit arrays.
+
+## Traps already hit here
+
+Each of these cost real time. They are pinned by tests in
+`tests/test_download_paths.py`; do not regress them.
+
+- **Libraries silently append extensions.** `np.save` adds `.npy` to any path
+  lacking it; `copernicusmarine` adds `.nc`. Both caused a temp file to be
+  written under an unexpected name and the atomic rename to fail — the second
+  one *after* a multi-GB download had completed. Write via explicit file
+  handles, and give temp paths the extension the library expects
+  (`x.part.npy`, `x.part.nc`).
+- **`copernicusmarine` preallocates the output file at full size**, then fills
+  it in place. File size tells you **nothing** about progress. Read the progress
+  bar, not `ls`.
+- **Unanchored `.gitignore` patterns.** `data/` matched `src/okeanos/data/` and
+  silently excluded source files from a commit. Anchor as `/data/`.
+- **pytest temp hoarding.** The synthetic-year fixture writes ~2 GB per run and
+  pytest retains old roots; this reached 15 GB. Fixtures must delete their tree
+  on teardown.
+- **Regrid after selecting depths, not before.** GLORYS ships 36 levels in
+  0–1100 m and we keep 15; interpolating first does 2.4× the work.
+
+## Conventions
+
+- **Logging, not `print`,** in library code: `log = get("name")` from
+  `okeanos.log`. Console plus rotating file, UTC. Tests are console-only via
+  `tests/conftest.py` — keep it that way so a test run cannot pollute a live
+  ingest log.
+- **Atomic writes.** Write to a temp path, verify, then rename. An interrupted
+  run must never leave a file a later run mistakes for complete.
+- **Resumable everything.** The ingest skips verified years; training must
+  checkpoint every epoch and support `--resume`. Free Colab sessions die without
+  warning.
+- **Retry network calls** with exponential backoff and jitter.
+- ruff, line length 100, config in `pyproject.toml`. CI runs lint + tests on
+  push.
+- Tests must not require the network or a GPU. The build path is covered by an
+  integration test over a synthetic GLORYS-shaped file — extend that pattern.
+
+## Git
+
+- **Commit messages must not mention Claude or carry any AI co-author trailer.**
+  This is explicit from the repo owner.
+- Explain *why* in the body, not just what. Match the existing history.
+- Do not push without being asked.
+
+## Long-running work
+
+A 13-year ingest takes roughly a day on this connection. It is unattended,
+resumable and retrying — rerun the same command and it skips completed years.
+
+**Do not kill python processes without checking what they are.** Killing the
+ingest costs hours.
+
+```bash
+.venv/Scripts/python.exe -m okeanos.data.ingest --all --check   # what is done
+tail -f logs/okeanos.log                                        # progress
+```
+
+Validation years are deliberately front-loaded (`--year-list 2010 2020 ...`) so
+a baseline can be scored out-of-sample long before the full span finishes.
+`--year-list` preserves the order you give it.
