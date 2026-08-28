@@ -160,3 +160,42 @@ def test_rebuild_is_skipped_when_already_processed(fake_year, monkeypatch):
     stamp = (fake_year / f"X_{YEAR}.npy").stat().st_mtime_ns
     assert bd.build_year(YEAR)                       # no-op
     assert (fake_year / f"X_{YEAR}.npy").stat().st_mtime_ns == stamp
+
+
+def test_exact_indices_found_when_grids_align():
+    """GLORYS is 1/12 deg and our target is 0.25 deg, so every target point is
+    a source point. Interpolating would compute an identity at great cost."""
+    src = np.linspace(5.0, 30.0, 301)
+    idx = bd._exact_indices(src, LAT)
+    assert idx is not None
+    assert len(idx) == len(LAT)
+    assert np.allclose(src[idx], LAT, atol=1e-9)
+    assert np.array_equal(idx, np.arange(0, 301, 3))
+
+
+def test_exact_indices_none_when_grids_do_not_align():
+    """A 0.5 deg source cannot supply our 0.25 deg midpoints, so we must
+    fall back to interpolation rather than silently snapping to neighbours."""
+    src = np.arange(5.0, 30.0001, 0.5)
+    assert bd._exact_indices(src, LAT) is None
+
+
+def test_indexing_and_interpolation_agree_on_an_aligned_grid():
+    """The fast path must return exactly what the slow path returned."""
+    xr_ = pytest.importorskip("xarray")
+    # linspace, not arange: the real GLORYS axes hit their endpoints exactly.
+    # With arange the accumulated float error leaves the last point a hair below
+    # 30.0, so .interp() puts NaN in the final row - a failure mode the indexing
+    # path does not have.
+    src_lat = np.linspace(5.0, 30.0, 301)
+    src_lon = np.linspace(45.0, 105.0, 721)
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(2, len(src_lat), len(src_lon))).astype("float32")
+    da = xr_.DataArray(
+        data, dims=("time", "latitude", "longitude"),
+        coords={"time": np.arange(2), "latitude": src_lat, "longitude": src_lon},
+    )
+    fast = bd._regrid(da).values
+    slow = da.interp(latitude=LAT, longitude=LON, method="linear").values
+    assert fast.shape == (2, N_LAT, N_LON)
+    assert np.allclose(fast, slow, atol=1e-5, equal_nan=True)

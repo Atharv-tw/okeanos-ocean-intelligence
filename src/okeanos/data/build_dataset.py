@@ -98,10 +98,42 @@ def _open(path: Path):
     return xr.open_dataset(path)
 
 
+def _exact_indices(src, target, tol=1e-6):
+    """Indices of `target` within `src`, or None if they do not coincide.
+
+    GLORYS is 1/12 deg on a grid whose points land exactly on our 0.25 deg
+    targets (0.25 / (1/12) = 3), so every target latitude and longitude is a
+    source point. Verified against the real files: max|src[::3] - target| = 0.
+    """
+    src = np.asarray(src)
+    target = np.asarray(target)
+    if src.size < target.size:
+        return None
+    idx = np.abs(src[None, :] - target[:, None]).argmin(axis=1)
+    if np.abs(src[idx] - target).max() > tol:
+        return None
+    return idx
+
+
 def _regrid(da):
-    """Interpolate a GLORYS field (1/12 deg) onto the 0.25 deg target grid."""
+    """Put a GLORYS field onto the 0.25 deg target grid.
+
+    Prefers exact indexing over interpolation. When the target points coincide
+    with source points - which they do for GLORYS - linear interpolation returns
+    those same values, so .interp() computes an identity at enormous cost:
+    xarray materialises the whole array through get_duck_array() and allocates
+    float64 corner weights on top, which exhausted memory on a real year even
+    with the input already blocked to 30 days. Indexing reads only the cells we
+    keep. Falls back to interpolation for any product whose grid does not align.
+    """
     lat_name = "latitude" if "latitude" in da.dims else "lat"
     lon_name = "longitude" if "longitude" in da.dims else "lon"
+
+    lat_idx = _exact_indices(da[lat_name].values, LAT)
+    lon_idx = _exact_indices(da[lon_name].values, LON)
+    if lat_idx is not None and lon_idx is not None:
+        return da.isel({lat_name: lat_idx, lon_name: lon_idx})
+
     return da.interp({lat_name: LAT, lon_name: LON}, method="linear")
 
 
