@@ -47,6 +47,10 @@ SURFACE_FROM_GLORYS = {
 }
 N_CHANNELS = len(SURFACE_FROM_GLORYS)
 
+# Days processed per pass. Sized so peak RAM stays well under a GB: one block of
+# thetao at source resolution is block x 15 x 301 x 721 float32 (~98 MB at 30).
+BLOCK_DAYS = 30
+
 
 def x_path(year: int) -> Path:
     return OUT_DIR / f"X_{year}.npy"
@@ -111,7 +115,16 @@ def _save_atomic(path: Path, arr: np.ndarray) -> None:
     tmp.replace(path)
 
 
-def build_year(year: int, overwrite: bool = False) -> bool:
+def build_year(year: int, overwrite: bool = False, block: int = BLOCK_DAYS) -> bool:
+    """Build one year's arrays, processing time in blocks.
+
+    A whole year cannot be held in memory. After depth selection the source
+    array is 365 x 15 x 301 x 721 float32 ~= 4.7 GB, and xarray's .interp()
+    materialises it, so a naive build needs more RAM than this class of machine
+    has. Instead the year is processed `block` days at a time and written
+    straight into a memory-mapped .npy, so peak RAM stays proportional to the
+    block rather than the year.
+    """
     prof = RAW_DIR / f"glorys_{year}_profile.nc"
     surf = RAW_DIR / f"glorys_{year}_surface.nc"
     missing = [p.name for p in (prof, surf) if not p.exists()]
@@ -125,55 +138,78 @@ def build_year(year: int, overwrite: bool = False) -> bool:
         return True
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    with _open(prof) as dp, _open(surf) as dsu:
-        depth_name = "depth" if "depth" in dp.dims else "deptht"
-
-        # --- target: temperature at the 15 requested depths ------------------
-        # Select depths BEFORE regridding. GLORYS ships 36 levels in 0-1100 m
-        # and we keep 15, so interpolating first would do 2.4x the work and
-        # throw most of it away.
-        tgt = dp["thetao"].sel({depth_name: DEPTHS}, method="nearest")
-        tgt = _regrid(tgt)
-        Y = tgt.transpose("time", depth_name, ...).values.astype("float32")
-
-        # --- inputs: SST from the profile file, the rest from the surface ----
-        channels = []
-        for gv in SURFACE_FROM_GLORYS:
-            da = dp[gv] if gv in dp.data_vars else dsu[gv]
-            if depth_name in da.dims:
-                da = da.isel({depth_name: 0})     # shallowest level ~0.494 m
-            channels.append(_regrid(da).values.astype("float32"))
-        X = np.stack(channels, axis=1)            # (time, channel, lat, lon)
-
-        times = dp["time"].values.astype("datetime64[D]")
-
     days = 366 if calendar.isleap(year) else 365
-    if not (len(times) == X.shape[0] == Y.shape[0] == days):
-        log.error("%d day-count mismatch: t=%d X=%d Y=%d, expected %d",
-                  year, len(times), X.shape[0], Y.shape[0], days)
-        return False
-    if Y.shape[1:] != (N_DEPTH, N_LAT, N_LON):
-        log.error("%d bad target shape %s", year, Y.shape)
-        return False
-    if X.shape[1:] != (N_CHANNELS, N_LAT, N_LON):
-        log.error("%d bad input shape %s", year, X.shape)
-        return False
 
-    # --- land mask, derived once from the surface target ---------------------
-    if not mask_path().exists():
-        mask = np.isfinite(Y[0, 0])
-        _save_atomic(mask_path(), mask)
-        ocean = int(mask.sum())
-        log.info("land mask written: %d ocean cells of %d (%.1f%%)",
-                 ocean, mask.size, 100 * ocean / mask.size)
+    x_tmp = x_path(year).with_suffix(".part.npy")
+    y_tmp = y_path(year).with_suffix(".part.npy")
+    for p in (x_tmp, y_tmp):
+        p.unlink(missing_ok=True)
 
-    _save_atomic(y_path(year), Y)
+    try:
+        with _open(prof) as dp, _open(surf) as dsu:
+            depth_name = "depth" if "depth" in dp.dims else "deptht"
+            n = dp.sizes["time"]
+            if n != days:
+                log.error("%d raw file has %d days, expected %d", year, n, days)
+                return False
+
+            times = dp["time"].values.astype("datetime64[D]")
+
+            # Preallocate on disk; each block is written in place.
+            Y = np.lib.format.open_memmap(
+                y_tmp, mode="w+", dtype="float32",
+                shape=(n, N_DEPTH, N_LAT, N_LON))
+            X = np.lib.format.open_memmap(
+                x_tmp, mode="w+", dtype="float32",
+                shape=(n, N_CHANNELS, N_LAT, N_LON))
+
+            for start in range(0, n, block):
+                sl = slice(start, min(start + block, n))
+
+                # Select depths BEFORE regridding. GLORYS ships 36 levels in
+                # 0-1100 m and we keep 15, so interpolating first would do 2.4x
+                # the work and throw most of it away.
+                tgt = dp["thetao"].isel(time=sl).sel(
+                    {depth_name: DEPTHS}, method="nearest")
+                Y[sl] = _regrid(tgt).transpose(
+                    "time", depth_name, ...).values.astype("float32")
+
+                for ci, gv in enumerate(SURFACE_FROM_GLORYS):
+                    src = dp if gv in dp.data_vars else dsu
+                    da = src[gv].isel(time=sl)
+                    if depth_name in da.dims:
+                        da = da.isel({depth_name: 0})   # shallowest ~0.494 m
+                    X[sl, ci] = _regrid(da).values.astype("float32")
+
+                if start % (block * 4) == 0:
+                    log.info("%d  %3d/%d days", year, sl.stop, n)
+
+            # --- land mask, derived once from the surface target -------------
+            if not mask_path().exists():
+                mask = np.isfinite(np.asarray(Y[0, 0]))
+                _save_atomic(mask_path(), mask)
+                ocean = int(mask.sum())
+                log.info("land mask written: %d ocean cells of %d (%.1f%%)",
+                         ocean, mask.size, 100 * ocean / mask.size)
+
+            nbytes = X.nbytes + Y.nbytes
+            Y.flush()
+            X.flush()
+            del Y, X                       # release the mappings before renaming
+    except Exception:
+        for p in (x_tmp, y_tmp):
+            p.unlink(missing_ok=True)
+        raise
+
     _save_atomic(t_path(year), times)
-    _save_atomic(x_path(year), X)   # last: its presence signals a complete year
+    y_tmp.replace(y_path(year))
+    x_tmp.replace(x_path(year))   # last: its presence signals a complete year
 
-    log.info("%d built X%s Y%s (%s)", year, X.shape, Y.shape,
-             human_bytes(X.nbytes + Y.nbytes))
+    if not processed_ok(year):
+        log.error("%d built arrays failed validation", year)
+        return False
+
+    log.info("%d built (%s)", year, human_bytes(nbytes))
     return True
 
 
