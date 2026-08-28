@@ -381,6 +381,30 @@ def test_overfit_mode_runs_end_to_end(processed_dir, tmp_path):
     assert np.isfinite(res["train_loss"])
 
 
+def test_overfit_actually_drives_the_loss_down(processed_dir, tmp_path):
+    """Ground rule 5, asserted rather than assumed.
+
+    Finiteness alone proves nothing: a loop whose gradients never reach the
+    weights, or whose optimizer never steps, still reports a finite loss
+    forever. The synthetic target is a smooth deterministic function of the
+    inputs, so a correct loop must collapse the loss on a single batch of it.
+    Anything short of a large drop means the wiring is broken, not that the
+    problem is hard.
+    """
+    brief = tr.train(_cfg(epochs=1, lr=1e-2),
+                     _args(data_dir=processed_dir, out_dir=tmp_path / "a",
+                           overfit_batches=1))["train_loss"]
+    long = tr.train(_cfg(epochs=120, lr=1e-2),
+                    _args(data_dir=processed_dir, out_dir=tmp_path / "b",
+                          overfit_batches=1))["train_loss"]
+
+    assert np.isfinite(brief) and np.isfinite(long)
+    assert long < brief * 0.2, (
+        f"loss barely moved: {brief:.5f} -> {long:.5f}. The training loop is "
+        "not learning; check that the optimizer steps and gradients flow."
+    )
+
+
 # --------------------------------------------------------------------------
 # metrics wiring
 # --------------------------------------------------------------------------
