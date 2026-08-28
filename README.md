@@ -45,21 +45,44 @@ download yields inputs and targets together.
 
 ## Setup
 
+Always work inside the virtual environment - the project pins its own stack and
+must not depend on whatever is installed globally.
+
 ```bash
+python -m venv .venv
+.venv/Scripts/activate          # Windows;  source .venv/bin/activate elsewhere
 pip install -r requirements.txt
 pip install -e .
-copernicusmarine login    # free account at marine.copernicus.eu
+copernicusmarine login          # free account at marine.copernicus.eu
 ```
 
 ## Running it
 
+`ingest` is the entry point: it downloads a year, builds its arrays, frees the
+raw NetCDF, then moves on. It is resumable - rerun it and it skips whatever is
+already complete.
+
 ```bash
-python -m okeanos.grid                                       # sanity-check the grid
-python -m okeanos.data.download_glorys --years 2010 2012     # fetch (subset server-side)
-python -m okeanos.data.download_glorys --check --years 2010 2022
-python -m okeanos.data.build_dataset --years 2010 2012       # NetCDF -> cached arrays
-python -m okeanos.baselines.climatology                      # first measurable result
+python -m okeanos.grid                          # sanity-check the grid
+python -m okeanos.data.ingest --all             # 2010-2022, streaming
+python -m okeanos.data.ingest --split train     # just the training years
+python -m okeanos.data.ingest --all --check     # what is on disk, download nothing
+python -m okeanos.baselines.climatology         # first measurable result
 ```
+
+Add `--keep-raw` to retain the NetCDF after building (needs ~6.3 GB per year).
+
+## Development
+
+```bash
+pytest tests -q            # 30 tests, ~70 s
+ruff check src tests
+pre-commit install
+```
+
+The build path is covered by an integration test that runs the real transform
+over a synthetic GLORYS-shaped file, so regridding, depth selection, channel
+order and the land mask are all verified without touching the network.
 
 ## Ground rules
 
@@ -84,15 +107,19 @@ negotiable.
 src/okeanos/
   grid.py                 the fixed grid, depths, channels, splits
   evaluate.py             RMSE / bias / correlation, per depth + the headline figure
+  log.py                  logging to console and rotating file
   data/
-    download_glorys.py    server-side subset of GLORYS12V1
+    ingest.py             download -> build -> free raw, resumable
+    download_glorys.py    server-side subset, retried and verified
     build_dataset.py      NetCDF -> cached arrays + land mask
   baselines/
     climatology.py        day-of-year climatology (the floor to beat)
   models/                 U-Net encoder-decoder
 configs/                  run configuration
+tests/                    unit + integration tests
 data/                     raw / interim / processed  (gitignored)
 results/                  metrics and figures        (gitignored)
+logs/                     ingest logs                (gitignored)
 ```
 
 ## Data sources

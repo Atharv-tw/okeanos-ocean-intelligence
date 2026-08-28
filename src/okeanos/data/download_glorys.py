@@ -1,79 +1,121 @@
-"""Download the GLORYS12V1 subset for the OceanEmbed domain.
+"""Download GLORYS12V1 subsets for the OceanEmbed domain.
 
-GLORYS12V1 carries BOTH the subsurface temperature we are trying to predict and
-surface fields (SST, salinity, SSH, currents). That makes it a Stage-A bootstrap:
-one download gives inputs *and* targets, so the whole pipeline can be built and
-debugged in days instead of waiting on four separate satellite products.
+GLORYS12V1 carries BOTH the subsurface temperature we predict and the surface
+fields, so one source bootstraps inputs and targets (Stage A) while the real
+satellite inputs are fetched separately (Stage B). Stage A is scaffolding: it is
+scientifically circular and must never be submitted as a final result.
 
-    Stage A (this script)  model-derived inputs -> model-derived targets.
-                           Scaffolding only. Scientifically circular, because
-                           the PS requires *satellite* inputs. Never submit it
-                           as a final result.
-    Stage B                real satellite inputs (OISST, DUACS, SMAP, ERA5),
-                           GLORYS kept only as the training target.
+Two requests per year, not one
+------------------------------
+Only ``thetao`` needs the full water column - it is the target. The other four
+are Stage-A *surface* inputs, so fetching them at every depth level is waste.
+Measured on a 3-day probe over the full domain:
 
-Product: GLOBAL_MULTIYEAR_PHY_001_030 (GLORYS12V1), 1/12 deg, 50 depth levels,
-daily, 1993 -> present.
+    combined   145 field-slices/day   189 MB / 399 s   ->  23.0 GB/year
+    split       40 field-slices/day    52 MB / 101 s   ->   6.3 GB/year
 
-Prerequisites
--------------
-    pip install copernicusmarine
-    copernicusmarine login        # free account, credentials cached to disk
+Robustness
+----------
+This runs unattended for days, so:
+  * every request is retried with exponential backoff;
+  * downloads land on a temp path and are renamed only after they validate,
+    so an interrupted run never leaves a half file that looks complete;
+  * a year already on disk is verified (variables present, day count right)
+    and skipped, making the whole job resumable.
 
 Usage
 -----
-    python -m okeanos.data.download_glorys --years 2010 2012
-    python -m okeanos.data.download_glorys --years 2010 2022 --check
+    python -m okeanos.data.download_glorys --split train
+    python -m okeanos.data.download_glorys --year-list 2010 2020
+    python -m okeanos.data.download_glorys --all --check
 """
 
 from __future__ import annotations
 
 import argparse
+import calendar
+import random
 import sys
+import time
 from pathlib import Path
 
-from okeanos.grid import LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
+from okeanos.grid import LAT_MAX, LAT_MIN, LON_MAX, LON_MIN, SPLITS
+from okeanos.log import get, human_bytes, human_time
+
+log = get("download")
 
 DATASET_ID = "cmems_mod_glo_phy_my_0.083deg_P1D-m"
 PRODUCT_ID = "GLOBAL_MULTIYEAR_PHY_001_030"
 
-# Two requests per year, not one.
-#
-# Only thetao needs the full water column - it is the prediction target. The
-# other four are Stage-A *surface* inputs, so pulling them at every depth level
-# is pure waste. Measured on a 3-day probe: one combined request fetches 145
-# field-slices per day (63 MB/day, 23 GB/year); splitting it fetches 40
-# (3.6x less). That is the difference between a 40-hour download and an 11-hour
-# one for three years.
 PROFILE_VARS = ["thetao"]                  # full column, 0-1100 m
 SURFACE_VARS = ["so", "zos", "uo", "vo"]   # top level only
 
 MAX_DEPTH = 1100.0   # past 1000 m so the deepest target level is bracketed
 SURFACE_DEPTH = 1.0  # GLORYS' shallowest level sits at ~0.494 m
 
+KINDS = {
+    "profile": (PROFILE_VARS, MAX_DEPTH),
+    "surface": (SURFACE_VARS, SURFACE_DEPTH),
+}
+
+MAX_ATTEMPTS = 5
+BACKOFF_BASE = 30.0   # seconds; doubled each attempt, plus jitter
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RAW_DIR = REPO_ROOT / "data" / "raw" / "glorys"
 
 
+# --------------------------------------------------------------------------- #
+# helpers
+# --------------------------------------------------------------------------- #
+
 def _require_toolbox():
     try:
-        import copernicusmarine  # noqa: F401
+        import copernicusmarine
     except ImportError:
         sys.exit(
             "copernicusmarine is not installed.\n"
-            "    pip install copernicusmarine\n"
+            "    pip install -r requirements.txt\n"
             "    copernicusmarine login"
         )
-    return __import__("copernicusmarine")
+    return copernicusmarine
 
 
-def year_path(year: int, kind: str = "profile") -> Path:
+def year_path(year: int, kind: str) -> Path:
     return RAW_DIR / f"glorys_{year}_{kind}.nc"
 
 
-def _fetch(cm, year: int, kind: str, variables: list[str], max_depth: float) -> Path:
-    out = year_path(year, kind)
-    out.parent.mkdir(parents=True, exist_ok=True)
+def days_in_year(year: int) -> int:
+    return 366 if calendar.isleap(year) else 365
+
+
+def verify(path: Path, year: int, kind: str) -> tuple[bool, str]:
+    """Check a downloaded file is complete and holds what we asked for.
+
+    Returns (ok, reason). A file that fails here is treated as absent.
+    """
+    if not path.exists():
+        return False, "missing"
+    if path.stat().st_size < 1_000_000:
+        return False, f"suspiciously small ({human_bytes(path.stat().st_size)})"
+    try:
+        import xarray as xr
+        with xr.open_dataset(path) as ds:
+            wanted = set(KINDS[kind][0])
+            missing = wanted - set(ds.data_vars)
+            if missing:
+                return False, f"missing variables: {', '.join(sorted(missing))}"
+            n = ds.sizes.get("time", 0)
+            if n != days_in_year(year):
+                return False, f"{n} days, expected {days_in_year(year)}"
+    except Exception as exc:                      # corrupt / truncated NetCDF
+        return False, f"unreadable: {type(exc).__name__}"
+    return True, "ok"
+
+
+def _subset(cm, year: int, kind: str, dest: Path) -> None:
+    """One request, written to `dest`. Raises on failure."""
+    variables, max_depth = KINDS[kind]
     cm.subset(
         dataset_id=DATASET_ID,
         variables=variables,
@@ -85,92 +127,156 @@ def _fetch(cm, year: int, kind: str, variables: list[str], max_depth: float) -> 
         end_datetime=f"{year}-12-31T23:59:59",
         minimum_depth=0.0,
         maximum_depth=max_depth,
-        output_filename=out.name,
-        output_directory=str(out.parent),
+        output_filename=dest.name,
+        output_directory=str(dest.parent),
         overwrite=True,
     )
-    return out
 
 
-def download_year(year: int, overwrite: bool = False) -> list[Path]:
-    """Fetch one calendar year as two server-side subsets. Returns file paths."""
+def fetch(year: int, kind: str, overwrite: bool = False) -> Path | None:
+    """Download one (year, kind), with retries. Returns the path, or None."""
+    final = year_path(year, kind)
+
+    if not overwrite:
+        ok, reason = verify(final, year, kind)
+        if ok:
+            log.info("%d %-7s already complete (%s) - skipping",
+                     year, kind, human_bytes(final.stat().st_size))
+            return final
+        if final.exists():
+            log.warning("%d %-7s on disk but invalid (%s) - refetching",
+                        year, kind, reason)
+            final.unlink()
+
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    # Land on a temp name so an interrupted run cannot leave a file that a
+    # later run would mistake for complete.
+    tmp = final.with_suffix(".nc.part")
     cm = _require_toolbox()
-    jobs = [
-        ("profile", PROFILE_VARS, MAX_DEPTH),
-        ("surface", SURFACE_VARS, SURFACE_DEPTH),
-    ]
-    paths = []
-    for kind, variables, max_depth in jobs:
-        out = year_path(year, kind)
-        if out.exists() and not overwrite:
-            print(f"  {year} {kind:7s} already present "
-                  f"({out.stat().st_size / 1e6:,.0f} MB) - skipping", flush=True)
-            paths.append(out)
-            continue
-        print(f"  {year} {kind:7s} requesting {', '.join(variables)} ...", flush=True)
-        out = _fetch(cm, year, kind, variables, max_depth)
-        print(f"  {year} {kind:7s} done ({out.stat().st_size / 1e6:,.0f} MB)", flush=True)
-        paths.append(out)
-    return paths
 
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        started = time.time()
+        try:
+            log.info("%d %-7s requesting %s (attempt %d/%d)",
+                     year, kind, ", ".join(KINDS[kind][0]), attempt, MAX_ATTEMPTS)
+            tmp.unlink(missing_ok=True)
+            _subset(cm, year, kind, tmp)
+
+            ok, reason = verify(tmp, year, kind)
+            if not ok:
+                raise RuntimeError(f"downloaded file failed verification: {reason}")
+
+            tmp.replace(final)
+            log.info("%d %-7s done: %s in %s", year, kind,
+                     human_bytes(final.stat().st_size),
+                     human_time(time.time() - started))
+            return final
+
+        except KeyboardInterrupt:
+            tmp.unlink(missing_ok=True)
+            raise
+        except Exception as exc:
+            log.warning("%d %-7s attempt %d failed: %s: %s",
+                        year, kind, attempt, type(exc).__name__, str(exc)[:160])
+            tmp.unlink(missing_ok=True)
+            if attempt == MAX_ATTEMPTS:
+                log.error("%d %-7s giving up after %d attempts",
+                          year, kind, MAX_ATTEMPTS)
+                return None
+            delay = BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(0, 10)
+            log.info("retrying in %s", human_time(delay))
+            time.sleep(delay)
+    return None
+
+
+def download_year(year: int, overwrite: bool = False) -> bool:
+    """Fetch both subsets for one year. True only if both succeeded."""
+    return all(fetch(year, kind, overwrite) is not None for kind in KINDS)
+
+
+def year_complete(year: int) -> bool:
+    return all(verify(year_path(year, k), year, k)[0] for k in KINDS)
+
+
+# --------------------------------------------------------------------------- #
+# reporting
+# --------------------------------------------------------------------------- #
 
 def check(years) -> None:
-    """Report which years are on disk without downloading anything."""
-    print(f"raw dir: {RAW_DIR}")
+    print(f"raw dir: {RAW_DIR}\n")
     total = 0.0
     complete = 0
     for y in years:
-        sizes = []
-        for kind in ("profile", "surface"):
+        cells = []
+        for kind in KINDS:
             p = year_path(y, kind)
-            sizes.append(p.stat().st_size / 1e6 if p.exists() else None)
-        got = [s for s in sizes if s is not None]
-        total += sum(got)
-        complete += len(got) == 2
-        cells = "  ".join(f"{k}:{'-' if s is None else format(s, ',.0f') + ' MB'}"
-                          for k, s in zip(("profile", "surface"), sizes))
-        print(f"  {y}  {cells}")
-    print(f"\n  on disk: {total:,.0f} MB   complete years: {complete}/{len(list(years))}")
+            ok, reason = verify(p, y, kind)
+            if p.exists():
+                total += p.stat().st_size
+            cells.append(f"{kind}:{'ok' if ok else reason}")
+        done = all(verify(year_path(y, k), y, k)[0] for k in KINDS)
+        complete += done
+        print(f"  {y}  {'OK ' if done else '   '} " + "  ".join(cells))
+    years = list(years)
+    print(f"\n  on disk: {human_bytes(total)}   complete: {complete}/{len(years)}")
+    if complete < len(years):
+        remaining = len(years) - complete
+        print(f"  estimated remaining: ~{remaining * 6.3:.0f} GB, "
+              f"~{remaining * 3.4:.0f} h at measured throughput")
+
+
+def resolve_years(args) -> list[int]:
+    if args.all:
+        lo = int(SPLITS["train"][0][:4])
+        hi = max(int(v[1][:4]) for v in SPLITS.values())
+        return list(range(lo, hi + 1))
+    if args.split:
+        a, b = SPLITS[args.split]
+        return list(range(int(a[:4]), int(b[:4]) + 1))
+    if args.year_list:
+        return sorted(set(args.year_list))
+    if args.years:
+        return list(range(args.years[0], args.years[1] + 1))
+    return [2010]
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument(
-        "--years", nargs=2, type=int, metavar=("START", "END"),
-        help="inclusive year range, e.g. --years 2010 2012",
-    )
-    ap.add_argument(
-        "--year-list", nargs="+", type=int, metavar="YEAR",
-        help="explicit years, e.g. --year-list 2010 2020 (train and val need not be contiguous)",
-    )
-    ap.add_argument("--overwrite", action="store_true", help="re-download existing files")
-    ap.add_argument("--check", action="store_true", help="report what is on disk, download nothing")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--all", action="store_true",
+                   help="every year across all splits (2010-2022)")
+    g.add_argument("--split", choices=list(SPLITS), help="one split's years")
+    g.add_argument("--years", nargs=2, type=int, metavar=("START", "END"))
+    g.add_argument("--year-list", nargs="+", type=int, metavar="YEAR")
+    ap.add_argument("--overwrite", action="store_true")
+    ap.add_argument("--check", action="store_true",
+                    help="report what is on disk, download nothing")
     args = ap.parse_args()
 
-    if args.year_list:
-        years = sorted(set(args.year_list))
-    elif args.years:
-        years = list(range(args.years[0], args.years[1] + 1))
-    else:
-        years = [2010, 2011, 2012]
+    years = resolve_years(args)
 
     if args.check:
         check(years)
         return
 
-    print(f"GLORYS12V1 subset  |  {LAT_MIN}-{LAT_MAX}N  {LON_MIN}-{LON_MAX}E")
-    print(f"  profile: {', '.join(PROFILE_VARS)}  (0-{MAX_DEPTH:.0f} m)")
-    print(f"  surface: {', '.join(SURFACE_VARS)}  (0-{SURFACE_DEPTH:.0f} m)")
-    print(f"  years:   {', '.join(str(y) for y in years)}")
-    print(f"  target:  {RAW_DIR}\n")
+    log.info("GLORYS12V1 | %.0f-%.0fN %.0f-%.0fE | years %s",
+             LAT_MIN, LAT_MAX, LON_MIN, LON_MAX,
+             ", ".join(str(y) for y in years))
 
-    for y in years:
-        try:
-            download_year(y, overwrite=args.overwrite)
-        except Exception as exc:  # keep going; one bad year should not stop the run
-            print(f"  {y}  FAILED: {exc}", file=sys.stderr)
+    started = time.time()
+    ok, failed = 0, []
+    for i, y in enumerate(years, 1):
+        log.info("--- year %d of %d: %d ---", i, len(years), y)
+        if download_year(y, overwrite=args.overwrite):
+            ok += 1
+        else:
+            failed.append(y)
 
-    print("\nnext: python -m okeanos.data.build_dataset")
+    log.info("finished: %d/%d years in %s", ok, len(years),
+             human_time(time.time() - started))
+    if failed:
+        log.error("failed years: %s", ", ".join(str(y) for y in failed))
+        sys.exit(1)
 
 
 if __name__ == "__main__":
