@@ -59,9 +59,14 @@ def _regrid(da):
 
 
 def build_year(year: int, overwrite: bool = False) -> bool:
-    src = RAW_DIR / f"glorys_{year}.nc"
-    if not src.exists():
-        print(f"  {year}  raw file missing ({src.name}) - run download_glorys first")
+    # The downloader splits each year into a full-column file (thetao) and a
+    # surface-only file (so, zos, uo, vo). See download_glorys for why.
+    prof = RAW_DIR / f"glorys_{year}_profile.nc"
+    surf = RAW_DIR / f"glorys_{year}_surface.nc"
+    missing = [p.name for p in (prof, surf) if not p.exists()]
+    if missing:
+        print(f"  {year}  raw file(s) missing: {', '.join(missing)}"
+              f" - run download_glorys first")
         return False
 
     x_out = OUT_DIR / f"X_{year}.npy"
@@ -70,24 +75,26 @@ def build_year(year: int, overwrite: bool = False) -> bool:
         return True
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    ds = _open(src)
-    depth_name = "depth" if "depth" in ds.dims else "deptht"
+    dp = _open(prof)
+    dsu = _open(surf)
+    depth_name = "depth" if "depth" in dp.dims else "deptht"
 
     # --- target: temperature at the 15 requested depths ----------------------
-    thetao = _regrid(ds["thetao"])
+    thetao = _regrid(dp["thetao"])
     tgt = thetao.sel({depth_name: DEPTHS}, method="nearest")
     Y = tgt.transpose("time", depth_name, ...).values.astype("float32")
 
-    # --- inputs: surface slice of each source variable -----------------------
+    # --- inputs: SST from the profile file, the rest from the surface file ---
     channels = []
-    for gv, name in SURFACE_FROM_GLORYS.items():
-        da = ds[gv]
+    for gv, _name in SURFACE_FROM_GLORYS.items():
+        da = dp[gv] if gv in dp else dsu[gv]
         if depth_name in da.dims:
-            da = da.isel({depth_name: 0})     # shallowest level ~0.5 m
+            da = da.isel({depth_name: 0})     # shallowest level ~0.494 m
         channels.append(_regrid(da).values.astype("float32"))
     X = np.stack(channels, axis=1)            # (time, channel, lat, lon)
 
-    times = ds["time"].values.astype("datetime64[D]")
+    times = dp["time"].values.astype("datetime64[D]")
+    assert len(times) == X.shape[0] == Y.shape[0], "profile/surface time mismatch"
 
     # --- land mask, derived once from the surface target ---------------------
     mask_path = OUT_DIR / "mask.npy"
@@ -104,7 +111,8 @@ def build_year(year: int, overwrite: bool = False) -> bool:
     np.save(x_out, X)
     np.save(OUT_DIR / f"Y_{year}.npy", Y)
     np.save(OUT_DIR / f"t_{year}.npy", times)
-    ds.close()
+    dp.close()
+    dsu.close()
 
     print(f"  {year}  X{X.shape}  Y{Y.shape}  "
           f"({(X.nbytes + Y.nbytes) / 1e6:,.0f} MB)")
@@ -113,17 +121,24 @@ def build_year(year: int, overwrite: bool = False) -> bool:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--years", nargs=2, type=int, metavar=("START", "END"),
-                    default=[2010, 2012])
+    ap.add_argument("--years", nargs=2, type=int, metavar=("START", "END"))
+    ap.add_argument("--year-list", nargs="+", type=int, metavar="YEAR")
     ap.add_argument("--overwrite", action="store_true")
     args = ap.parse_args()
+
+    if args.year_list:
+        years = sorted(set(args.year_list))
+    elif args.years:
+        years = list(range(args.years[0], args.years[1] + 1))
+    else:
+        years = [2010, 2011, 2012]
 
     print(f"channels (Stage A): {', '.join(STAGE_A_CHANNELS)}")
     print(f"depths: {N_DEPTH} levels, {DEPTHS[0]:.0f}-{DEPTHS[-1]:.0f} m")
     print(f"out: {OUT_DIR}\n")
 
     ok = 0
-    for y in range(args.years[0], args.years[1] + 1):
+    for y in years:
         ok += bool(build_year(y, overwrite=args.overwrite))
     print(f"\n{ok} year(s) ready")
 
