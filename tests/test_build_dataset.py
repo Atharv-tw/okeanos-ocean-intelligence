@@ -7,6 +7,7 @@ touching the network or waiting on a 6 GB download.
 """
 
 import calendar
+import shutil
 
 import numpy as np
 import pytest
@@ -77,6 +78,9 @@ def fake_year(tmp_path_factory):
         coords=coords_2d,
     )
 
+    # tmp_path_factory retains old roots across runs, and one synthetic year is
+    # ~2 GB of NetCDF plus arrays. Left alone, repeated runs quietly fill the
+    # disk, so this fixture cleans up after itself.
     root = tmp_path_factory.mktemp("glorys")
     raw, out = root / "raw", root / "processed"
     raw.mkdir()
@@ -89,7 +93,10 @@ def fake_year(tmp_path_factory):
         assert not bd.processed_ok(YEAR)
         assert bd.build_year(YEAR), "synthetic build failed"
         assert bd.processed_ok(YEAR)
-        yield out
+        try:
+            yield out
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
 
 
 def test_build_produces_correctly_shaped_arrays(fake_year):
