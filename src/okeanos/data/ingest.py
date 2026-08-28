@@ -19,6 +19,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
 import time
 
@@ -49,6 +50,33 @@ def drop_raw(year: int) -> int:
     if freed:
         log.info("%d freed %s of raw NetCDF", year, human_bytes(freed))
     return freed
+
+
+def ingest_year_isolated(year: int, keep_raw: bool = False,
+                         overwrite: bool = False) -> bool:
+    """Run one year in a child process, so its memory is reclaimed afterwards.
+
+    Measured over four years in one long-lived process: committed memory grew to
+    ~5.9 GB against 7.3 GB of physical RAM, free memory touched 0.2 GB, and the
+    process was heavily paged out - which slows the download as well as risking
+    an OOM. The allocations are inside the download toolbox and are not ours to
+    free, so the reliable fix is to let the year end with the process.
+
+    The child re-enters this module with a single --year-list entry, which is
+    also why the run stays resumable: it skips whatever is already complete.
+    """
+    cmd = [sys.executable, "-u", "-m", "okeanos.data.ingest",
+           "--year-list", str(year), "--no-isolate"]
+    if keep_raw:
+        cmd.append("--keep-raw")
+    if overwrite:
+        cmd.append("--overwrite")
+
+    log.info("%d starting isolated worker", year)
+    proc = subprocess.run(cmd, check=False)          # noqa: S603 - fixed argv
+    if proc.returncode != 0:
+        log.error("%d worker exited %d", year, proc.returncode)
+    return processed_ok(year)
 
 
 def ingest_year(year: int, keep_raw: bool = False, overwrite: bool = False) -> bool:
@@ -86,6 +114,9 @@ def main() -> None:
     g.add_argument("--year-list", nargs="+", type=int, metavar="YEAR")
     ap.add_argument("--keep-raw", action="store_true",
                     help="do not delete raw NetCDF after building")
+    ap.add_argument("--isolate", action=argparse.BooleanOptionalAction, default=True,
+                    help="run each year in its own process so memory is "
+                         "reclaimed between years (default: on)")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
@@ -99,15 +130,17 @@ def main() -> None:
             print(f"  {y}  {'OK' if processed_ok(y) else '-'}")
         return
 
-    log.info("ingest %d year(s): %s   keep_raw=%s",
-             len(years), ", ".join(str(y) for y in years), args.keep_raw)
+    log.info("ingest %d year(s): %s   keep_raw=%s  isolate=%s",
+             len(years), ", ".join(str(y) for y in years), args.keep_raw,
+             args.isolate)
 
     started = time.time()
     done, failed = [], []
     for i, y in enumerate(years, 1):
         log.info("=== [%d/%d] year %d ===", i, len(years), y)
         t0 = time.time()
-        if ingest_year(y, keep_raw=args.keep_raw, overwrite=args.overwrite):
+        runner = ingest_year_isolated if args.isolate else ingest_year
+        if runner(y, keep_raw=args.keep_raw, overwrite=args.overwrite):
             done.append(y)
             log.info("%d complete in %s", y, human_time(time.time() - t0))
         else:
