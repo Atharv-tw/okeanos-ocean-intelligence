@@ -17,15 +17,27 @@ model:
 
 train:
   epochs: 60
-  batch_size: 16          # fits a 16 GB T4; drop to 4 on a 4 GB laptop GPU
+  # Sized for the 4 GB laptop GPU, which is the machine that has to be able to
+  # reproduce a run. Accumulation keeps the effective batch at 16, so the T4
+  # only needs batch_size: 16 / accum_steps: 1 to train identically but faster.
+  batch_size: 4
+  accum_steps: 4
   lr: 3.0e-4
   weight_decay: 1.0e-5
+  grad_clip: 1.0
   amp: true
   num_workers: 2
   seed: 42
   # Weight deeper levels up so the easy near-surface signal does not dominate.
+  # alpha is the extra weight at 1000 m relative to the surface, before the
+  # weights are renormalised to mean 1.
   depth_weighting: true
+  depth_weight_alpha: 1.0
 
 eval:
   split: val
   save_figures: true
+  # Per-depth metrics hold prediction and truth in RAM. The full validation
+  # split is ~21 GB, so the reported table is computed on an evenly spread
+  # subsample that still covers the whole seasonal cycle.
+  metric_days: 60
