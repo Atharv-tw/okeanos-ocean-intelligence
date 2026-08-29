@@ -104,21 +104,41 @@ verified file on the target grid, resumably.
 **Why it matters.** A model in a notebook is not a deliverable. This is also
 what a "sovereign, deployable" claim in the pitch has to be backed by.
 
+**Where it sits.** Two things consume this service: the Track A viewer, for
+every slice and profile it draws, and the live demo. Agree the response shape
+with Track A on day one and both tracks can build in parallel.
+
 **Build** in `src/okeanos/api/`:
 
-- FastAPI service: `POST /predict` takes a date (or an uploaded surface field)
-  and returns the 15-level temperature field; `GET /health`; `GET /metadata`
-  reporting grid, depths and the loaded checkpoint.
-- A `Dockerfile` and `docker-compose.yml` that run it reproducibly.
+- FastAPI service, a `Dockerfile`, and `docker-compose.yml`.
 - Response caching, request validation, sane errors.
 
-You do **not** need a trained model to start. `okeanos.train.build_model`
-returns an untrained network of the right shape - build against that and swap in
-the real checkpoint later. `load_for_inference` in `train.py` already restores a
-model plus its normalisation statistics; read it, do not reimplement it.
+**Endpoint contract** - settle this with Track A before writing much:
 
-**Done when** the service starts from a checkpoint path, answers `/predict` with
-a correctly shaped field, and runs in Docker.
+| Endpoint | Takes | Returns |
+|---|---|---|
+| `GET /health` | - | liveness, loaded checkpoint path |
+| `GET /metadata` | - | grid bounds, 101x241 shape, the 15 depths, input channel names, checkpoint id, training years |
+| `GET /predict/{date}` | ISO date | 15 x 101 x 241 field for a date whose surface inputs are already on disk |
+| `POST /predict` | surface field, 5 or 7 x 101 x 241 | same shape out - the real capability, not tied to stored data |
+| `GET /profile/{date}` | date + `lat`, `lon` | 15 values, one per depth - what the viewer draws when someone clicks |
+
+Return `NaN` (JSON `null`) over land rather than a number. Take the ocean mask
+from `data/processed/mask.npy`.
+
+**Start without a trained model.** `okeanos.train.build_model(cfg, in_channels)`
+returns an untrained network of the correct shape. Build the whole service
+against that; when training finishes, only the checkpoint path changes.
+
+**The one thing that will silently ruin this.** Normalisation statistics must
+come *from the checkpoint*, never be recomputed. `load_for_inference` in
+`train.py` returns the model together with the exact `NormStats` it was trained
+with - use it, do not reimplement it. A service that normalises with the wrong
+statistics returns plausible, confidently wrong numbers and raises no error.
+
+**Done when** the service starts from a checkpoint path, answers every endpoint
+above with correctly shaped output, runs in Docker, and swapping the checkpoint
+path is the only change needed to serve the real model.
 
 ---
 
