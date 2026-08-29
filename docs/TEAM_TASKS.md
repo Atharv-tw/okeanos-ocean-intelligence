@@ -99,7 +99,14 @@ verified file on the target grid, resumably.
 
 ---
 
-## Track C - Inference API and packaging  (1 person)
+## Track C - Inference API and packaging  (DEFERRED)
+
+> **Not being staffed for now.** It is deployment polish, not a problem-statement
+> requirement, and Gap 2 (ARGO validation) is a better use of the person. Kept
+> here because the contract is settled and it can be picked up unchanged.
+
+<details>
+<summary>Spec (deferred)</summary>
 
 **Why it matters.** A model in a notebook is not a deliverable. This is also
 what a "sovereign, deployable" claim in the pitch has to be backed by.
@@ -141,6 +148,34 @@ above with correctly shaped output, runs in Docker, and swapping the checkpoint
 path is the only change needed to serve the real model.
 
 ---
+
+</details>
+
+## Track E - Independent ARGO validation  (1 person, critical path)
+
+**Why it matters.** The problem statement asks twice for validation against
+*independent observations*, and names ARGO specifically. We currently validate
+on held-out GLORYS years - a legitimate split, but GLORYS is the same product as
+the target, so the model has never been compared against a real measurement. A
+reviewer will notice. See `docs/PS_COMPLIANCE.md`, Gap 2.
+
+**Build** `src/okeanos/validate_argo.py`:
+
+- Fetch the Roemmich-Gilson gridded ARGO climatology (1 deg monthly, 2004-2022)
+  from `sio-argo.ucsd.edu/RG_Climatology.html`. Small compared to GLORYS.
+- Reconcile the mismatches honestly: ARGO is 1 deg where we are 0.25 deg, and
+  monthly where we are daily. Either aggregate our output to ARGO's grid and
+  cadence, or score at ARGO locations. Whichever you choose, write down why -
+  it will be asked about.
+- Reuse `okeanos.evaluate` for the metrics. Do not write new ones.
+- Record runs through `okeanos.history.record` so they appear in the reports.
+
+**Careful:** ARGO depths are pressure bins, not our 15 metre levels. Interpolate
+onto `grid.DEPTHS` and state the method.
+
+**Done when** `python -m okeanos.validate_argo` produces RMSE, bias and
+correlation per depth against real float observations, and the numbers appear in
+`reports/`.
 
 ## Track D - Deck, docs and demo  (1 person)
 
