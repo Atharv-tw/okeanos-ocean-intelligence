@@ -223,11 +223,23 @@ def check(years) -> None:
         complete += done
         print(f"  {y}  {'OK ' if done else '   '} " + "  ".join(cells))
     years = list(years)
-    print(f"\n  on disk: {human_bytes(total)}   complete: {complete}/{len(years)}")
-    if complete < len(years):
-        remaining = len(years) - complete
-        print(f"  estimated remaining: ~{remaining * 6.3:.0f} GB, "
-              f"~{remaining * 3.4:.0f} h at measured throughput")
+    years = list(years)
+    print(f"\n  raw on disk: {human_bytes(total)}   "
+          f"raw present: {complete}/{len(years)}")
+
+    # Raw files are deleted once their arrays are built, so "no raw" usually
+    # means finished rather than not started. Judging progress from raw alone
+    # reported "0/13 complete, ~44 h remaining" for a fully ingested archive.
+    from okeanos.data.build_dataset import processed_ok
+
+    outstanding = [y for y in years if not processed_ok(y)]
+    print(f"  processed:   {len(years) - len(outstanding)}/{len(years)}")
+    if outstanding:
+        print(f"  outstanding: {', '.join(str(y) for y in outstanding)}")
+        print(f"  estimated:   ~{len(outstanding) * 6.3:.0f} GB, "
+              f"~{len(outstanding) * 1.2:.0f} h at measured throughput")
+    else:
+        print("  nothing outstanding - archive complete")
 
 
 def resolve_years(args) -> list[int]:
