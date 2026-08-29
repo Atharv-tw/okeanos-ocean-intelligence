@@ -84,6 +84,17 @@ The build path is covered by an integration test that runs the real transform
 over a synthetic GLORYS-shaped file, so regridding, depth selection, channel
 order and the land mask are all verified without touching the network.
 
+## Documentation
+
+- [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) - findings, decisions and their
+  rationale, measured numbers, and every bug worth remembering. Start here if
+  you are writing up the project.
+- [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) - parallel workstreams and file
+  ownership.
+- [`CLAUDE.md`](CLAUDE.md) - environment, correctness rules, traps.
+- `reports/` - generated figures and tables, all reproducible with
+  `python -m okeanos.report`.
+
 ## Ground rules
 
 These are the ways this class of project quietly goes wrong. They are not

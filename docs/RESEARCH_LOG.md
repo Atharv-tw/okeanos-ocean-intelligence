@@ -1,0 +1,292 @@
+# Research log
+
+A running record of what was tried, what was found, and why each decision was
+made. Written to be read later by someone assembling a report or paper: numbers
+here are measured, not estimated, and where something was assumed it says so.
+
+Chronological within each section. Entries dated by UTC.
+
+---
+
+## 1. Problem and framing
+
+**Task.** Reconstruct the three-dimensional temperature field of the North
+Indian Ocean from surface observations alone.
+
+| | |
+|---|---|
+| Domain | 5–30 °N, 45–105 °E |
+| Resolution | 0.25°, daily |
+| Grid | 101 × 241 = **24,341 cells** |
+| Targets | 15 depth levels, 0 → 1000 m |
+| Inputs | 5 surface channels (Stage A); 7 planned (Stage B, adds winds) |
+| Training target | GLORYS12V1 reanalysis |
+| Splits | train 2010–19 · val 2020–21 · test 2022 |
+
+**Why the problem exists.** Subsurface temperature is measured almost entirely
+by ARGO floats — sparse in space and time. Satellites observe continuously but
+only the surface. The premise is that surface fields carry subsurface
+signatures through thermocline displacement, mesoscale eddies and vertical
+mixing, and that a network can learn that mapping.
+
+**Stage A vs Stage B.** GLORYS contains both the surface fields and the depth
+profile, so one download yields inputs and targets together. That is *Stage A* —
+scaffolding, and **scientifically circular**, because a model reanalysis is
+predicting itself. *Stage B* replaces the inputs with genuine satellite products
+(OISST, DUACS, SMAP, ERA5), keeping GLORYS only as the target. **Only Stage B is
+presentable.** Everything below is Stage A unless stated.
+
+---
+
+## 2. Findings
+
+### 2.1 The 0 m target is the SST input (2026-08-28)
+
+Ridge regression scored **RMSE exactly 0.000 and correlation exactly 1.000 at
+0 m**. That is not skill.
+
+Verified directly: `X[:, 0]` (SST) is **bit-identical** to `Y[:, 0]` (0 m
+temperature), `max|difference| = 0.0`. Both come from GLORYS `thetao` at its
+shallowest level (0.494 m) — the SST channel is `thetao.isel(depth=0)`, and the
+0 m target selects the nearest level, which is the same one.
+
+**Consequence.** Every model is handed one of fifteen levels for free, and any
+mean across depths is inflated by it. A model perfect at the surface and useless
+everywhere else would still post a respectable aggregate.
+
+**Handling.** Metrics now report three aggregates: all-levels (retained for
+completeness), **below-surface** (excludes 0 m — use this for comparison), and
+**thermocline** (50–200 m). A regression test asserts a model correct only at
+the surface scores as useless.
+
+**Carries into Stage B.** SST will come from OISST, a separate product, so the
+identity breaks — but OISST and GLORYS SST remain very highly correlated
+(GLORYS assimilates satellite SST), so the 0 m level stays near-trivial. Report
+it separately there too.
+
+### 2.2 Validity is depth-dependent (2026-08-28)
+
+The surface land mask marks **12,038 of 24,341 cells (49.5%) as ocean**. But
+data availability falls with depth as the sea floor rises:
+
+| Depth | Valid ocean cells |
+|---:|---:|
+| 0 m | 100% |
+| 100 m | 83.3% |
+| 500 m | 78.8% |
+| 1000 m | 75.9% |
+
+**Consequence.** A two-dimensional mask is insufficient. Roughly a quarter of
+surface-ocean cells have no target at 1000 m. Any loss or metric that masks only
+in (lat, lon) silently trains on and scores against absent data.
+
+**Handling.** The loss and all metrics test validity per level, not once in 2-D.
+
+### 2.3 Variability peaks in the thermocline — and so does error
+
+From the processed archive (2010, ocean cells only, 40 days sampled across the
+year):
+
+| Depth | Mean (°C) | s.d. (°C) |
+|---:|---:|---:|
+| 0 m | 28.69 | 1.81 |
+| 30 m | 28.21 | 1.80 |
+| 50 m | 27.46 | 2.04 |
+| **75 m** | 24.88 | **2.44** |
+| **100 m** | 23.36 | **2.49** ← peak |
+| 125 m | 19.43 | 2.19 |
+| 200 m | 15.77 | 1.70 |
+| 500 m | 10.86 | 1.18 |
+| 1000 m | 7.21 | 0.98 |
+
+Temperature falls monotonically 28.7 → 7.2 °C, with the sharp gradient between
+75 and 200 m. **Variability peaks at 100 m (s.d. 2.49 °C) and decays to
+0.98 °C at 1000 m** — a 2.5× range across the column.
+
+Compare against §2.4: every model's error also peaks at 100–125 m. The models
+are not failing at some arbitrary depth; they are failing where the variance
+is. This is why deep-level RMSE looks flattering — see the open question in §5.
+
+**This is the core scientific result so far:** the thermocline is simultaneously
+where the signal lives, where every model is weakest, and where the operational
+value sits (upper-ocean heat content for cyclone intensification; thermal
+structure driving fish aggregation). Surface levels are near-trivial because SST
+gives them away; deep levels are easy because they barely vary.
+
+### 2.4 Baseline ladder (2026-08-29, train 2010–13 · val 2020–21)
+
+| Model | Below-surface RMSE | r | Thermocline RMSE | r | vs climatology |
+|---|---:|---:|---:|---:|---:|
+| Climatology | 1.042 | 0.841 | 1.590 | 0.736 | — |
+| Ridge | 0.838 | 0.871 | 1.265 | 0.806 | +19.6% |
+| Gradient boosting | **0.637** | **0.929** | **0.984** | **0.890** | **+38.9%** |
+
+**Why ridge and GBM get lat/lon/day-of-year.** Climatology has location and
+day-of-year for free. Giving the regressors only the surface channels would have
+handicapped them and flattered whatever came next. Both receive the same five
+surface channels *plus* latitude, longitude and annual harmonics.
+
+**The bar for the network is 0.637, not 1.042.** Beating climatology proves
+little — it uses no surface information at all. Beating gradient boosting on
+identical inputs is the claim that matters.
+
+### 2.5 Baselines strengthen as the archive grows
+
+Climatology, evaluated out-of-sample, as training years accumulate:
+
+| Train years | Below-surface RMSE | Thermocline RMSE |
+|---:|---:|---:|
+| 2 (2010–11) | 1.146 | 1.769 |
+| 4 (2010–13) | 1.042 | 1.590 |
+
+A climatology built from more years is a *harder* baseline. Any improvement
+figure quoted against a two-year baseline overstates the model. Re-run all
+models together before quoting anything.
+
+### 2.6 Sea-level anomaly is the second most informative input
+
+Gradient-boosting feature importance, averaged over depth levels:
+
+| Feature | Importance |
+|---|---:|
+| sst | 0.327 |
+| **sla** | **0.221** |
+| lon | 0.182 |
+| sss | 0.100 |
+| lat | 0.099 |
+
+SLA ranking second is physically meaningful rather than incidental: sea-surface
+height responds to thermocline displacement, which is exactly the mechanism the
+project claims to exploit. This is empirical support for the premise, from a
+model that was given no physics.
+
+### 2.7 The target grid is an exact subset of the source (2026-08-28)
+
+GLORYS is 1/12°; the target is 0.25° — exactly 3×. Measured on the real file:
+`max|source[::3] − target| = 0.0` on **both** axes; source and target share
+endpoints.
+
+**Consequence.** Linear interpolation at points that coincide with source points
+returns those values unchanged: `.interp()` was computing an identity at great
+cost. Replacing it with integer indexing is numerically identical, and took the
+build from *exhausting 7.3 GB of RAM* to **15 seconds**.
+
+A second reason to prefer indexing emerged while testing: when a source axis
+ends a hair below its target endpoint through accumulated float error,
+`.interp()` emits NaN along the domain edge. Indexing does not.
+
+---
+
+## 3. Method and engineering decisions
+
+### 3.1 Split the download by variable role
+
+Only `thetao` needs the full water column; the other four are *surface* inputs.
+Requesting all five at all depths fetched 145 field-slices per day where 40
+would do. Measured on a 3-day probe over the full domain:
+
+| | slices/day | 3-day probe | per year |
+|---|---:|---:|---:|
+| Combined request | 145 | 189 MB / 399 s | 23.0 GB, 13.5 h |
+| Split request | 40 | 52 MB / 101 s | **6.3 GB, 3.4 h** |
+
+3.6× less data, 4× less wall time.
+
+### 3.2 Stream the ingest
+
+Holding thirteen raw years at once needs ~82 GB. Processing each year as it
+lands — download, build, free the raw — keeps peak usage to one raw year
+(~5.9 GB) plus the processed arrays (678 MB/year). Also means an interrupted run
+keeps everything already finished.
+
+### 3.3 Block the build in time
+
+After depth selection a year is 365 × 15 × 301 × 721 float32 ≈ **4.75 GB**, and
+`xarray.interp()` materialises it. On a 7.3 GB machine with ~1.5 GB free that is
+fatal. Processing 30 days at a time into a memory-mapped `.npy` bounds peak
+memory at ~391 MB.
+
+### 3.4 One process per year
+
+A single long-lived ingest grew to **~5.9 GB committed** after four years, drove
+free memory to **0.2 GB**, and thrashed. The allocations are inside the download
+toolbox, so freeing them directly is not available; ending the process with the
+year is. Each year now runs in a child process.
+
+### 3.5 Front-load a validation year
+
+`--all` runs chronologically, which puts the validation years last — meaning no
+out-of-sample score until the entire span finishes. Ordering the ingest
+`2010, 2020, 2011, 2012, 2021, …` made a scoreable baseline available in hours
+instead of a day.
+
+### 3.6 Measured throughput
+
+| | |
+|---|---|
+| Link capacity | ~1.3 MB/s (~10 Mbps), saturated |
+| Per year | ~1 h 50 m (profile ~1 h 30 m + surface ~10 m + build ~20 s) |
+| Raw per year | 5.9 GB (5.3 GB profile + 0.6 GB surface) |
+| Processed per year | 678 MB |
+
+Parallel downloads would not help: the connection, not the server, is the limit.
+
+---
+
+## 4. Bugs found, and what they teach
+
+Recorded because several are the kind that produce *plausible wrong numbers*
+rather than crashes.
+
+| # | Bug | How it would have shown up |
+|---|---|---|
+| 1 | `np.save` appends `.npy` to any path lacking it, so the atomic temp file was written as `x.npy.part.npy` and the rename failed | Would have killed the ingest on year one |
+| 2 | `copernicusmarine` appends `.nc` identically | Would have failed **after** each multi-GB download completed, burning all retries |
+| 3 | `.gitignore` pattern `data/` also matched `src/okeanos/data/` | Source files silently excluded from a commit |
+| 4 | `resolve_years` sorted an explicit year list | Front-loading a validation year silently had no effect |
+| 5 | `.interp()` materialised a whole year | MemoryError two hours into a download |
+| 6 | `--resume` discarded loss history | A run across three Colab sessions would keep only the last session's curve |
+| 7 | Overfit test asserted only `isfinite(loss)` | A loop with no gradient flow would have passed the check meant to catch exactly that |
+| 8 | Baselines scored on different eval sets after a year landed | A comparison table that looked clean and compared nothing |
+
+**Themes.** Two independent libraries silently append file extensions. Progress
+and completion are not the same thing — `copernicusmarine` preallocates output
+at full size, so file size says nothing about progress (this produced a wrong
+timing estimate before it was understood). And a test that asserts something
+weaker than its name implies is worse than no test.
+
+---
+
+## 5. Open questions
+
+- **Does the U-Net beat gradient boosting?** Untested. If it does not, the
+  honest conclusion is that this problem does not need deep learning at these
+  inputs and resolution — which is a publishable finding, not a failure.
+- **How much does Stage B cost in skill?** Real satellite inputs are noisier and
+  coarser than GLORYS surface fields. The drop from Stage A to Stage B is the
+  single most important unmeasured number in the project.
+- **Is SSS worth including?** Satellite salinity is coarse and noisy. An
+  ablation should decide it; feature importance already puts it fourth.
+- **Does spatial context help?** Ridge and GBM are per-cell. A convolutional
+  model sees neighbourhoods, and eddies are spatial structures — this is the
+  mechanism by which the network *should* win.
+- **Deep-level skill.** Below 500 m variance is low and all models look good in
+  RMSE terms. Whether that reflects skill or just low variance needs a
+  variance-normalised score.
+
+---
+
+## 6. Reproducing any number here
+
+```bash
+python -m okeanos.data.ingest --all --check    # what is on disk
+python -m okeanos.baselines.climatology
+python -m okeanos.baselines.regression --model ridge
+python -m okeanos.baselines.regression --model gbm
+python -m okeanos.report                       # rebuilds every figure and table
+```
+
+Artifacts land in `reports/`: `baseline_comparison.{png,md,csv}`,
+`dataset_characterisation.{png,md,csv}`, `run_history.md`,
+`skill_progression.png`. Raw per-run arrays and the append-only run history are
+in `results/`.
