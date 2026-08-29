@@ -18,16 +18,16 @@ and the thermal structure that drives fish aggregation.
 
 | Model | Below-surface RMSE | Below-surface r | Thermocline RMSE | Thermocline r |
 |---|---:|---:|---:|---:|
-| Climatology | 1.042 | 0.841 | 1.590 | 0.736 |
-| Ridge | 0.838 | 0.871 | 1.265 | 0.806 |
-| Gradient boosting | 0.637 | 0.929 | 0.984 | 0.890 |
+| Climatology | 1.019 | 0.851 | 1.550 | 0.753 |
+| Ridge | 0.834 | 0.872 | 1.258 | 0.808 |
+| Gradient boosting | 0.626 | 0.931 | 0.964 | 0.893 |
 
 ## Improvement over climatology
 
 | Model | Below-surface | Thermocline |
 |---|---:|---:|
-| Ridge | +19.6% | +20.4% |
-| Gradient boosting | +38.9% | +38.1% |
+| Ridge | +18.1% | +18.8% |
+| Gradient boosting | +38.5% | +37.8% |
 
 ## RMSE by depth (degC)
 
@@ -35,27 +35,27 @@ Thermocline levels in bold.
 
 | Depth (m) | Climatology RMSE | Ridge RMSE | Gradient boosting RMSE |
 |---:|---:|---:|---:|
-| 0 | 0.742 | 0.000 | 0.087 |
-| 5 | 0.736 | 0.153 | 0.159 |
-| 10 | 0.734 | 0.246 | 0.217 |
-| 20 | 0.786 | 0.495 | 0.368 |
-| 30 | 0.910 | 0.824 | 0.547 |
-| **50** | 1.182 | 1.153 | 0.784 |
-| **75** | 1.700 | 1.385 | 1.031 |
-| **100** | 1.905 | 1.451 | 1.095 |
-| **125** | 1.905 | 1.347 | 1.126 |
-| **150** | 1.616 | 1.205 | 1.027 |
-| **200** | 1.233 | 1.051 | 0.838 |
-| 300 | 0.577 | 0.783 | 0.506 |
-| 500 | 0.425 | 0.583 | 0.386 |
-| 700 | 0.427 | 0.568 | 0.394 |
-| 1000 | 0.457 | 0.484 | 0.434 |
+| 0 | 0.730 | 0.000 | 0.088 |
+| 5 | 0.724 | 0.153 | 0.157 |
+| 10 | 0.722 | 0.246 | 0.215 |
+| 20 | 0.773 | 0.495 | 0.366 |
+| 30 | 0.896 | 0.824 | 0.542 |
+| **50** | 1.163 | 1.152 | 0.769 |
+| **75** | 1.668 | 1.376 | 1.016 |
+| **100** | 1.866 | 1.444 | 1.078 |
+| **125** | 1.846 | 1.339 | 1.098 |
+| **150** | 1.564 | 1.196 | 1.000 |
+| **200** | 1.195 | 1.044 | 0.823 |
+| 300 | 0.564 | 0.779 | 0.503 |
+| 500 | 0.417 | 0.583 | 0.381 |
+| 700 | 0.420 | 0.566 | 0.391 |
+| 1000 | 0.449 | 0.483 | 0.430 |
 
 ## Method
 
-- **Climatology** - trained on [2010, 2011, 2012, 2013], evaluated on [2020, 2021] (val); 1,461 training days; features: day_of_year, location.
-- **Ridge** - trained on [2010, 2011, 2012, 2013], evaluated on [2020, 2021] (val); 1,168,800 sampled rows; features: sst, sss, sla, ucur, vcur, lat, lon, sin_doy, cos_doy.
-- **Gradient boosting** - trained on [2010, 2011, 2012, 2013], evaluated on [2020, 2021] (val); 876,600 sampled rows; features: sst, sss, sla, ucur, vcur, lat, lon, sin_doy, cos_doy.
-  - top features: sst 0.324, sla 0.219, lon 0.197, sss 0.098, lat 0.097
+- **Climatology** - trained on [2010, 2011, 2012, 2013, 2014], evaluated on [2020, 2021] (val); 1,826 training days; features: day_of_year, location.
+- **Ridge** - trained on [2010, 2011, 2012, 2013, 2014], evaluated on [2020, 2021] (val); 1,460,800 sampled rows; features: sst, sss, sla, ucur, vcur, lat, lon, sin_doy, cos_doy.
+- **Gradient boosting** - trained on [2010, 2011, 2012, 2013, 2014], evaluated on [2020, 2021] (val); 1,095,600 sampled rows; features: sst, sss, sla, ucur, vcur, lat, lon, sin_doy, cos_doy.
+  - top features: sst 0.327, sla 0.215, lon 0.196, sss 0.101, lat 0.096
 
 Full per-depth values: `baseline_comparison.csv`.

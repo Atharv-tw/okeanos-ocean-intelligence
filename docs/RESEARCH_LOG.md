@@ -231,6 +231,47 @@ instead of a day.
 
 Parallel downloads would not help: the connection, not the server, is the limit.
 
+### 3.7 Why the record starts in 2010, and how the split is drawn
+
+The obvious question a judge asks: GLORYS runs from 1993 and OISST from 1981, so
+why train on only ten years (2010–2019) when far more history exists?
+
+**Because Stage B — the presentable configuration — can only exist where every
+satellite input exists simultaneously, and satellite salinity is the binding
+constraint.** Input-product start dates:
+
+| Input | Product | Record starts |
+|---|---|---:|
+| SST | OISST v2.1 | 1981 |
+| SLA + currents | DUACS altimetry | 1993 |
+| Winds | ERA5 | 1940 |
+| **SSS** | **SMOS / SMAP** | **2010 / 2015** |
+
+A complete Stage-B input day requires all five channels. SST reaching back to
+1981 buys nothing without a salinity field to pair with it, so the earliest the
+full stack can begin is set by salinity: **SMOS, ~2010**. Starting the record in
+2010 is therefore not a convenience — it is the first year Stage B is even
+constructible. Stage A inherits the same window so the two stages are compared
+on identical spans, even though GLORYS alone could reach 1993.
+
+Two secondary reasons reinforce the choice rather than drive it:
+
+- **The target caps the span below the premise anyway.** GLORYS12V1 is ~1993 on,
+  not forty years — the "decades of data" intuition overshoots what the *target*
+  offers regardless of inputs.
+- **Ingest is bandwidth-bound (§3.6).** Ten training years is ~18 h of download
+  on this link; the full GLORYS span would be days. A faster connection scales
+  this down almost linearly — the limit is local, not server-side — so the
+  window could be widened cheaply once salinity coverage, not bandwidth, is the
+  question.
+
+**How the boundaries are drawn** (`grid.SPLITS`): train 2010–2019, val 2020–2021,
+test 2022 — chronological, no overlap. The split is by time because adjacent days
+are near-identical and a shuffled split leaks (§1). The most recent year is held
+out as the test set so the reported number answers the operational question —
+predict the ocean state we have *not* seen yet — rather than interpolating within
+seen years.
+
 ---
 
 ## 4. Bugs found, and what they teach
