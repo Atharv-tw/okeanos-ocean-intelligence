@@ -208,10 +208,21 @@ memory at ~391 MB.
 
 ### 3.4 One process per year
 
-A single long-lived ingest grew to **~5.9 GB committed** after four years, drove
-free memory to **0.2 GB**, and thrashed. The allocations are inside the download
-toolbox, so freeing them directly is not available; ending the process with the
-year is. Each year now runs in a child process.
+A single long-lived ingest grew to **~5.9 GB committed**, drove free memory to
+**0.2 GB**, and thrashed. The allocations are inside the download toolbox, so
+freeing them directly is not available; ending the process with the year is.
+Each year now runs in a child process.
+
+**Correction (2026-08-29).** The first diagnosis said the growth was *across*
+years rather than within one. That was wrong. A single isolated worker reached
+**5.5 GB committed at 49% through one year** — comparable to what the shared
+process reached across roughly two and a half. The accumulation is dominated by
+within-year growth.
+
+Isolation is still correct: it caps the ceiling at one year's worth instead of
+thirteen. But it treats the symptom. If a single year ever exhausts the commit
+limit, the real fix is requesting each year in monthly chunks, which would bound
+memory within the year as well as between years.
 
 ### 3.5 Front-load a validation year
 
