@@ -1,0 +1,158 @@
+# Parallel workstreams
+
+Four tracks that need no machine learning, do not block on the 13-year data
+download, and do not touch each other's files. Each is independently
+demonstrable, which matters: if one stalls, nothing else stops.
+
+**Before starting anything**, read `README.md` (what the project is) and
+`CLAUDE.md` (how to work in it - environment, correctness rules, traps already
+hit). Both are short and will save you a day.
+
+## Ground rules for everyone
+
+- **Work on a branch**, one per track: `git checkout -b viewer` etc. Merge to
+  `main` via PR so CI runs.
+- **Use the venv.** The global Python is broken for this project.
+  `.venv\Scripts\python.exe`, never bare `python`.
+- **Do not touch these files** - they are the ML track and change often:
+  `src/okeanos/grid.py`, `evaluate.py`, `train.py`, `dataset.py`,
+  `models/`, `baselines/`, `data/build_dataset.py`, `data/ingest.py`.
+- **Do not kill python processes.** A multi-day ingest is running; killing it
+  costs hours. Check `logs/okeanos.log` before assuming a process is stray.
+- **Commit messages must not mention Claude or any AI co-author.**
+- `pytest tests -q` and `ruff check src tests` must pass before you open a PR.
+
+## The data you can rely on
+
+`data/processed/` already holds five complete years and grows as the ingest
+runs. Contract, per year:
+
+```
+X_<year>.npy   (n_days,  5, 101, 241)  float32   surface inputs
+Y_<year>.npy   (n_days, 15, 101, 241)  float32   temperature by depth
+t_<year>.npy   (n_days,)               datetime64[D]
+mask.npy       (101, 241)              bool      True = ocean
+```
+
+Grid and depth levels come from `src/okeanos/grid.py` - **import them, never
+retype the numbers**. Load with `np.load(path, mmap_mode="r")`; a year is
+678 MB and the machine has 7.3 GB of RAM.
+
+---
+
+## Track A - 3-D ocean viewer  (2 people, highest visible value)
+
+**Why it matters.** This is the demo. A judge remembers a rotating, sliceable
+ocean they can scrub through time; they do not remember an RMSE table. It is
+also the one deliverable that cannot be rushed the night before.
+
+**Build**
+
+- A small **FastAPI** service in `src/okeanos/viewer/` that reads the `.npy`
+  arrays and serves: available years/dates, a horizontal slice at a chosen
+  depth and date, and a vertical profile at a clicked lat/lon.
+- A **browser front end** in `web/` using Three.js or deck.gl: the temperature
+  field as a 3-D volume or stacked depth planes, a depth slider, a date
+  scrubber, and a click-to-inspect profile chart.
+
+**Details that matter**
+
+- Serve downsampled data by default. 101 x 241 x 15 per day is small, but do
+  not stream a whole year to the browser.
+- Land is `NaN`. Render it as land, not as temperature 0 - a blue continent is
+  the kind of thing that gets noticed on stage.
+- Use a perceptually uniform colour map (viridis, cmocean thermal). Rainbow
+  maps invent structure that is not in the data.
+- The thermocline (50-200 m) is the interesting band; make it easy to look at.
+
+**Done when** you can load a date, drag through depth, click a point and see its
+profile, all in a browser, from real data.
+
+---
+
+## Track B - Stage B satellite inputs  (1 person, on the critical path)
+
+**Why it matters.** What is downloading now is GLORYS, a model reanalysis. Using
+it for both input and target is circular, and the problem statement asks for
+*satellite* inputs. **Stage A cannot be submitted.** Stage B is what makes the
+result valid, and it is currently the least-finished part of the project.
+
+**Build**, following the pattern in `src/okeanos/data/download_glorys.py`
+(retries with backoff, atomic `.part` writes, verification, resumability):
+
+- `download_era5.py` - ERA5 10 m U/V winds via `cdsapi`. 0.25 deg native.
+- `download_smap.py` - SMAP or SMOS L3 sea surface salinity.
+- Extend the existing OISST/DUACS work, then a harmonisation step putting all
+  four products on the exact `grid.py` axes and daily cadence.
+
+**Do this first, today:** create the **ECMWF CDS** and **NASA Earthdata**
+accounts. Approval is not instant and nothing else in this track can start
+without them.
+
+**Traps, already paid for once each:** `copernicusmarine` appends `.nc` to any
+filename lacking it and preallocates output at full size, so file size tells you
+nothing about progress. `np.save` appends `.npy`. Write through explicit file
+handles.
+
+**Done when** `python -m okeanos.data.download_era5 --year-list 2020` produces a
+verified file on the target grid, resumably.
+
+---
+
+## Track C - Inference API and packaging  (1 person)
+
+**Why it matters.** A model in a notebook is not a deliverable. This is also
+what a "sovereign, deployable" claim in the pitch has to be backed by.
+
+**Build** in `src/okeanos/api/`:
+
+- FastAPI service: `POST /predict` takes a date (or an uploaded surface field)
+  and returns the 15-level temperature field; `GET /health`; `GET /metadata`
+  reporting grid, depths and the loaded checkpoint.
+- A `Dockerfile` and `docker-compose.yml` that run it reproducibly.
+- Response caching, request validation, sane errors.
+
+You do **not** need a trained model to start. `okeanos.train.build_model`
+returns an untrained network of the right shape - build against that and swap in
+the real checkpoint later. `load_for_inference` in `train.py` already restores a
+model plus its normalisation statistics; read it, do not reimplement it.
+
+**Done when** the service starts from a checkpoint path, answers `/predict` with
+a correctly shaped field, and runs in Docker.
+
+---
+
+## Track D - Deck, docs and demo  (1 person)
+
+**Why it matters.** The idea submission is due **20 September**. The deck
+currently claims feasibility; we now have measured numbers that prove it.
+
+**Do**
+
+- Update `Okeanos_SIH26066.pptx` with the real results from `reports/`:
+  `baseline_comparison.png` and the headline table. The Feasibility slide
+  should show measured skill, not a claim.
+- **Quote the below-surface and thermocline numbers, never the all-levels
+  mean.** The 0 m level is the SST input restated, so every model scores
+  perfectly there and the overall mean is inflated. `reports/baseline_comparison.md`
+  explains this - read it before writing any number into a slide.
+- Draw a proper architecture diagram: satellite inputs -> encoder -> embedding
+  -> decoder -> 15 depths, with training target and validation shown.
+- Write the demo script: what gets shown, in what order, and what the fallback
+  is if live inference fails on the day.
+
+**Done when** every number in the deck traces to a file in `reports/`.
+
+---
+
+## What is deliberately not on this list
+
+- **Training the network.** One GPU, one person, and it needs the full dataset.
+- **Anything inside `src/okeanos/` ML modules.** Shared ownership there means
+  merge conflicts on files that are changing hourly.
+
+## If you finish early
+
+Take the next-highest-value thing rather than polishing: Track B is the one that
+decides whether the submission is scientifically valid, so it absorbs help
+first.
