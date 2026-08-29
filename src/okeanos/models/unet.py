@@ -169,7 +169,10 @@ class UNet(nn.Module):
             skips.append(down(skips[-1]))
 
         out = skips[-1]
-        for up, skip in zip(self.ups, reversed(skips[:-1])):
+        # strict: ups and skips[:-1] are equal by construction, so a mismatch
+        # means the encoder and decoder were built with different depths -
+        # better as an error here than as a silently truncated decoder.
+        for up, skip in zip(self.ups, reversed(skips[:-1]), strict=True):
             out = up(out, skip)
 
         return self.outc(out)[..., :h, :w]

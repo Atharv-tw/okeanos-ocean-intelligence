@@ -21,6 +21,7 @@ import numpy as np
 
 from okeanos.evaluate import evaluate, report, save_curve
 from okeanos.grid import SPLITS
+from okeanos.history import record
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DATA = REPO_ROOT / "data" / "processed"
@@ -125,6 +126,18 @@ def main() -> None:
             "mean_rmse": res["rmse_mean"],
             "mean_corr": res["corr_mean"],
         }, fh, indent=2)
+
+    record({
+        "model": "climatology",
+        "train_years": _available("train"),
+        "eval_split": args.eval_split,
+        "eval_years": _available(args.eval_split),
+        "n_training_days": int(Ytr.shape[0]),
+        "rmse_mean_sub": res["rmse_mean_sub"],
+        "corr_mean_sub": res["corr_mean_sub"],
+        "rmse_thermocline": res["rmse_thermocline"],
+        "corr_thermocline": res["corr_thermocline"],
+    })
     save_curve(res, RESULTS / "rmse_by_depth_climatology.png",
                title="Climatology baseline")
 

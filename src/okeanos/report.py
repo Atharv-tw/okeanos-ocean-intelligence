@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 
 from okeanos.grid import DEPTHS, N_DEPTH, SPLITS
+from okeanos.history import comparable
+from okeanos.history import load as load_history
 from okeanos.log import get
 
 log = get("report")
@@ -326,6 +328,82 @@ def write_dataset_report() -> bool:
     return True
 
 
+def write_progression_report() -> bool:
+    """How skill has moved as training years accumulated.
+
+    Two things change over this project: the model, and the size of the archive.
+    Plotting skill against the number of training years keeps them separable -
+    and makes visible that the baselines get *harder* to beat as data arrives,
+    which is the honest direction for a comparison to move.
+    """
+    rows = load_history()
+    if not rows:
+        log.warning("no run history yet")
+        return False
+
+    REPORTS.mkdir(exist_ok=True)
+    by_model: dict[str, list[dict]] = {}
+    for r in rows:
+        by_model.setdefault(r["model"], []).append(r)
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    label_of = {stem: lab for lab, stem in MODELS}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.6))
+    for stem, runs in by_model.items():
+        runs = sorted(runs, key=lambda r: r["n_train_years"])
+        label = label_of.get(stem, stem)
+        colour = PALETTE.get(label, "#333333")
+        n = [r["n_train_years"] for r in runs]
+        axes[0].plot(n, [r.get("rmse_mean_sub") for r in runs],
+                     "o-", color=colour, lw=2, ms=5, label=label)
+        axes[1].plot(n, [r.get("rmse_thermocline") for r in runs],
+                     "o-", color=colour, lw=2, ms=5, label=label)
+
+    for ax, title in ((axes[0], "Below-surface RMSE"),
+                      (axes[1], "Thermocline RMSE (50-200 m)")):
+        ax.set_xlabel("training years used")
+        ax.set_ylabel("RMSE (degC)")
+        ax.set_title(title, fontsize=10)
+        ax.grid(alpha=0.25, lw=0.6)
+        ax.legend(fontsize=8, frameon=False)
+    fig.suptitle("Skill against archive size - lower is better", fontsize=12)
+    fig.tight_layout()
+    fig.savefig(REPORTS / "skill_progression.png", dpi=170)
+    plt.close(fig)
+
+    lines = [
+        "# Run history", "",
+        "Every scored run, oldest first. The years are recorded because runs",
+        "made before and after a year finished ingesting are **not** comparable,",
+        "however similar the numbers look.", "",
+        "| Recorded (UTC) | Model | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
+        "|---|---|---:|---|---:|---:|",
+    ]
+    for r in rows:
+        ev = r.get("eval_years") or []
+        span = f"{ev[0]}-{ev[-1]}" if ev else "?"
+        lines.append(
+            f"| {r.get('recorded_at', '?')} | {r['model']} | "
+            f"{r.get('n_train_years', 0)} | {span} | "
+            f"{r.get('rmse_mean_sub', float('nan')):.3f} | "
+            f"{r.get('rmse_thermocline', float('nan')):.3f} |")
+
+    latest: dict[str, dict] = {}
+    for r in rows:
+        latest[r["model"]] = r
+    if not comparable(list(latest.values())):
+        lines += ["",
+                  "> **Warning:** the latest run of each model did not use the",
+                  "> same years. Rerun them together before quoting a comparison."]
+    lines.append("")
+    (REPORTS / "run_history.md").write_text("\n".join(lines), encoding="utf-8")
+    log.info("wrote %s", REPORTS / "run_history.md")
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dataset-only", action="store_true")
@@ -336,6 +414,7 @@ def main() -> None:
         write_dataset_report()
     if not args.dataset_only:
         write_baseline_report()
+        write_progression_report()
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ import numpy as np
 
 from okeanos.evaluate import evaluate, report, save_curve
 from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, SPLITS
+from okeanos.history import record
 from okeanos.log import get, human_time
 
 log = get("baseline.regression")
@@ -240,6 +241,12 @@ def main() -> None:
             zip(FEATURE_NAMES, [float(v) for v in imp], strict=True))
     with (RESULTS / f"baseline_{args.model}.json").open("w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
+
+    record({**{k: v for k, v in meta.items() if k != "feature_importance"},
+            "rmse_mean_sub": res["rmse_mean_sub"],
+            "corr_mean_sub": res["corr_mean_sub"],
+            "rmse_thermocline": res["rmse_thermocline"],
+            "corr_thermocline": res["corr_thermocline"]})
     log.info("wrote results for %s", args.model)
 
 
