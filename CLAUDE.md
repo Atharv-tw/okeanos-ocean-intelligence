@@ -7,6 +7,50 @@ Idea submission deadline: **20 September 2026.**
 
 Read `README.md` for what the project is. This file is for how to work in it.
 
+## Read these first
+
+| | |
+|---|---|
+| [`docs/PROBLEM_STATEMENT.md`](docs/PROBLEM_STATEMENT.md) | The PS verbatim. **The source of truth for what we must build.** When a design decision and the PS disagree, the PS wins or the deviation gets written down. |
+| [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
+| [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
+| [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
+
+Three phrases in the PS decide whether the submission answers the question
+asked, and drifting from any of them is silent:
+
+1. **"using only surface satellite observations"** — a reanalysis is not a
+   satellite observation.
+2. **"validation framework using independent ARGO observations"** — held-out
+   years of the training target are not independent observations.
+3. **"satellite embeddings" / "embedding engine"** — the PS is named for this;
+   it has to be a visible component, not an incidental bottleneck.
+
+## What "production research-grade" means here
+
+This is a research project that has to behave like production software, because
+it runs unattended for days on constrained hardware and its output has to
+survive scrutiny. Concretely:
+
+- **Every number is traceable.** If a figure appears in a slide, it regenerates
+  from `python -m okeanos.report`, and the run that produced it is in
+  `results/history.jsonl` with the years it used. Never quote a number you
+  cannot regenerate.
+- **Results are comparable or they are not reported.** Runs made before and
+  after a year finished ingesting used different data. Rerun every model
+  together before putting a comparison anywhere.
+- **State weaknesses before a reviewer finds them.** The 0 m level is the SST
+  input restated; skill below 500 m looks good partly because variance is low.
+  Both belong in the write-up, not hidden by an aggregate.
+- **A negative result is a result.** If the network cannot beat gradient
+  boosting on the same inputs, the honest conclusion is that this problem does
+  not need deep learning at this resolution. That is publishable. Quietly
+  tuning until the network wins is not.
+- **Distinguish "engineering works" from "science is valid".** The pipeline can
+  be flawless while the experiment is circular. Both need to be true.
+- **Correctness beats speed.** Every bug in the traps list below produced
+  plausible output rather than a crash. Assume the next one will too.
+
 ---
 
 ## Environment
@@ -70,6 +114,10 @@ download yields inputs and targets together.
 - **Stage B** — real satellite inputs (OISST, DUACS, SMAP, ERA5) with GLORYS as
   the training target only. This is the valid configuration and the one that
   gets presented.
+
+Winds are the clearest illustration: they are 2 of the 7 input channels the PS
+requires, and GLORYS carries none. They can *only* arrive with ERA5. Anything
+reported from 5 channels is Stage A by definition.
 
 Infer the input channel count from the data; do not hardcode 5 or 7.
 
