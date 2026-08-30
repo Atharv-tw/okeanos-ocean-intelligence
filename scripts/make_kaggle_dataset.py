@@ -153,10 +153,13 @@ def main() -> None:
     meta = write_metadata(args.staging, args.username, years)
     print(f"  wrote {meta.relative_to(REPO_ROOT)}")
 
-    create = ["kaggle", "datasets", "create", "-p", str(args.staging),
-              "--dir-mode", "zip"]
+    # No --dir-mode: it governs how *subdirectories* are packed, and the
+    # staging tree is deliberately flat. Passing --dir-mode zip here would
+    # imply the arrays get compressed, which they do not - and float32 ocean
+    # fields would barely compress anyway.
+    create = ["kaggle", "datasets", "create", "-p", str(args.staging)]
     version = ["kaggle", "datasets", "version", "-p", str(args.staging),
-               "-m", args.message, "--dir-mode", "zip"]
+               "-m", args.message]
 
     if not args.upload:
         print("\nTo upload (first time, then for every later refresh):")
