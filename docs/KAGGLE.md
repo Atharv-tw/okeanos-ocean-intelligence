@@ -82,8 +82,27 @@ manual re-upload every time the code changes.
 - *Settings → Accelerator →* **GPU T4 x2** (the code uses one; the second is
   spare). P100 also works and is sometimes queued shorter.
 - *Settings → Internet →* **on** (needed for the clone; not needed to train).
-- *Add Data →* your `okeanos-processed` dataset. It mounts read-only at
-  `/kaggle/input/okeanos-processed/`.
+- *Add Data →* your `okeanos-processed` dataset.
+
+**Do not assume the mount path.** Kaggle nests it by owner, and the layout has
+changed at least once: what the docs described as
+`/kaggle/input/okeanos-processed/` actually appeared at
+`/kaggle/input/datasets/<owner>/okeanos-processed/`, with no `versions/` level
+despite that being the documented shape elsewhere. Resolve it at runtime
+instead, in a cell that fails loudly rather than half-working:
+
+```python
+import pathlib
+hits = list(pathlib.Path("/kaggle/input").rglob("X_2010.npy"))
+assert len(hits) == 1, f"expected one match, got {hits}"
+DATA = hits[0].parent
+print(DATA, "->", len(list(DATA.glob("*.npy"))), "npy files")   # expect 37
+```
+
+This matters more than it looks. The dataset loader takes whatever years it
+finds, so a path that is merely *incomplete* - the attach still copying, say -
+trains on fewer years than you think and reports a perfectly plausible number
+for it. A wrong path errors; a partial one does not.
 
 Torch already ships with CUDA on Kaggle. **Do not `pip install torch`** — it
 will replace a working build and can break the image. The only dependency the
@@ -99,7 +118,7 @@ curve, not a crash. One cell, two minutes:
 ```python
 %cd /kaggle/working/okeanos
 !PYTHONPATH=src python -m okeanos.train \
-    --data-dir /kaggle/input/okeanos-processed \
+    --data-dir /kaggle/input/datasets/<you>/okeanos-processed \
     --overfit-batches 1 --epochs 200 --batch-size 4
 ```
 
@@ -125,7 +144,7 @@ and the epoch budget below needs revising.
 
 ```python
 !PYTHONPATH=src python -m okeanos.train \
-    --data-dir /kaggle/input/okeanos-processed \
+    --data-dir /kaggle/input/datasets/<you>/okeanos-processed \
     --out-dir /kaggle/working/checkpoints \
     --batch-size 16 --accum-steps 1 --num-workers 2 \
     --epochs 60
@@ -167,7 +186,7 @@ To carry that across sessions:
 !mkdir -p /kaggle/working/checkpoints
 !cp /kaggle/input/<notebook-slug>/checkpoints/*.pt /kaggle/working/checkpoints/
 !PYTHONPATH=src python -m okeanos.train \
-    --data-dir /kaggle/input/okeanos-processed \
+    --data-dir /kaggle/input/datasets/<you>/okeanos-processed \
     --out-dir /kaggle/working/checkpoints --resume \
     --batch-size 16 --accum-steps 1 --num-workers 2 --epochs 60
 ```
