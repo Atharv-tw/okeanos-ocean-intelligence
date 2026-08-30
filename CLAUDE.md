@@ -15,6 +15,7 @@ Read `README.md` for what the project is. This file is for how to work in it.
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
+| [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
 Three phrases in the PS decide whether the submission answers the question
 asked, and drifting from any of them is silent:
@@ -154,6 +155,18 @@ Each of these cost real time. They are pinned by tests in
 - **pytest temp hoarding.** The synthetic-year fixture writes ~2 GB per run and
   pytest retains old roots; this reached 15 GB. Fixtures must delete their tree
   on teardown.
+- **Mixed precision is verified, not assumed.** cuDNN 9.10 returns partly-NaN
+  results from fp16 convolutions on the development GTX 1650, at some tensor
+  shapes and not others — finite inputs, finite weights, no overflow possible.
+  `train.amp_is_usable` compares an fp32 and an autocast forward pass on the
+  real batch and falls back to fp32 when they disagree. A probe on a *slice* of
+  the batch passes while the run still produces NaN; probe the exact shape.
+- **A check that cannot fail certifies nothing.** `--overfit-batches` printed
+  `loss nan` two hundred times and exited 0. It now asserts the loss fell below
+  a fifth of its starting value, and a test pins that the assertion can fail.
+- **Cached artefacts carry no provenance.** A `norm_stats.npz` built from one
+  year survived in `checkpoints/` until all ten training years had landed, and
+  would have been reused in silence. Day count is now checked against the split.
 - **Regrid after selecting depths, not before.** GLORYS ships 36 levels in
   0–1100 m and we keep 15; interpolating first does 2.4× the work.
 

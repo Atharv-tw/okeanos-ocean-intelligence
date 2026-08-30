@@ -5,7 +5,11 @@
 stage: A          # A = GLORYS-derived inputs (bootstrap), B = real satellite inputs
 
 data:
-  years: [2010, 2012]
+  # Which years are used is NOT set here. Training reads whatever years of a
+  # split are present in processed_dir, and the splits themselves are fixed in
+  # grid.SPLITS. A `years:` key here would be read by nothing and would quietly
+  # contradict the run - it used to say [2010, 2012] long after all thirteen
+  # years had been ingested.
   raw_dir: data/raw
   processed_dir: data/processed
 

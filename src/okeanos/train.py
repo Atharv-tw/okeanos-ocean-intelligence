@@ -230,6 +230,57 @@ def run_epoch(
     return total / count if count else float("nan")
 
 
+def amp_is_usable(model: nn.Module, batch: dict, device: torch.device) -> bool:
+    """Does mixed precision actually compute the right answer on this GPU?
+
+    Normally a rhetorical question. It is not on a GTX 1650 (TU117): cuDNN 9.10
+    returns a partly-NaN result from an ordinary fp16 3x3 convolution there,
+    with finite inputs and finite weights and no possibility of overflow. The
+    network then emits NaN everywhere and the loss is NaN from the first step.
+
+    That failure was loud. The same defect producing *finite* garbage would not
+    be, so this runs one forward pass both ways and refuses to take mixed
+    precision on trust.
+
+    **The probe uses the whole batch, never a slice.** cuDNN selects an
+    algorithm per tensor shape, and only some of them are affected: at this
+    layer's shape the fault appears at batch 4 and 16 but not at 1, 2, 3 or 8.
+    A probe on a two-sample slice therefore passed while the real run produced
+    NaN on every step. Probing anything other than the shape training will
+    actually use tests the wrong kernel.
+
+    Returns True if AMP looks sound, False if it does not.
+    """
+    if device.type != "cuda":
+        return False
+    was_training = model.training
+    model.eval()
+    try:
+        with torch.no_grad():
+            x = batch["x"].to(device)
+            ref = model(x)
+            if not torch.isfinite(ref).all():
+                log.warning("fp32 forward is already non-finite; not blaming AMP")
+                return True
+            with torch.amp.autocast(device.type, enabled=True):
+                got = model(x)
+            if not torch.isfinite(got).all():
+                bad = int((~torch.isfinite(got)).sum())
+                log.error(
+                    "mixed precision is broken on this GPU: %d of %d outputs are "
+                    "non-finite under autocast while fp32 is clean (%s, cuDNN %s). "
+                    "Falling back to fp32 - correct but slower. The T4 this is "
+                    "meant to train on is a different die and is not expected to "
+                    "hit this; re-check there rather than assuming.",
+                    bad, got.numel(), torch.cuda.get_device_name(device),
+                    torch.backends.cudnn.version(),
+                )
+                return False
+    finally:
+        model.train(was_training)
+    return True
+
+
 def _step(model, optimizer, scaler, grad_clip: float) -> None:
     if scaler is not None and scaler.is_enabled():
         if grad_clip > 0:
@@ -330,11 +381,26 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     # on resume so the model never sees a different input scale mid-run.
     if resume_from is not None:
         norm = NormStats.from_dict(load_checkpoint(resume_from)["norm"])
-    elif norm_path.exists():
-        norm = NormStats.load(norm_path)
     else:
-        norm = compute_norm_stats(train_ds)
-        norm.save(norm_path)
+        norm = None
+        if norm_path.exists():
+            cached = NormStats.load(norm_path)
+            # A cached file says nothing about which years produced it. One
+            # written when a single year had been ingested was still sitting in
+            # checkpoints/ after all ten training years landed, and would have
+            # been reused in silence - the model would have trained on a decade
+            # scaled by 2010 alone. Day count is the cheap check that catches it.
+            if cached.split == train_ds.split and cached.n_days == len(train_ds):
+                norm = cached
+            else:
+                log.warning(
+                    "ignoring %s: built from %d %s days, this split has %d - "
+                    "recomputing",
+                    norm_path.name, cached.n_days, cached.split, len(train_ds),
+                )
+        if norm is None:
+            norm = compute_norm_stats(train_ds)
+            norm.save(norm_path)
     train_ds.norm = norm
 
     val_ds = None
@@ -390,6 +456,14 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
         if val_ds is not None else None
     )
 
+    # Mixed precision is verified against fp32 on a real batch rather than
+    # assumed to work. See amp_is_usable.
+    if amp:
+        probe_batch = next(iter(train_loader))
+        if not amp_is_usable(model, probe_batch, device):
+            amp = False
+            scaler = torch.amp.GradScaler(device.type, enabled=False)
+
     # Ground rule 5: prove the loop before spending hours on it.
     if args.overfit_batches:
         cached = []
@@ -398,12 +472,30 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
                 break
             cached.append(b)
         log.info("overfitting %d batch(es) for %d epochs", len(cached), epochs)
+        first = None
         for ep in range(epochs):
             loss = run_epoch(model, cached, device, optimizer, scaler, weights,
                              accum_steps=1, grad_clip=float(tcfg.get("grad_clip", 0.0)))
+            if first is None:
+                first = loss
             if ep % max(1, epochs // 10) == 0 or ep == epochs - 1:
                 log.info("overfit epoch %3d  loss %.6f", ep, loss)
-        return {"train_loss": loss, "overfit": True}
+
+        # The point of this mode is to *fail* when the loop is wrong. It ran
+        # 200 epochs of NaN and exited 0 once; a check that cannot fail proves
+        # nothing. A correct loop drives a handful of batches into the ground.
+        threshold = 0.2 * first if np.isfinite(first) else float("nan")
+        ok = np.isfinite(loss) and np.isfinite(first) and loss < threshold
+        log.info("overfit %s: %.6f -> %.6f (needed < %.6f)",
+                 "PASSED" if ok else "FAILED", first, loss, threshold)
+        if not ok:
+            raise RuntimeError(
+                f"overfitting {len(cached)} batch(es) for {epochs} epochs took the "
+                f"loss from {first} to {loss}, not below {threshold}. The training "
+                "loop, the data or the precision is wrong - fix it before spending "
+                "GPU hours on a real run."
+            )
+        return {"train_loss": loss, "overfit": True, "overfit_start": first}
 
     history = list(prior_history)
     grad_clip = float(tcfg.get("grad_clip", 0.0))
@@ -412,6 +504,14 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
         tr = run_epoch(model, train_loader, device, optimizer, scaler, weights,
                        accum_steps=accum_steps, grad_clip=grad_clip,
                        max_batches=args.limit_train_batches)
+        # A whole epoch of non-finite loss is not a bad epoch, it is a broken
+        # run. Continuing would checkpoint NaN weights over a good `last.pt`
+        # and report a loss curve made of holes.
+        if not np.isfinite(tr):
+            raise RuntimeError(
+                f"training loss is {tr} at epoch {epoch}; refusing to continue. "
+                "Check the inputs for NaN and try --no-amp."
+            )
         va = (
             run_epoch(model, val_loader, device, weights=weights,
                       max_batches=args.limit_val_batches)

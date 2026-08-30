@@ -42,8 +42,9 @@ def _cfg(**train_over):
 def _args(**kw):
     import argparse
 
-    base = dict(data_dir=None, out_dir=None, device="cpu", resume=None,
-                overfit_batches=0, limit_train_batches=None, limit_val_batches=None)
+    base = {"data_dir": None, "out_dir": None, "device": "cpu", "resume": None,
+            "overfit_batches": 0, "limit_train_batches": None,
+            "limit_val_batches": None}
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -233,7 +234,7 @@ def test_eval_pass_leaves_the_weights_alone(one_batch):
     before = [p.detach().clone() for p in model.parameters()]
     loss = tr.run_epoch(model, batches, torch.device("cpu"))
     assert np.isfinite(loss)
-    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters()))
+    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters(), strict=True))
 
 
 def test_max_batches_bounds_the_pass(one_batch):
@@ -360,9 +361,9 @@ def test_unset_cli_flags_leave_the_file_alone():
 def _args_ns(**kw):
     import argparse
 
-    base = dict(epochs=None, batch_size=None, lr=None, num_workers=None, seed=None,
-                accum_steps=None, base_channels=None, depth=None, amp=None,
-                depth_weighting=None)
+    base = {"epochs": None, "batch_size": None, "lr": None, "num_workers": None,
+            "seed": None, "accum_steps": None, "base_channels": None,
+            "depth": None, "amp": None, "depth_weighting": None}
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -373,12 +374,17 @@ def test_unknown_architecture_is_rejected():
 
 
 def test_overfit_mode_runs_end_to_end(processed_dir, tmp_path):
-    """The --overfit-batches path is the ground-rule-5 tool; keep it working."""
-    res = tr.train(_cfg(epochs=5, lr=1e-2),
+    """The --overfit-batches path is the ground-rule-5 tool; keep it working.
+
+    Enough epochs to actually converge: the mode now refuses to return unless
+    the loss collapsed, so a token five epochs is no longer a passing run.
+    """
+    res = tr.train(_cfg(epochs=120, lr=1e-2),
                    _args(data_dir=processed_dir, out_dir=tmp_path / "of",
                          overfit_batches=1))
     assert res["overfit"] is True
     assert np.isfinite(res["train_loss"])
+    assert res["train_loss"] < res["overfit_start"] * 0.2
 
 
 def test_overfit_actually_drives_the_loss_down(processed_dir, tmp_path):
@@ -391,18 +397,29 @@ def test_overfit_actually_drives_the_loss_down(processed_dir, tmp_path):
     Anything short of a large drop means the wiring is broken, not that the
     problem is hard.
     """
-    brief = tr.train(_cfg(epochs=1, lr=1e-2),
-                     _args(data_dir=processed_dir, out_dir=tmp_path / "a",
-                           overfit_batches=1))["train_loss"]
-    long = tr.train(_cfg(epochs=120, lr=1e-2),
-                    _args(data_dir=processed_dir, out_dir=tmp_path / "b",
-                          overfit_batches=1))["train_loss"]
+    res = tr.train(_cfg(epochs=120, lr=1e-2),
+                   _args(data_dir=processed_dir, out_dir=tmp_path / "b",
+                         overfit_batches=1))
 
-    assert np.isfinite(brief) and np.isfinite(long)
-    assert long < brief * 0.2, (
-        f"loss barely moved: {brief:.5f} -> {long:.5f}. The training loop is "
-        "not learning; check that the optimizer steps and gradients flow."
+    assert np.isfinite(res["train_loss"]) and np.isfinite(res["overfit_start"])
+    assert res["train_loss"] < res["overfit_start"] * 0.2, (
+        f"loss barely moved: {res['overfit_start']:.5f} -> "
+        f"{res['train_loss']:.5f}. The training loop is not learning; check "
+        "that the optimizer steps and gradients flow."
     )
+
+
+def test_overfit_mode_fails_when_the_loss_does_not_move(processed_dir, tmp_path):
+    """The check has to be able to fail, or it certifies nothing.
+
+    It could not, once: a run produced NaN for two hundred consecutive epochs
+    and exited 0. A zero learning rate is the cheapest way to hold the loss
+    flat, and a flat loss must now be an error rather than a result.
+    """
+    with pytest.raises(RuntimeError, match="overfitting"):
+        tr.train(_cfg(epochs=20, lr=0.0),
+                 _args(data_dir=processed_dir, out_dir=tmp_path / "flat",
+                       overfit_batches=1))
 
 
 # --------------------------------------------------------------------------
