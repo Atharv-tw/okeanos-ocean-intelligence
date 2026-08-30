@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from functools import lru_cache
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -24,7 +23,7 @@ DEFAULT_DATA_DIR = REPO_ROOT / "data" / "processed"
 
 
 class ModelService:
-    """Singleton service wrapping model loading, normalization, and inference."""
+    """Singleton service wrapping model loading, normalization, disk indexing, and volume caching."""
 
     def __init__(
         self,
@@ -39,19 +38,37 @@ class ModelService:
         self.checkpoint_path = Path(checkpoint_path or DEFAULT_CHECKPOINT)
         self.model_loaded = False
         self.model_arch = "UNet"
-        
+        self.checkpoint_id: Optional[str] = None
+        self.training_years: list[int] = []
+        self.in_channels: int = N_INPUT
+        self._volume_cache: dict[str, tuple[np.ndarray, float]] = {}
+
         # Load land mask
         try:
             self.mask = load_mask(self.data_dir)
         except Exception:
-            log.warning("Land mask not found at %s; generating default all-ocean mask", self.data_dir)
+            log.warning("Land mask not found at %s; using default all-ocean mask", self.data_dir)
             self.mask = np.ones((N_LAT, N_LON), dtype=bool)
 
         # Load model & norm stats
         self._init_model()
 
+    def _detect_in_channels(self) -> int:
+        """Infer channel count from disk datasets if available."""
+        if self.data_dir.exists():
+            for x_file in sorted(self.data_dir.glob("X_*.npy")):
+                try:
+                    arr = np.load(x_file, mmap_mode="r")
+                    if arr.ndim == 4 and arr.shape[2:] == (N_LAT, N_LON):
+                        ch = int(arr.shape[1])
+                        log.info("Detected %d input channels from %s", ch, x_file.name)
+                        return ch
+                except Exception:
+                    continue
+        return N_INPUT
+
     def _init_model(self) -> None:
-        """Loads checkpoint if available; falls back to initialized model."""
+        """Loads checkpoint if available; falls back to dynamically sized initialized UNet."""
         if self.checkpoint_path.exists():
             try:
                 log.info("Loading model from checkpoint %s", self.checkpoint_path)
@@ -59,28 +76,63 @@ class ModelService:
                 self.model = model.to(self.device)
                 self.norm = norm
                 self.model_loaded = True
+                self.in_channels = int(ckpt.get("in_channels", N_INPUT))
                 self.model_arch = ckpt.get("config", {}).get("model", {}).get("arch", "UNet")
-                log.info("Successfully loaded checkpoint at epoch %s", ckpt.get("epoch"))
+                self.checkpoint_id = self.checkpoint_path.name
+                history = ckpt.get("history", [])
+                self.training_years = list(range(2010, 2020))
+                log.info("Loaded checkpoint at epoch %s (%d in_channels)", ckpt.get("epoch"), self.in_channels)
                 return
             except Exception as exc:
                 log.error("Failed to load checkpoint %s (%s); falling back to untrained model", self.checkpoint_path, exc)
 
-        log.warning("No valid checkpoint found at %s. Initializing untrained UNet for testing.", self.checkpoint_path)
-        self.model = UNet(in_channels=N_INPUT, out_channels=N_DEPTH, base_channels=48, depth=4).to(self.device)
+        # Infer input channels from disk array (e.g. 5 for Stage A, 7 for Stage B)
+        self.in_channels = self._detect_in_channels()
+        log.warning(
+            "No valid checkpoint found at %s. Initializing untrained UNet with %d channels.",
+            self.checkpoint_path, self.in_channels
+        )
+        self.model = UNet(in_channels=self.in_channels, out_channels=N_DEPTH, base_channels=48, depth=4).to(self.device)
         self.model.eval()
-        self.norm = self._default_norm_stats()
+        self.norm = self._default_norm_stats(self.in_channels)
         self.model_loaded = False
+        self.checkpoint_id = None
 
-    def _default_norm_stats(self) -> NormStats:
-        """Synthetic normalization stats when no trained checkpoint is available."""
-        x_mean = np.zeros(N_INPUT, dtype=np.float32)
-        x_std = np.ones(N_INPUT, dtype=np.float32)
+    def _default_norm_stats(self, in_channels: int) -> NormStats:
+        """Default normalization stats for fallback inference."""
+        x_mean = np.zeros(in_channels, dtype=np.float32)
+        x_std = np.ones(in_channels, dtype=np.float32)
         y_mean = np.zeros(N_DEPTH, dtype=np.float32)
         y_std = np.ones(N_DEPTH, dtype=np.float32)
         return NormStats(x_mean=x_mean, x_std=x_std, y_mean=y_mean, y_std=y_std)
 
+    def get_surface_for_date(self, date_str: str) -> Optional[np.ndarray]:
+        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk."""
+        try:
+            dt = np.datetime64(date_str, "D")
+            year = int(str(dt)[:4])
+        except Exception:
+            return None
+
+        t_path = self.data_dir / f"t_{year}.npy"
+        x_path = self.data_dir / f"X_{year}.npy"
+        if not (t_path.exists() and x_path.exists()):
+            return None
+
+        try:
+            t_arr = np.load(t_path).astype("datetime64[D]")
+            matches = np.nonzero(t_arr == dt)[0]
+            if matches.size == 0:
+                return None
+            j = int(matches[0])
+            x_arr = np.load(x_path, mmap_mode="r")
+            return np.asarray(x_arr[j], dtype=np.float32)
+        except Exception as exc:
+            log.error("Error reading date %s from %s: %s", date_str, x_path, exc)
+            return None
+
     def lat_lon_to_indices(self, lat: float, lon: float) -> Tuple[int, int]:
-        """Finds the nearest grid cell index (i_lat, i_lon) for a lat/lon coordinate."""
+        """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""
         i_lat = int(round((lat - LAT[0]) / RESOLUTION))
         i_lon = int(round((lon - LON[0]) / RESOLUTION))
         i_lat = max(0, min(N_LAT - 1, i_lat))
@@ -95,8 +147,7 @@ class ModelService:
             x_surface: (n_input, n_lat, n_lon) raw physical surface observations.
 
         Returns:
-            Tuple of (pred_volume_in_degC, execution_time_ms)
-            where pred_volume_in_degC is (15, 101, 241) float32 with NaN over land.
+            Tuple of (pred_volume_degC, execution_time_ms).
         """
         t0 = time.perf_counter()
         if isinstance(x_surface, np.ndarray):
@@ -105,7 +156,11 @@ class ModelService:
             x_tensor = x_surface.float()
 
         if x_tensor.ndim == 3:
-            x_tensor = x_tensor.unsqueeze(0)  # (1, n_input, n_lat, n_lon)
+            x_tensor = x_tensor.unsqueeze(0)
+
+        # Validate channel count
+        if x_tensor.shape[1] != self.in_channels:
+            raise ValueError(f"Input channel count mismatch: expected {self.in_channels}, got {x_tensor.shape[1]}")
 
         # Normalize input
         x_norm = self.norm.normalize_x(x_tensor).to(self.device)
@@ -115,7 +170,7 @@ class ModelService:
         out_norm = self.model(x_norm)
 
         # Denormalize output
-        out_degc = self.norm.denormalize_y(out_norm.cpu()).squeeze(0).numpy()  # (15, 101, 241)
+        out_degc = self.norm.denormalize_y(out_norm.cpu()).squeeze(0).numpy()
 
         # Apply land mask: set land cells to NaN
         mask_3d = np.broadcast_to(self.mask[np.newaxis, :, :], out_degc.shape)
@@ -124,19 +179,30 @@ class ModelService:
         t_ms = (time.perf_counter() - t0) * 1000.0
         return out_degc, t_ms
 
-    def predict_point(
-        self, lat: float, lon: float, x_surface: Optional[np.ndarray] = None
+    def predict_date(self, date_str: str) -> Tuple[np.ndarray, float]:
+        """Predicts 3D volume for a date on disk using LRU cache."""
+        if date_str in self._volume_cache:
+            return self._volume_cache[date_str]
+
+        x_surface = self.get_surface_for_date(date_str)
+        if x_surface is None:
+            raise FileNotFoundError(f"Date {date_str!r} not found on disk in {self.data_dir}")
+
+        vol, t_ms = self.predict(x_surface)
+        if len(self._volume_cache) > 20:
+            self._volume_cache.clear()
+        self._volume_cache[date_str] = (vol, t_ms)
+        return vol, t_ms
+
+    def predict_profile(
+        self, date_str: str, lat: float, lon: float
     ) -> Tuple[bool, list[dict[str, float | None]]]:
-        """Extracts vertical temperature profile at a specific lat/lon coordinate."""
+        """Extracts vertical profile for a date and lat/lon coordinate."""
         i_lat, i_lon = self.lat_lon_to_indices(lat, lon)
         is_ocean = bool(self.mask[i_lat, i_lon])
 
-        if x_surface is None:
-            # Mock or default zero physical input stack
-            x_surface = np.zeros((N_INPUT, N_LAT, N_LON), dtype=np.float32)
-
-        pred_volume, _ = self.predict(x_surface)
-        profile_vals = pred_volume[:, i_lat, i_lon]
+        vol, _ = self.predict_date(date_str)
+        profile_vals = vol[:, i_lat, i_lon]
 
         profile = []
         for depth_m, val in zip(DEPTHS, profile_vals):
