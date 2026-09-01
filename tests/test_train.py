@@ -42,8 +42,15 @@ def _cfg(**train_over):
 def _args(**kw):
     import argparse
 
-    base = dict(data_dir=None, out_dir=None, device="cpu", resume=None,
-                overfit_batches=0, limit_train_batches=None, limit_val_batches=None)
+    base = {
+        "data_dir": None,
+        "out_dir": None,
+        "device": "cpu",
+        "resume": None,
+        "overfit_batches": 0,
+        "limit_train_batches": None,
+        "limit_val_batches": None,
+    }
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -233,7 +240,7 @@ def test_eval_pass_leaves_the_weights_alone(one_batch):
     before = [p.detach().clone() for p in model.parameters()]
     loss = tr.run_epoch(model, batches, torch.device("cpu"))
     assert np.isfinite(loss)
-    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters()))
+    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters(), strict=False))
 
 
 def test_max_batches_bounds_the_pass(one_batch):
@@ -360,9 +367,18 @@ def test_unset_cli_flags_leave_the_file_alone():
 def _args_ns(**kw):
     import argparse
 
-    base = dict(epochs=None, batch_size=None, lr=None, num_workers=None, seed=None,
-                accum_steps=None, base_channels=None, depth=None, amp=None,
-                depth_weighting=None)
+    base = {
+        "epochs": None,
+        "batch_size": None,
+        "lr": None,
+        "num_workers": None,
+        "seed": None,
+        "accum_steps": None,
+        "base_channels": None,
+        "depth": None,
+        "amp": None,
+        "depth_weighting": None,
+    }
     base.update(kw)
     return argparse.Namespace(**base)
 
