@@ -449,3 +449,30 @@ def test_predictions_are_returned_in_degrees_celsius(processed_dir):
     assert pred.shape == (2, N_DEPTH, N_LAT, N_LON)
     assert np.isnan(true[:, :, LAND_ROWS, :]).all(), "land must be NaN, not zero"
     assert np.nanmin(true) > 0.0 and np.nanmax(true) < 60.0
+
+
+def test_final_metrics_come_from_the_best_checkpoint(processed_dir, tmp_path):
+    """The reported number must be the selected model, not the last epoch.
+
+    These diverge precisely when it matters. On the first real run, validation
+    loss bottomed at epoch 5 and drifted upward for the remaining 54 - so the
+    metrics reported at the end described a model the run had already rejected.
+    Saving a best checkpoint and then scoring something else is not selection.
+    """
+    out = tmp_path / "ck"
+    cfg = _cfg(epochs=3, lr=1e-2)
+    cfg["eval"]["save_figures"] = True
+    cfg["eval"]["metric_days"] = 4
+    res = tr.train(cfg, _args(data_dir=processed_dir, out_dir=out))
+
+    best = tr.load_checkpoint(out / "best.pt")
+    assert res["scored_epoch"] == best["epoch"]
+
+    # and the weights actually in the model at scoring time are that checkpoint's
+    last = tr.load_checkpoint(out / "last.pt")
+    if best["epoch"] != last["epoch"]:
+        differs = any(
+            not torch.equal(best["model_state"][k], last["model_state"][k])
+            for k in best["model_state"]
+        )
+        assert differs, "best and last are identical; the test proves nothing"

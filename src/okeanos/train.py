@@ -548,10 +548,26 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
 
     results = {"best_metric": best, "history": history, "checkpoint": str(last_path)}
 
-    # Per-depth skill, on a bounded subsample: the full val split is ~21 GB of
-    # prediction plus truth and will not fit in RAM on any of the target boxes.
+    # Score the BEST checkpoint, not whatever the last epoch happened to leave
+    # in memory. The two diverge exactly when it matters: on the first real run
+    # validation loss bottomed at epoch 5 and drifted upward for the remaining
+    # 54, so the reported metrics came from a model measurably worse than the
+    # one the run had already selected and saved. Checkpoint selection that the
+    # reported number then ignores is not selection.
+    if best_path.exists():
+        ck = load_checkpoint(best_path, map_location=device)
+        model.load_state_dict(ck["model_state"])
+        log.info("scoring best checkpoint (epoch %s, val %.5f), not epoch %d",
+                 ck.get("epoch"), ck.get("best_metric", float("nan")), epochs - 1)
+        results["scored_epoch"] = ck.get("epoch")
+
+    # Prediction and truth are held in RAM. The full validation split is 2.0 GiB
+    # of float32 across both - an earlier comment here claimed ~21 GB and used
+    # that to justify a 60-day cap, which is why the network was scored on a
+    # different evaluation set from the baselines it is compared against.
+    # metric_days: 0 means the whole split.
     if val_ds is not None and ecfg.get("save_figures", True):
-        metric_days = int(ecfg.get("metric_days", 60))
+        metric_days = int(ecfg.get("metric_days", 0)) or None
         sub = OceanDataset(data_dir, ecfg.get("split", "val"), norm=norm,
                            mask=mask, max_days=metric_days)
         pred, true = predict_split(model, sub, device, norm, batch_size)

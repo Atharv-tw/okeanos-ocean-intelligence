@@ -42,6 +42,8 @@ eval:
   split: val
   save_figures: true
   # Per-depth metrics hold prediction and truth in RAM. The full validation
-  # split is ~21 GB, so the reported table is computed on an evenly spread
-  # subsample that still covers the whole seasonal cycle.
-  metric_days: 60
+  # split is 2.0 GiB across both, which fits everywhere this runs - an earlier
+  # note here said ~21 GB and used it to justify a 60-day subsample, which
+  # scored the network on a different evaluation set from the baselines.
+  # 0 means the whole split; set a day count only to make a run quicker.
+  metric_days: 0
