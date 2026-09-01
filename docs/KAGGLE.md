@@ -65,7 +65,7 @@ read scope. Then in the first cell:
 ```python
 from kaggle_secrets import UserSecretsClient
 tok = UserSecretsClient().get_secret("GITHUB_TOKEN")
-!git clone -q https://{tok}@github.com/Atharv-tw/okeanos.git /kaggle/working/okeanos
+!git clone -q https://{tok}@github.com/sanchigoyal73/okeanos.git /kaggle/working/okeanos
 ```
 
 The token never appears in the notebook source, so the notebook stays safe to
