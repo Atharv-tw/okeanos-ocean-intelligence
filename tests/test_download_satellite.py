@@ -14,20 +14,16 @@ from okeanos.grid import LAT, LON
 
 def test_temp_names_keep_the_nc_extension():
     """copernicusmarine and urllib both write to a path we later rename."""
-    for product in ("oisst", "duacs"):
+    for product in ("ostia", "duacs"):
         tmp = ds.year_path(product, 2015).with_suffix(".part.nc")
         assert tmp.suffix == ".nc"
         assert "part" in tmp.name
 
 
 def test_products_have_distinct_paths():
-    assert ds.year_path("oisst", 2015) != ds.year_path("duacs", 2015)
-    assert ds.year_path("oisst", 2015) != ds.year_path("oisst", 2016)
+    assert ds.year_path("ostia", 2015) != ds.year_path("duacs", 2015)
+    assert ds.year_path("ostia", 2015) != ds.year_path("ostia", 2016)
 
-
-def test_oisst_url_is_per_year():
-    a, b = ds.OISST_URL.format(year=2010), ds.OISST_URL.format(year=2011)
-    assert a != b and a.endswith(".nc") and "2010" in a
 
 
 def test_duacs_dataset_is_the_product_the_ps_doi_resolves_to():
@@ -69,12 +65,6 @@ def test_ostia_grid_indexes_exactly_onto_the_target():
     assert np.unique(np.diff(oi)).tolist() == [5]
 
 
-def test_oisst_grid_matches_the_target_exactly():
-    """OISST is natively 0.25 deg, so it needs no regridding at all."""
-    src_lat = np.arange(-89.875, 90.0, 0.25)
-    idx = _exact_indices(src_lat, LAT)
-    assert idx is None or np.unique(np.diff(idx)).tolist() == [1]
-
 
 def test_verify_rejects_missing_and_tiny_files(tmp_path):
     assert ds.verify(tmp_path / "nope.nc")[0] is False
@@ -103,16 +93,32 @@ def test_era5_is_gone_and_stays_gone():
     assert "ERA5" not in ds.__doc__ or "gone" in ds.__doc__.lower()
 
 
-def test_the_ps_named_sst_product_is_the_default_and_oisst_is_flagged():
-    """OSTIA is what the PS names; OISST is a fallback, not a silent equal."""
-    assert "ostia" in ds.FETCHERS
-    assert ds.EXPECT_VAR["ostia"] == "analysed_sst"
-    # DUACS must be the 0.25 deg product the PS DOI resolves to, not the
-    # 0.125 deg allsat one this module originally picked.
-    assert "0.25deg" in ds.DUACS_DATASET
-    # Anything implemented that the PS does not name must announce itself.
-    assert "oisst" in ds.DEVIATIONS
-    assert set(ds.DEVIATIONS) <= set(ds.FETCHERS)
+def test_only_recommended_products_are_implemented():
+    """A NOAA OISST fetcher lived here and was deleted.
+
+    It was kept first as insurance against OSTIA being unavailable, then as a
+    cross-check on the regridding. Resolving the DOI showed OSTIA is present, so
+    the insurance guarded nothing; and the cross-check is better done against
+    GLORYS surface temperature, already on disk on the exact target grid. Code
+    that works is not thereby code worth keeping.
+    """
+    assert set(ds.FETCHERS) == {"ostia", "sss", "duacs"}
+    assert not hasattr(ds, "OISST_URL")
+    assert not hasattr(ds, "fetch_oisst")
+
+
+def test_sss_does_not_align_to_the_target_grid():
+    """The one product that genuinely needs interpolation.
+
+    0.125 deg divides 0.25 deg exactly, so the stated resolution suggests the
+    exact-indexing path applies. It does not: the SSS axes are cell-centred at
+    a half-cell offset (5.0625, 5.1875, ...) where ours are on the quarter
+    degree. Verified against the live dataset rather than inferred.
+    """
+    sss_lat = 5.0625 + 0.125 * np.arange(200)
+    sss_lon = 45.0625 + 0.125 * np.arange(480)
+    assert _exact_indices(sss_lat, LAT) is None
+    assert _exact_indices(sss_lon, LON) is None
 
 
 def test_resolve_years_all_spans_every_split():

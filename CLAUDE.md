@@ -165,7 +165,8 @@ download yields inputs and targets together.
   Scientifically circular (model input → model target). **Never present it as a
   result.** It has **5** input channels (`STAGE_A_CHANNELS`), not the 7 in
   `grid.INPUT_VARS`.
-- **Stage B** — real satellite inputs (OISST, DUACS, SMAP, ERA5) with GLORYS as
+- **Stage B** — real satellite inputs (OSTIA, SMOS/SMAP, DUACS, OSCAR, CCMP —
+  recommended by the PS) with GLORYS as
   the training target only. This is the valid configuration and the one that
   gets presented.
 

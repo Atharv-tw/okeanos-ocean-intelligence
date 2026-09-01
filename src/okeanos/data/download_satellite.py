@@ -13,7 +13,7 @@ Anything not in it is a deviation, and gets written down in
     channel      product                                    source       account
     ----------   ----------------------------------------   ----------   -------------
     sst          OSTIA, 0.05 deg daily                      CMEMS        Copernicus (have)
-    sss          SMOS/SMAP multi-obs, daily                 CMEMS        Copernicus (have)
+    sss          SMOS/SMAP multi-obs, 0.125 deg daily       CMEMS        Copernicus (have)
     sla          DUACS C3S two-satellite, 0.25 deg daily    CMEMS        Copernicus (have)
     ucur, vcur   OSCAR L4 OC FINAL v2.0, 0.25 deg daily     PODAAC       NASA Earthdata
     uwnd, vwnd   CCMP v3.1, 0.25 deg 6-hourly               PODAAC       NASA Earthdata
@@ -46,17 +46,23 @@ Resolutions, verified against the live catalogue rather than assumed:
   Resolving the PS's DOI settled it in about a second. Check the DOI, not the
   product you happen to be holding.
 * OSCAR and CCMP are both 0.25 deg native - an exact match for the target grid.
-* SSS comes from the daily multi-observation stream. Sibling products under
-  MULTIOBS_GLO_PHY_SSS_015_015 are weekly, which is what made daily satellite
-  salinity look unavailable at first glance; the product the PS cites is daily.
-  The underlying field is smoother than its grid suggests either way.
+* SSS is 0.125 deg, but **cell-centred at a half-cell offset**: its axes run
+  5.0625, 5.1875, ... where ours run 5.0, 5.25, ... Source points therefore do
+  NOT coincide with target points, `_exact_indices` returns None, and this is
+  the one product so far that genuinely needs interpolation. Verified against
+  the live dataset on 2026-09-01, not inferred from the stated resolution -
+  0.125 deg divides 0.25 deg exactly and still does not align.
 
-NOAA OISST is still implemented below. The PS table is explicitly "recommended"
-rather than mandated, so OISST is an alternative and not a violation - but OSTIA
-is what goes into a reported result unless there is a reason on record. OISST
-earns its place as a cross-check: two independent SST products on one grid
-should agree closely, and a large disagreement is a regridding bug rather than
-an oceanographic finding.
+  Sibling products under MULTIOBS_GLO_PHY_SSS_015_015 are weekly, which is what
+  made daily satellite salinity look unavailable at first glance; the product
+  the PS cites is daily.
+
+A NOAA OISST downloader used to live here, kept first as a fallback and then as
+a cross-check on the regridding. Both justifications were weak. OSTIA was
+confirmed present in the catalogue, so the fallback guarded nothing; and the
+cross-check is better done against GLORYS surface temperature, which is already
+on disk for thirteen years on the exact target grid - channel 0 of every
+X_<year>.npy. Working code is not a reason to carry code.
 
 Usage
 -----
@@ -83,12 +89,6 @@ RAW_DIR = REPO_ROOT / "data" / "raw"
 
 MAX_ATTEMPTS = 5
 BACKOFF_BASE = 20.0
-
-# --- NOAA OISST v2.1 -------------------------------------------------------
-# One file per year, global, 0.25 deg daily. Small enough (~1 GB/yr global) that
-# fetching the year and subsetting locally beats a per-day request storm.
-OISST_URL = ("https://downloads.psl.noaa.gov/Datasets/noaa.oisst.v2.highres/"
-             "sst.day.mean.{year}.nc")
 
 # --- CMEMS DUACS -----------------------------------------------------------
 # Resolved from the PS's own DOI (10.48670/moi-00145) on 2026-09-01, which
@@ -169,48 +169,6 @@ def verify(path: Path, expect_var: str | None = None) -> tuple[bool, str]:
     except Exception as exc:
         return False, f"unreadable: {type(exc).__name__}"
     return True, "ok"
-
-
-# --------------------------------------------------------------------------
-# OISST - open HTTP, no credentials
-# --------------------------------------------------------------------------
-def fetch_oisst(year: int, overwrite: bool = False) -> Path | None:
-    final = year_path("oisst", year)
-    ok, reason = verify(final, "sst")
-    if ok and not overwrite:
-        log.info("oisst %d already complete (%s) - skipping",
-                 year, human_bytes(final.stat().st_size))
-        return final
-    if final.exists():
-        log.warning("oisst %d invalid (%s) - refetching", year, reason)
-        final.unlink()
-
-    final.parent.mkdir(parents=True, exist_ok=True)
-    tmp = final.with_suffix(".part.nc")
-    url = OISST_URL.format(year=year)
-
-    def _go():
-        import urllib.request
-        tmp.unlink(missing_ok=True)
-        log.info("oisst %d fetching %s", year, url)
-        t0 = time.time()
-        with urllib.request.urlopen(url, timeout=120) as r, tmp.open("wb") as fh:
-            while chunk := r.read(1 << 20):
-                fh.write(chunk)
-        good, why = verify(tmp, "sst")
-        if not good:
-            raise RuntimeError(f"downloaded file failed verification: {why}")
-        tmp.replace(final)
-        log.info("oisst %d done: %s in %s", year,
-                 human_bytes(final.stat().st_size), human_time(time.time() - t0))
-        return final
-
-    result = _retry(_go, f"oisst {year}")
-    if result is None:
-        tmp.unlink(missing_ok=True)
-    return result
-
-
 # --------------------------------------------------------------------------
 # CMEMS DUACS - reuses the Copernicus credentials the GLORYS ingest already has
 # --------------------------------------------------------------------------
@@ -288,12 +246,11 @@ def fetch_sss(year: int, overwrite: bool = False) -> Path | None:
 
 
 def fetch_ostia(year: int, overwrite: bool = False) -> Path | None:
-    """Sea surface temperature - the PS product, replacing NOAA OISST.
+    """Sea surface temperature - the product the PS recommends.
 
-    OSTIA is 0.05 deg where OISST was 0.25 deg, so this downloads roughly
-    twenty-five times the cells for the same domain and then keeps every fifth
-    one. That is the cost of using the named product, and it is worth paying:
-    OISST is a deviation that would have to be defended, OSTIA is not.
+    0.05 deg, so this fetches twenty-five times the cells of a 0.25 deg product
+    for the same domain and then keeps every fifth one on each axis. Exact
+    indexing, no interpolation.
     """
     return _fetch_cmems("ostia", OSTIA_DATASET, OSTIA_VARS, "analysed_sst",
                         year, overwrite)
@@ -302,19 +259,8 @@ def fetch_ostia(year: int, overwrite: bool = False) -> Path | None:
 
 
 # --------------------------------------------------------------------------
-FETCHERS = {"ostia": fetch_ostia, "sss": fetch_sss, "duacs": fetch_duacs,
-            "oisst": fetch_oisst}
-EXPECT_VAR = {"ostia": "analysed_sst", "sss": "sos", "duacs": "sla",
-              "oisst": "sst"}
-
-# Implemented, but not the product the PS recommends. The table in the PS is
-# explicitly "recommended", not mandated, and the regridding clause permits
-# substitution - so this is an alternative rather than a violation. It is
-# declared anyway: two SST products on one grid is a genuinely useful check
-# (they should agree closely, and a large disagreement means a regridding bug
-# rather than an oceanographic finding), but the one that goes into a reported
-# result should be the recommended one unless there is a reason on record.
-DEVIATIONS = {"oisst": "PS recommends OSTIA for SST; OISST is an alternative"}
+FETCHERS = {"ostia": fetch_ostia, "sss": fetch_sss, "duacs": fetch_duacs}
+EXPECT_VAR = {"ostia": "analysed_sst", "sss": "sos", "duacs": "sla"}
 
 # Not yet implemented. Everything left needs the one account we still lack.
 PENDING = {
@@ -349,9 +295,6 @@ def check(years: list[int]) -> None:
             cells.append(f"{y}:{'ok' if good else '-'}")
         print(f"  {product:6s} {done}/{len(years)}  {human_bytes(total):>10}   "
               + " ".join(cells))
-    print()
-    for name, why in DEVIATIONS.items():
-        print(f"  {name:6s} NOT THE RECOMMENDED PRODUCT - {why}")
     print()
     for name, (account, url, note) in PENDING.items():
         print(f"  {name:6s} NOT IMPLEMENTED - needs {account} ({url})")

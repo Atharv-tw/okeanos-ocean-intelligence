@@ -298,7 +298,27 @@ A complete Stage-B input day requires all five products. SST reaching back to
 1982 buys nothing without a salinity field to pair with it, so the earliest the
 full stack can begin is set by salinity: **SMOS, ~2010**. Starting the record in
 2010 is therefore not a convenience — it is the first year Stage B is even
-constructible. Stage A inherits the same window so the two stages are compared
+constructible.
+
+> **This argument needs re-checking (2026-09-01).** The salinity product the
+> revised PS recommends — `cmems_obs-mob_glo_phy-sss_my_multi_P1D`, from
+> `MULTIOBS_GLO_PHY_S_SURFACE_MYNRT_015_013` — reports **11,672 daily steps
+> from 1993-01-01 to 2024-12-15**, verified against the live dataset. That is
+> seventeen years earlier than SMOS existed.
+>
+> A multi-observation product can only do that by reconstructing the early
+> record from something other than satellite salinity — in-situ, or a
+> statistical relationship with SST and SSH. If so, those years are not
+> "surface satellite observations" in the sense requirement 3 means, and using
+> them would quietly reintroduce the problem dropping ERA5 solved. If instead
+> the reconstruction is satellite-driven throughout, the training window could
+> widen from ten years to nearly thirty, which is the single largest cheap
+> improvement available to this project.
+>
+> **Neither branch should be assumed.** Read the product's methodology
+> documentation before touching the window. Whichever way it falls, record it
+> here — this is exactly the kind of provenance question that a plausible
+> pipeline answers silently and wrongly. Stage A inherits the same window so the two stages are compared
 on identical spans, even though GLORYS alone could reach 1993.
 
 Two secondary reasons reinforce the choice rather than drive it:

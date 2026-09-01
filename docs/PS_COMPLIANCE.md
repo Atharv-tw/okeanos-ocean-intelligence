@@ -97,16 +97,27 @@ would have had to carry. The PS now names scatterometer products instead.
 **On "deviation".** The PS calls its dataset table *"recommended for building
 the training and evaluation pipeline"*, and the regridding clause permits
 substitution. So a different product is a choice needing a reason, not a
-violation. Two choices currently stand:
+violation. One choice currently stands:
 
-- **OISST is implemented but OSTIA is what we use.** OISST earns its place as a
-  cross-check — two independent SST products on one grid should agree closely,
-  and a large disagreement means a regridding bug rather than an oceanographic
-  finding. Anything reported comes from OSTIA unless a reason appears here.
 - **CCMP rather than ASCAT-C for winds.** Both are listed, so this is free.
   But CCMP is a blended L4 analysis that fills gaps using a reanalysis
   background, where ASCAT-C is the raw scatterometer retrieval. The write-up
   must not let "satellite winds" imply a pure scatterometer product.
+
+**Two things verified against the live catalogue on 1 September 2026**, rather
+than inferred from the stated resolutions:
+
+- **SSS does not align to our grid.** It is 0.125°, which divides 0.25°
+  exactly, so the exact-indexing path looks like it should apply. It does not:
+  the axes are cell-centred at a half-cell offset (5.0625, 5.1875, …) where
+  ours sit on the quarter degree. This is the first product that genuinely
+  needs interpolation, and the PS's regridding clause covers it.
+- **SSS covers 1993 onward**, seventeen years before SMOS launched. Either the
+  early record is reconstructed from something that is not satellite salinity —
+  in which case using it reintroduces exactly the problem that dropping ERA5
+  solved — or the training window could widen from ten years to nearly thirty.
+  The product methodology decides which, and it has not been read yet. See
+  `RESEARCH_LOG.md`.
 
 **One correction on record.** We had written that DUACS no longer publishes a
 0.25° dataset and that 0.125° would need subsampling. That was wrong — true of
