@@ -77,15 +77,18 @@ for both input and target is circular, and the problem statement asks for
 *satellite* inputs. **Stage A cannot be submitted.** Stage B is what makes the
 result valid, and it is the least-finished part of the project.
 
-**The products are no longer ours to choose.** The 1 September revision of the
-PS names them. Deviating from this table is a deviation, and gets written down
-in `PS_COMPLIANCE.md` rather than taken as a default:
+**The products are now recommended by the PS.** The 1 September revision lists
+them explicitly. "Recommended" is the PS's own word and the regridding clause
+permits substitution, so an alternative is a choice needing a reason rather
+than a violation — but follow the table by default, and put any reason in
+`PS_COMPLIANCE.md`. Dataset IDs below were resolved from the PS's DOIs against
+the live catalogue, which is not the same as guessing from the product name:
 
 | Channel | Product | Source | Account |
 |---|---|---|---|
-| sst | **OSTIA** 0.05 deg daily | Copernicus Marine | **have it** |
-| sss | **SMAP / SMOS** 0.125 deg daily | Copernicus Marine | **have it** |
-| sla | **DUACS** (live product is 0.125 deg) | Copernicus Marine | **have it** |
+| sst | **OSTIA** 0.05 deg daily | Copernicus Marine | **written** |
+| sss | **SMOS/SMAP multi-obs** daily | Copernicus Marine | **written** |
+| sla | **DUACS C3S two-satellite** 0.25 deg daily | Copernicus Marine | **written** |
 | ucur, vcur | **OSCAR L4 OC FINAL v2.0** 0.25 deg daily | PODAAC | NASA Earthdata |
 | uwnd, vwnd | **CCMP v3.1** 0.25 deg 6-hourly | PODAAC | NASA Earthdata |
 
@@ -116,11 +119,11 @@ winds" imply a pure scatterometer product.
 
 **Build order**, cheapest unblock first:
 
-1. `fetch_ostia` in `download_satellite.py` - CMEMS, and the DUACS function is
-   a direct template. Needs 0.05 -> 0.25 deg subsampling (every fifth cell).
-2. `fetch_sss` - CMEMS, same pattern.
-3. `fetch_oscar` and `fetch_ccmp` - PODAAC, once Earthdata exists.
-4. A harmonisation step putting all five products on the exact `grid.py` axes
+1. ~~`fetch_ostia`~~ and ~~`fetch_sss`~~ - **done**, both CMEMS, both sharing
+   the `_fetch_cmems` helper that the DUACS path proved. Three of the five
+   channels are now downloadable with the account we already have.
+2. `fetch_oscar` and `fetch_ccmp` - PODAAC, once Earthdata exists.
+3. A harmonisation step putting all five products on the exact `grid.py` axes
    and daily cadence, writing the same `X_<year>.npy` contract Stage A uses so
    `train.py` needs no changes at all.
 

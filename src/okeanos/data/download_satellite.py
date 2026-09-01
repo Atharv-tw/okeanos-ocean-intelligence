@@ -13,8 +13,8 @@ Anything not in it is a deviation, and gets written down in
     channel      product                                    source       account
     ----------   ----------------------------------------   ----------   -------------
     sst          OSTIA, 0.05 deg daily                      CMEMS        Copernicus (have)
-    sss          SMAP / SMOS, 0.125 deg daily               CMEMS        Copernicus (have)
-    sla          DUACS (live product is 0.125 deg)          CMEMS        Copernicus (have)
+    sss          SMOS/SMAP multi-obs, daily                 CMEMS        Copernicus (have)
+    sla          DUACS C3S two-satellite, 0.25 deg daily    CMEMS        Copernicus (have)
     ucur, vcur   OSCAR L4 OC FINAL v2.0, 0.25 deg daily     PODAAC       NASA Earthdata
     uwnd, vwnd   CCMP v3.1, 0.25 deg 6-hourly               PODAAC       NASA Earthdata
 
@@ -39,16 +39,24 @@ Resolutions, verified against the live catalogue rather than assumed:
 * OSTIA is 0.05 deg. 0.25 / 0.05 = 5 exactly, so target points coincide with
   source points and build_dataset's exact-indexing path applies - every fifth
   cell, no interpolation.
-* DUACS is 0.125 deg. Planning notes said 0.25 deg and so does the PS table;
-  CMEMS has since upgraded the product and the 0.25 deg datasets no longer
-  exist. 0.25 / 0.125 = 2, so exact indexing applies here too.
+* DUACS is 0.25 deg - an exact match, no subsampling at all. An earlier comment
+  here claimed the 0.25 deg datasets had been retired. That was wrong, and worth
+  recording as a lesson: it was true of SEALEVEL_GLO_PHY_L4_MY_008_047, the
+  product this module had picked, and not of the one the PS actually cites.
+  Resolving the PS's DOI settled it in about a second. Check the DOI, not the
+  product you happen to be holding.
 * OSCAR and CCMP are both 0.25 deg native - an exact match for the target grid.
-* SMAP/SMOS at 0.125 deg also subsamples exactly, though the underlying field is
-  smoother than its grid suggests.
+* SSS comes from the daily multi-observation stream. Sibling products under
+  MULTIOBS_GLO_PHY_SSS_015_015 are weekly, which is what made daily satellite
+  salinity look unavailable at first glance; the product the PS cites is daily.
+  The underlying field is smoother than its grid suggests either way.
 
-NOAA OISST is still implemented below. It is **not** the PS product and must not
-appear in a reported result without being recorded as a deviation; it is kept
-only as a fallback if OSTIA access disappoints.
+NOAA OISST is still implemented below. The PS table is explicitly "recommended"
+rather than mandated, so OISST is an alternative and not a violation - but OSTIA
+is what goes into a reported result unless there is a reason on record. OISST
+earns its place as a cross-check: two independent SST products on one grid
+should agree closely, and a large disagreement is a regridding bug rather than
+an oceanographic finding.
 
 Usage
 -----
@@ -83,18 +91,40 @@ OISST_URL = ("https://downloads.psl.noaa.gov/Datasets/noaa.oisst.v2.highres/"
              "sst.day.mean.{year}.nc")
 
 # --- CMEMS DUACS -----------------------------------------------------------
-# Confirmed present in the live catalogue on 2026-08-29. The product no longer
-# publishes a 0.25 deg dataset; 0.125 deg subsamples exactly onto our grid.
-DUACS_DATASET = "cmems_obs-sl_glo_phy-ssh_my_allsat-l4-duacs-0.125deg_P1D"
+# Resolved from the PS's own DOI (10.48670/moi-00145) on 2026-09-01, which
+# points at SEALEVEL_GLO_PHY_CLIMATE_L4_MY_008_057 - not the 008_047 product
+# this module originally used.
+#
+# The distinction matters and an earlier comment here got it wrong. 008_047 is
+# "allsat": every altimeter available at each moment, so higher effective
+# resolution but a constellation that changes through the record, and its
+# multi-year stream publishes only 0.125 deg. 008_057 is the C3S climate
+# variant - a deliberately stable two-satellite constellation, built for
+# temporal homogeneity, published at 0.25 deg daily.
+#
+# For a model learning from a decade, homogeneity beats peak resolution: a
+# record whose effective resolution improves as satellites are added has a
+# trend in it that is instrumental rather than oceanographic. And 0.25 deg is
+# our grid exactly, so there is no subsampling step at all.
+DUACS_DATASET = "c3s_obs-sl_glo_phy-ssh_my_twosat-l4-duacs-0.25deg_P1D"
 # ugos/vgos are still fetched, but they are NOT the currents channels any more -
 # the PS names OSCAR for those. They stay because they cost almost nothing on top
 # of sla/adt and give an independent cross-check on OSCAR once it lands.
 DUACS_VARS = ["sla", "adt", "ugos", "vgos"]
 
 # --- CMEMS OSTIA -----------------------------------------------------------
-# The PS product for SST. 0.05 deg, so exactly every fifth cell of our grid.
+# The PS product for SST, confirmed from its DOI (10.48670/moi-00168 ->
+# SST_GLO_SST_L4_REP_OBSERVATIONS_010_011) on 2026-09-01. 0.05 deg, so exactly
+# every fifth cell of our grid.
 OSTIA_DATASET = "METOFFICE-GLO-SST-L4-REP-OBS-SST"
 OSTIA_VARS = ["analysed_sst"]
+
+# --- CMEMS multi-observation sea surface salinity --------------------------
+# 10.48670/moi-00051 -> MULTIOBS_GLO_PHY_S_SURFACE_MYNRT_015_013. The daily
+# multi-year stream; the sibling L4 products under 015_015 are weekly, which is
+# what made this look harder than it is.
+SSS_DATASET = "cmems_obs-mob_glo_phy-sss_my_multi_P1D"
+SSS_VARS = ["sos"]
 
 
 def product_dir(product: str) -> Path:
@@ -247,6 +277,16 @@ def fetch_duacs(year: int, overwrite: bool = False) -> Path | None:
                         year, overwrite)
 
 
+def fetch_sss(year: int, overwrite: bool = False) -> Path | None:
+    """Sea surface salinity - the PS product, and the one that sets the epoch.
+
+    Salinity is why the record starts in 2010: SMOS launched in 2009 and SMAP
+    in 2015, so no earlier year can have a complete satellite input stack no
+    matter how far SST reaches back.
+    """
+    return _fetch_cmems("sss", SSS_DATASET, SSS_VARS, "sos", year, overwrite)
+
+
 def fetch_ostia(year: int, overwrite: bool = False) -> Path | None:
     """Sea surface temperature - the PS product, replacing NOAA OISST.
 
@@ -262,17 +302,22 @@ def fetch_ostia(year: int, overwrite: bool = False) -> Path | None:
 
 
 # --------------------------------------------------------------------------
-FETCHERS = {"ostia": fetch_ostia, "duacs": fetch_duacs, "oisst": fetch_oisst}
-EXPECT_VAR = {"ostia": "analysed_sst", "duacs": "sla", "oisst": "sst"}
+FETCHERS = {"ostia": fetch_ostia, "sss": fetch_sss, "duacs": fetch_duacs,
+            "oisst": fetch_oisst}
+EXPECT_VAR = {"ostia": "analysed_sst", "sss": "sos", "duacs": "sla",
+              "oisst": "sst"}
 
-# Implemented but NOT the PS product. Kept as a fallback only; using it in a
-# reported result means recording a deviation in docs/PS_COMPLIANCE.md.
-DEVIATIONS = {"oisst": "PS names OSTIA for SST; OISST is a fallback"}
+# Implemented, but not the product the PS recommends. The table in the PS is
+# explicitly "recommended", not mandated, and the regridding clause permits
+# substitution - so this is an alternative rather than a violation. It is
+# declared anyway: two SST products on one grid is a genuinely useful check
+# (they should agree closely, and a large disagreement means a regridding bug
+# rather than an oceanographic finding), but the one that goes into a reported
+# result should be the recommended one unless there is a reason on record.
+DEVIATIONS = {"oisst": "PS recommends OSTIA for SST; OISST is an alternative"}
 
 # Not yet implemented. Everything left needs the one account we still lack.
 PENDING = {
-    "sss": ("Copernicus Marine", "https://marine.copernicus.eu",
-            "SMAP/SMOS 0.125 deg; the account already works, just unwritten"),
     "oscar": ("NASA Earthdata", "https://urs.earthdata.nasa.gov",
               "OSCAR L4 OC FINAL v2.0 currents, 0.25 deg native"),
     "ccmp": ("NASA Earthdata", "https://urs.earthdata.nasa.gov",
@@ -306,7 +351,7 @@ def check(years: list[int]) -> None:
               + " ".join(cells))
     print()
     for name, why in DEVIATIONS.items():
-        print(f"  {name:6s} NOT THE PS PRODUCT - {why}")
+        print(f"  {name:6s} NOT THE RECOMMENDED PRODUCT - {why}")
     print()
     for name, (account, url, note) in PENDING.items():
         print(f"  {name:6s} NOT IMPLEMENTED - needs {account} ({url})")

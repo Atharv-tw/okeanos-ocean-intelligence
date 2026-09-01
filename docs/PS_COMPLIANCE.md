@@ -83,9 +83,9 @@ would have had to defend is gone:
 
 | Channel | Product named by the PS | Account | State |
 |---|---|---|---|
-| sst | OSTIA 0.05° daily | Copernicus Marine | have account, not written |
-| sss | SMAP / SMOS 0.125° daily | Copernicus Marine | have account, not written |
-| sla | DUACS (live product 0.125°) | Copernicus Marine | **written and working** |
+| sst | OSTIA 0.05° daily | Copernicus Marine | **written** |
+| sss | SMOS/SMAP multi-obs, daily | Copernicus Marine | **written** |
+| sla | DUACS C3S two-satellite, 0.25° daily | Copernicus Marine | **written** |
 | ucur, vcur | OSCAR L4 OC FINAL v2.0 | PODAAC | needs NASA Earthdata |
 | uwnd, vwnd | CCMP v3.1 (ASCAT-C is the alternative) | PODAAC | needs NASA Earthdata |
 
@@ -94,12 +94,28 @@ satellite-observation requirement — the largest declared deviation this projec
 would have had to carry. The PS now names scatterometer products instead.
 **ECMWF CDS is no longer needed.**
 
-**Recorded deviations:** none currently. NOAA OISST is implemented in
-`download_satellite.py` but the PS names OSTIA; OISST is retained only as a
-fallback and must not be used in a reported result without appearing here.
-CCMP is chosen over ASCAT-C — both are listed by the PS, so this is a choice
-rather than a deviation, but CCMP assimilates a model background and the
-write-up should not let "satellite winds" imply a pure scatterometer product.
+**On "deviation".** The PS calls its dataset table *"recommended for building
+the training and evaluation pipeline"*, and the regridding clause permits
+substitution. So a different product is a choice needing a reason, not a
+violation. Two choices currently stand:
+
+- **OISST is implemented but OSTIA is what we use.** OISST earns its place as a
+  cross-check — two independent SST products on one grid should agree closely,
+  and a large disagreement means a regridding bug rather than an oceanographic
+  finding. Anything reported comes from OSTIA unless a reason appears here.
+- **CCMP rather than ASCAT-C for winds.** Both are listed, so this is free.
+  But CCMP is a blended L4 analysis that fills gaps using a reanalysis
+  background, where ASCAT-C is the raw scatterometer retrieval. The write-up
+  must not let "satellite winds" imply a pure scatterometer product.
+
+**One correction on record.** We had written that DUACS no longer publishes a
+0.25° dataset and that 0.125° would need subsampling. That was wrong — true of
+`SEALEVEL_GLO_PHY_L4_MY_008_047`, which this project picked independently, and
+false of `SEALEVEL_GLO_PHY_CLIMATE_L4_MY_008_057`, where the PS's DOI resolves.
+The C3S two-satellite record is 0.25° daily, needs no regridding at all, and is
+the better choice anyway: a stable constellation avoids the instrumental trend
+that "allsat" carries as satellites are added across a decade. **Resolve the
+DOI; do not infer the product from its name.**
 
 Track B in `TEAM_TASKS.md`. Blocked only on a NASA Earthdata account.
 

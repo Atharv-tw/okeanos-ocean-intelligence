@@ -136,16 +136,17 @@ logs/                     ingest logs                (gitignored)
 
 ## Data sources
 
-Named by the problem statement as revised on 1 September 2026 — these are not
-our choices, and departing from them is a deviation that gets recorded in
-[`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md).
+Recommended by the problem statement as revised on 1 September 2026. The PS's
+own word is "recommended" and its regridding clause permits substitution, so an
+alternative is a choice needing a reason — recorded in
+[`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) — rather than a violation.
 
 | Role | Product | Source |
 |---|---|---|
 | Target | GLORYS12V1 — `GLOBAL_MULTIYEAR_PHY_001_030` | Copernicus Marine |
 | SST | OSTIA, 0.05° daily | Copernicus Marine |
-| Salinity | SMAP / SMOS, 0.125° daily | Copernicus Marine |
-| SLA | DUACS (live product 0.125°) | Copernicus Marine |
+| Salinity | SMOS/SMAP multi-obs, daily | Copernicus Marine |
+| SLA | DUACS C3S two-satellite, 0.25° daily | Copernicus Marine |
 | Currents | OSCAR L4 OC FINAL v2.0, 0.25° daily | PODAAC |
 | Winds | CCMP v3.1, 0.25° 6-hourly | PODAAC |
 | Validation | Gridded ARGO (Roemmich-Gilson / INCOIS LAS) | open |

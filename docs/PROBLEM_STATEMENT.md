@@ -104,15 +104,22 @@ The proposed system shall:
 
 ## Training input datasets
 
-**Named by the PS, not chosen by us.** The revision replaced "select the openly
-available product" with this table. Departing from it is a deviation and gets
-written down.
+The PS calls these **"recommended for building the training and evaluation
+pipeline"** — recommended, not mandated, and the regridding clause below permits
+substitution. So an alternative product is a *choice with a reason*, not a
+violation. Follow the table by default anyway: it is the safe position, and
+where it has been checked the recommendations are well chosen.
+
+**Every DOI below was resolved against the live Copernicus catalogue on
+1 September 2026**, because the product a DOI points to is not always the one
+you would guess from the name. That check corrected a real error — see
+[the catalogue note](#one-catalogue-note).
 
 | Variable | Product & resolution | Reference |
 |---|---|---|
-| SST | **OSTIA**, 0.05°, daily | https://doi.org/10.48670/moi-00168 |
-| SSS | **SMAP, SMOS**, 0.125°, daily | https://doi.org/10.48670/moi-00051 |
-| SSH | **DUACS**, 0.25°, daily | https://doi.org/10.48670/moi-00145 |
+| SST | **OSTIA**, 0.05°, daily — `METOFFICE-GLO-SST-L4-REP-OBS-SST` | https://doi.org/10.48670/moi-00168 |
+| SSS | **SMAP/SMOS multi-obs**, daily — `cmems_obs-mob_glo_phy-sss_my_multi_P1D` | https://doi.org/10.48670/moi-00051 |
+| SSH | **DUACS C3S two-satellite**, 0.25°, daily — `c3s_obs-sl_glo_phy-ssh_my_twosat-l4-duacs-0.25deg_P1D` | https://doi.org/10.48670/moi-00145 |
 | Currents | **OSCAR L4 OC FINAL V2.0**, 0.25°, daily | https://podaac.jpl.nasa.gov/dataset/OSCAR_L4_OC_FINAL_V2.0 |
 | Winds | **ASCAT-C L2 Coastal** | https://podaac.jpl.nasa.gov/dataset/ASCATC-L2-Coastal |
 | Winds | **CCMP_WINDS_10M6HR_L4_V3.1** | https://podaac.jpl.nasa.gov/dataset/CCMP_WINDS_10M6HR_L4_V3.1 |
@@ -167,13 +174,24 @@ happens to favour what has been measured: the network's skill advantage over the
 baselines sits entirely in the 30–200 m band, and upper-ocean heat content there
 is the dominant control on cyclone rapid intensification in the Bay of Bengal.
 
-### One catalogue mismatch to expect
+### One catalogue note
 
-The PS lists DUACS at 0.25°. Copernicus has since upgraded the product and the
-0.25° datasets no longer exist — the live one is 0.125°. The PS's own regridding
-clause covers this, and `build_dataset` already handles it: 0.25 / 0.125 = 2
-exactly, so target points coincide with source points and the exact-indexing
-path applies, taking every second cell rather than every third as for GLORYS.
+We initially recorded that DUACS no longer published a 0.25° dataset and that
+0.125° would have to be subsampled. **That was wrong.** It was true of
+`SEALEVEL_GLO_PHY_L4_MY_008_047` — the "allsat" product this project had picked
+independently — and false of `SEALEVEL_GLO_PHY_CLIMATE_L4_MY_008_057`, which is
+where the PS's DOI actually resolves. That one publishes 0.25° daily over the
+full multi-year record.
+
+The C3S product is also better on its merits. "Allsat" uses every altimeter
+available at each moment, so its effective resolution *improves* as satellites
+are added — an instrumental trend running through a decade of training data.
+The two-satellite climate record holds the constellation stable for exactly that
+reason. And 0.25° is our grid natively, so there is no regridding step at all.
+
+**The lesson is cheap and general: resolve the DOI, do not infer the product
+from its name.** One `curl` against `doi.org` settled a question we had answered
+wrongly from memory.
 
 ---
 
