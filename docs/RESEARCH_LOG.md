@@ -33,7 +33,8 @@ mixing, and that a network can learn that mapping.
 profile, so one download yields inputs and targets together. That is *Stage A* —
 scaffolding, and **scientifically circular**, because a model reanalysis is
 predicting itself. *Stage B* replaces the inputs with genuine satellite products
-(OISST, DUACS, SMAP, ERA5), keeping GLORYS only as the target. **Only Stage B is
+(OSTIA, SMAP/SMOS, DUACS, OSCAR, CCMP - named by the PS as revised on
+1 September 2026), keeping GLORYS only as the target. **Only Stage B is
 presentable.** Everything below is Stage A unless stated.
 
 ---
@@ -59,8 +60,8 @@ completeness), **below-surface** (excludes 0 m — use this for comparison), and
 **thermocline** (50–200 m). A regression test asserts a model correct only at
 the surface scores as useless.
 
-**Carries into Stage B.** SST will come from OISST, a separate product, so the
-identity breaks — but OISST and GLORYS SST remain very highly correlated
+**Carries into Stage B.** SST will come from OSTIA, a separate product, so the
+identity breaks — but OSTIA and GLORYS SST remain very highly correlated
 (GLORYS assimilates satellite SST), so the 0 m level stays near-trivial. Report
 it separately there too.
 
@@ -278,7 +279,7 @@ Parallel downloads would not help: the connection, not the server, is the limit.
 
 ### 3.7 Why the record starts in 2010, and how the split is drawn
 
-The obvious question a judge asks: GLORYS runs from 1993 and OISST from 1981, so
+The obvious question a judge asks: GLORYS runs from 1993 and OSTIA from 1982, so
 why train on only ten years (2010–2019) when far more history exists?
 
 **Because Stage B — the presentable configuration — can only exist where every
@@ -287,13 +288,14 @@ constraint.** Input-product start dates:
 
 | Input | Product | Record starts |
 |---|---|---:|
-| SST | OISST v2.1 | 1981 |
-| SLA + currents | DUACS altimetry | 1993 |
-| Winds | ERA5 | 1940 |
+| SST | OSTIA | 1982 |
+| SLA | DUACS altimetry | 1993 |
+| Currents | OSCAR L4 v2.0 | 1993 |
+| Winds | CCMP v3.1 | 1993 |
 | **SSS** | **SMOS / SMAP** | **2010 / 2015** |
 
-A complete Stage-B input day requires all five channels. SST reaching back to
-1981 buys nothing without a salinity field to pair with it, so the earliest the
+A complete Stage-B input day requires all five products. SST reaching back to
+1982 buys nothing without a salinity field to pair with it, so the earliest the
 full stack can begin is set by salinity: **SMOS, ~2010**. Starting the record in
 2010 is therefore not a convenience — it is the first year Stage B is even
 constructible. Stage A inherits the same window so the two stages are compared

@@ -63,9 +63,30 @@ def test_verify_rejects_missing_and_tiny_files(tmp_path):
 
 def test_pending_products_are_declared_not_silently_missing():
     """A half-built Stage B must announce what it cannot do yet."""
-    assert set(ds.PENDING) == {"era5", "smap"}
+    assert set(ds.PENDING) == {"sss", "oscar", "ccmp"}
     for _name, (account, url, _note) in ds.PENDING.items():
         assert account and url.startswith("https://")
+
+
+def test_era5_is_gone_and_stays_gone():
+    """ERA5 was a reanalysis satisfying a satellite-observation requirement.
+
+    The 1 September 2026 revision of the PS replaced it with scatterometer
+    winds, which removed the largest deviation this project would have had to
+    defend. Reintroducing it would reopen that, quietly.
+    """
+    assert "era5" not in ds.PENDING
+    assert "era5" not in ds.FETCHERS
+    assert "ERA5" not in ds.__doc__ or "gone" in ds.__doc__.lower()
+
+
+def test_the_ps_named_sst_product_is_the_default_and_oisst_is_flagged():
+    """OSTIA is what the PS names; OISST is a fallback, not a silent equal."""
+    assert "ostia" in ds.FETCHERS
+    assert ds.EXPECT_VAR["ostia"] == "analysed_sst"
+    # Anything implemented that the PS does not name must announce itself.
+    assert "oisst" in ds.DEVIATIONS
+    assert set(ds.DEVIATIONS) <= set(ds.FETCHERS)
 
 
 def test_resolve_years_all_spans_every_split():

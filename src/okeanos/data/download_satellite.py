@@ -5,33 +5,54 @@ That is circular, and the problem statement asks for *satellite* observations, s
 Stage A can never be the submitted result. This module fetches what actually
 replaces it, keeping GLORYS purely as the training target.
 
-    channel   product                                        account
-    -------   --------------------------------------------   -------------------
-    sst       NOAA OISST v2.1, 0.25 deg daily (native)       none - open HTTP
-    sla       CMEMS DUACS 008_047, 0.125 deg                 Copernicus (have it)
-    ucur      same DUACS product, variable ugos              "
-    vcur      same DUACS product, variable vgos              "
-    uwnd      ERA5 single-levels, 10m_u_component_of_wind    ECMWF CDS
-    vwnd      ERA5 single-levels, 10m_v_component_of_wind    ECMWF CDS
-    sss       SMAP/SMOS L3 sea surface salinity              NASA Earthdata
+**The products are named by the PS, not chosen by us.** The 1 September 2026
+revision replaced "select the openly available product" with a fixed table.
+Anything not in it is a deviation, and gets written down in
+`docs/PS_COMPLIANCE.md` rather than taken as a default.
 
-Two products need no new account, and between them supply four of the seven
-channels, so most of Stage B can be fetched before the remaining logins exist.
+    channel      product                                    source       account
+    ----------   ----------------------------------------   ----------   -------------
+    sst          OSTIA, 0.05 deg daily                      CMEMS        Copernicus (have)
+    sss          SMAP / SMOS, 0.125 deg daily               CMEMS        Copernicus (have)
+    sla          DUACS (live product is 0.125 deg)          CMEMS        Copernicus (have)
+    ucur, vcur   OSCAR L4 OC FINAL v2.0, 0.25 deg daily     PODAAC       NASA Earthdata
+    uwnd, vwnd   CCMP v3.1, 0.25 deg 6-hourly               PODAAC       NASA Earthdata
+
+Three of the five come from Copernicus Marine, which already works here, so most
+of Stage B can be fetched before the remaining login exists.
+
+Two decisions worth knowing about
+---------------------------------
+**Winds: CCMP, not ASCAT-C.** The PS lists both and either complies. CCMP is L4,
+gridded, 0.25 deg, 6-hourly - daily-average it and it lands on our grid. ASCAT-C
+L2 Coastal is swath data with real gaps, and gridding it to daily 0.25 deg is a
+project in itself. CCMP does assimilate a model background, so it is not purely
+observational; the write-up must not let "satellite winds" imply otherwise.
+
+**ERA5 is gone.** It was the planned wind source and a reanalysis being used to
+satisfy a satellite-observation requirement - the largest deviation this project
+would have had to defend. The revision removed the need entirely, along with the
+ECMWF CDS account. Do not reintroduce it.
 
 Resolutions, verified against the live catalogue rather than assumed:
 
-* OISST is natively 0.25 deg - an exact match for the target grid.
-* DUACS is 0.125 deg. Planning notes said 0.25 deg; CMEMS has since upgraded the
-  product, and the 0.25 deg datasets no longer exist. 0.25 / 0.125 = 2 exactly,
-  so target points still coincide with source points and build_dataset's
-  exact-indexing path applies - subsampling every second cell rather than
-  every third as for GLORYS.
-* ERA5 is 0.25 deg but runs north-to-south and needs its latitude axis flipped.
-* SMAP is coarser and is the one product that genuinely requires interpolation.
+* OSTIA is 0.05 deg. 0.25 / 0.05 = 5 exactly, so target points coincide with
+  source points and build_dataset's exact-indexing path applies - every fifth
+  cell, no interpolation.
+* DUACS is 0.125 deg. Planning notes said 0.25 deg and so does the PS table;
+  CMEMS has since upgraded the product and the 0.25 deg datasets no longer
+  exist. 0.25 / 0.125 = 2, so exact indexing applies here too.
+* OSCAR and CCMP are both 0.25 deg native - an exact match for the target grid.
+* SMAP/SMOS at 0.125 deg also subsamples exactly, though the underlying field is
+  smoother than its grid suggests.
+
+NOAA OISST is still implemented below. It is **not** the PS product and must not
+appear in a reported result without being recorded as a deviation; it is kept
+only as a fallback if OSTIA access disappoints.
 
 Usage
 -----
-    python -m okeanos.data.download_satellite --product oisst --years 2010 2011
+    python -m okeanos.data.download_satellite --product ostia --years 2010 2011
     python -m okeanos.data.download_satellite --product duacs --years 2010 2011
     python -m okeanos.data.download_satellite --check --years 2010 2022
 """
@@ -65,7 +86,15 @@ OISST_URL = ("https://downloads.psl.noaa.gov/Datasets/noaa.oisst.v2.highres/"
 # Confirmed present in the live catalogue on 2026-08-29. The product no longer
 # publishes a 0.25 deg dataset; 0.125 deg subsamples exactly onto our grid.
 DUACS_DATASET = "cmems_obs-sl_glo_phy-ssh_my_allsat-l4-duacs-0.125deg_P1D"
+# ugos/vgos are still fetched, but they are NOT the currents channels any more -
+# the PS names OSCAR for those. They stay because they cost almost nothing on top
+# of sla/adt and give an independent cross-check on OSCAR once it lands.
 DUACS_VARS = ["sla", "adt", "ugos", "vgos"]
+
+# --- CMEMS OSTIA -----------------------------------------------------------
+# The PS product for SST. 0.05 deg, so exactly every fifth cell of our grid.
+OSTIA_DATASET = "METOFFICE-GLO-SST-L4-REP-OBS-SST"
+OSTIA_VARS = ["analysed_sst"]
 
 
 def product_dir(product: str) -> Path:
@@ -155,15 +184,23 @@ def fetch_oisst(year: int, overwrite: bool = False) -> Path | None:
 # --------------------------------------------------------------------------
 # CMEMS DUACS - reuses the Copernicus credentials the GLORYS ingest already has
 # --------------------------------------------------------------------------
-def fetch_duacs(year: int, overwrite: bool = False) -> Path | None:
-    final = year_path("duacs", year)
-    ok, reason = verify(final, "sla")
+def _fetch_cmems(product: str, dataset: str, variables: list[str],
+                 expect: str, year: int, overwrite: bool = False) -> Path | None:
+    """One year of a Copernicus Marine product, atomically and with retries.
+
+    Three of the five Stage B channels come from CMEMS, so this is the shape
+    that matters. It is the same contract as download_glorys: land on a temp
+    path, verify, rename - an interrupted run must never leave a file a later
+    run mistakes for complete.
+    """
+    final = year_path(product, year)
+    ok, reason = verify(final, expect)
     if ok and not overwrite:
-        log.info("duacs %d already complete (%s) - skipping",
-                 year, human_bytes(final.stat().st_size))
+        log.info("%s %d already complete (%s) - skipping",
+                 product, year, human_bytes(final.stat().st_size))
         return final
     if final.exists():
-        log.warning("duacs %d invalid (%s) - refetching", year, reason)
+        log.warning("%s %d invalid (%s) - refetching", product, year, reason)
         final.unlink()
 
     final.parent.mkdir(parents=True, exist_ok=True)
@@ -178,11 +215,11 @@ def fetch_duacs(year: int, overwrite: bool = False) -> Path | None:
             raise SystemExit("pip install copernicusmarine; then "
                              "copernicusmarine login") from None
         tmp.unlink(missing_ok=True)
-        log.info("duacs %d requesting %s", year, ", ".join(DUACS_VARS))
+        log.info("%s %d requesting %s", product, year, ", ".join(variables))
         t0 = time.time()
         cm.subset(
-            dataset_id=DUACS_DATASET,
-            variables=DUACS_VARS,
+            dataset_id=dataset,
+            variables=variables,
             minimum_longitude=LON_MIN, maximum_longitude=LON_MAX,
             minimum_latitude=LAT_MIN, maximum_latitude=LAT_MAX,
             start_datetime=f"{year}-01-01T00:00:00",
@@ -190,30 +227,56 @@ def fetch_duacs(year: int, overwrite: bool = False) -> Path | None:
             output_filename=tmp.name, output_directory=str(tmp.parent),
             overwrite=True,
         )
-        good, why = verify(tmp, "sla")
+        good, why = verify(tmp, expect)
         if not good:
             raise RuntimeError(f"downloaded file failed verification: {why}")
         tmp.replace(final)
-        log.info("duacs %d done: %s in %s", year,
+        log.info("%s %d done: %s in %s", product, year,
                  human_bytes(final.stat().st_size), human_time(time.time() - t0))
         return final
 
-    result = _retry(_go, f"duacs {year}")
+    result = _retry(_go, f"{product} {year}")
     if result is None:
         tmp.unlink(missing_ok=True)
     return result
 
 
-# --------------------------------------------------------------------------
-FETCHERS = {"oisst": fetch_oisst, "duacs": fetch_duacs}
-EXPECT_VAR = {"oisst": "sst", "duacs": "sla"}
+def fetch_duacs(year: int, overwrite: bool = False) -> Path | None:
+    """Sea level anomaly - the PS product for SSH, and already proven here."""
+    return _fetch_cmems("duacs", DUACS_DATASET, DUACS_VARS, "sla",
+                        year, overwrite)
 
-# Not yet implemented: both need an account that does not exist yet.
+
+def fetch_ostia(year: int, overwrite: bool = False) -> Path | None:
+    """Sea surface temperature - the PS product, replacing NOAA OISST.
+
+    OSTIA is 0.05 deg where OISST was 0.25 deg, so this downloads roughly
+    twenty-five times the cells for the same domain and then keeps every fifth
+    one. That is the cost of using the named product, and it is worth paying:
+    OISST is a deviation that would have to be defended, OSTIA is not.
+    """
+    return _fetch_cmems("ostia", OSTIA_DATASET, OSTIA_VARS, "analysed_sst",
+                        year, overwrite)
+
+
+
+
+# --------------------------------------------------------------------------
+FETCHERS = {"ostia": fetch_ostia, "duacs": fetch_duacs, "oisst": fetch_oisst}
+EXPECT_VAR = {"ostia": "analysed_sst", "duacs": "sla", "oisst": "sst"}
+
+# Implemented but NOT the PS product. Kept as a fallback only; using it in a
+# reported result means recording a deviation in docs/PS_COMPLIANCE.md.
+DEVIATIONS = {"oisst": "PS names OSTIA for SST; OISST is a fallback"}
+
+# Not yet implemented. Everything left needs the one account we still lack.
 PENDING = {
-    "era5": ("ECMWF CDS", "https://cds.climate.copernicus.eu",
-             "10m u/v wind components; remember to accept the dataset licence"),
-    "smap": ("NASA Earthdata", "https://urs.earthdata.nasa.gov",
-             "sea surface salinity; the only product needing real regridding"),
+    "sss": ("Copernicus Marine", "https://marine.copernicus.eu",
+            "SMAP/SMOS 0.125 deg; the account already works, just unwritten"),
+    "oscar": ("NASA Earthdata", "https://urs.earthdata.nasa.gov",
+              "OSCAR L4 OC FINAL v2.0 currents, 0.25 deg native"),
+    "ccmp": ("NASA Earthdata", "https://urs.earthdata.nasa.gov",
+             "CCMP v3.1 winds, 0.25 deg 6-hourly; daily-average on ingest"),
 }
 
 
@@ -242,8 +305,11 @@ def check(years: list[int]) -> None:
         print(f"  {product:6s} {done}/{len(years)}  {human_bytes(total):>10}   "
               + " ".join(cells))
     print()
+    for name, why in DEVIATIONS.items():
+        print(f"  {name:6s} NOT THE PS PRODUCT - {why}")
+    print()
     for name, (account, url, note) in PENDING.items():
-        print(f"  {name:6s} NOT IMPLEMENTED - needs a {account} account ({url})")
+        print(f"  {name:6s} NOT IMPLEMENTED - needs {account} ({url})")
         print(f"         {note}")
 
 

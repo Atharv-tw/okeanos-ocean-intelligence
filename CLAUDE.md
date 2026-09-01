@@ -17,15 +17,56 @@ Read `README.md` for what the project is. This file is for how to work in it.
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
 | [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
-Three phrases in the PS decide whether the submission answers the question
-asked, and drifting from any of them is silent:
+## Where we stand against SIH26066
+
+`docs/PROBLEM_STATEMENT.md` is the verbatim text and the source of truth.
+`docs/PS_COMPLIANCE.md` owns the per-requirement status tables — **it is the
+only place they live.** An earlier version of this file copied those tables
+here so every session would load them; four of its claims were wrong within a
+day. Duplicated status does not stay true. What follows is the short version
+that changes slowly: the gaps, and the current numbers.
+
+**The PS was revised on 1 September 2026.** The input products are now named
+rather than chosen, ERA5 is out, and the theme moved to Disaster Management.
+See the end of `PROBLEM_STATEMENT.md`.
+
+### The three gaps
+
+Each is a PS phrase that a plausible-looking implementation violates without
+ever raising an error:
 
 1. **"using only surface satellite observations"** — a reanalysis is not a
-   satellite observation.
+   satellite observation, and Stage A is GLORYS predicting GLORYS. The revision
+   helped here: it replaced ERA5 with scatterometer winds, so the one input we
+   would have had to defend as a deviation is gone. Track B, **unstaffed**;
+   blocked only on a NASA Earthdata account now that ECMWF CDS is not needed.
 2. **"validation framework using independent ARGO observations"** — held-out
-   years of the training target are not independent observations.
-3. **"satellite embeddings" / "embedding engine"** — the PS is named for this;
-   it has to be a visible component, not an incidental bottleneck.
+   years of the training target are not independent observations. The PS asks
+   for this twice. No `validate_argo.py` exists. Track E, **unstaffed**, and
+   blocked on nothing at all.
+3. **"satellite embeddings" / "embedding engine"** — the PS is named for this.
+   The word appears nowhere in `src/`. A U-Net bottleneck is one in substance,
+   but it has to be a component with a contract. **Unowned.**
+
+Until Gaps 1 and 2 close, nothing measured here is a scientific result: the
+system predicts a reanalysis from itself and has never been compared against an
+observation.
+
+### Current standing
+
+Below-surface RMSE on val 2020–21, all four scored over the full 731-day split
+on the full grid, from `reports/baseline_comparison.md`:
+
+| Model | Below-surface | Thermocline |
+|---|---:|---:|
+| Climatology | 0.962 | 1.473 |
+| Ridge | 0.829 | 1.252 |
+| Gradient boosting | 0.606 | 0.933 |
+| **U-Net** (Stage A) | **0.599** | **0.896** |
+
+The network leads, and its advantage is confined to 30–200 m — it loses to
+gradient boosting in the top 20 m where SST determines the answer pointwise,
+and ties below 300 m. **This is Stage A and cannot be presented as a result.**
 
 ## What "production research-grade" means here
 

@@ -1,24 +1,36 @@
 # SIH26066 — problem statement (verbatim)
 
-The authoritative text, transcribed from
-[sih.gov.in/sih2026PS](https://sih.gov.in/sih2026PS). **This file is the source
-of truth for what we are required to build.** When a design decision and this
-document disagree, this document wins, or the decision needs writing down as a
-deliberate deviation.
+The authoritative text. **This file is the source of truth for what we are
+required to build.** When a design decision and this document disagree, this
+document wins, or the decision needs writing down as a deliberate deviation.
 
 Compliance status against every requirement below:
 [`PS_COMPLIANCE.md`](PS_COMPLIANCE.md).
+
+> **Revised 1 September 2026.** INCOIS published an expanded version through a
+> document linked from the dataset section of the portal. Two things changed and
+> both matter — see [What changed](#what-changed-in-the-revision). The PS number,
+> domain, depths, resolution and expected solution are unchanged.
 
 | | |
 |---|---|
 | **PS number** | SIH26066 |
 | **Title** | OceanEmbed - Satellite Embedding-Based Deep Learning Framework for Reconstruction of Subsurface Ocean Temperature from Surface Satellite Observations |
-| **Organisation** | Ministry of Earth Sciences (MoES) |
+| **Organisation** | Indian National Centre for Ocean Information Services (INCOIS), Ministry of Earth Sciences |
 | **Category** | Software |
-| **Theme** | Space Technology |
+| **Theme** | **Disaster Management** *(was Space Technology)* |
 | **Idea submission deadline** | 20 September 2026 |
 
 ---
+
+## About INCOIS
+
+INCOIS, under the Ministry of Earth Sciences, delivers ocean information and
+advisory services supporting coastal communities, maritime operations and
+disaster risk reduction. Its services fall into two domains: **disaster-related
+services** — early warning and risk mitigation for tsunamis, storm surges, high
+waves, swell surges and coastal currents — and **ecosystem-based services**,
+covering fisheries, coastal zone management and environmental conservation.
 
 ## Background
 
@@ -90,12 +102,27 @@ The proposed system shall:
 > openly available product and perform appropriate spatial and temporal
 > interpolation / regridding.)*
 
+## Training input datasets
+
+**Named by the PS, not chosen by us.** The revision replaced "select the openly
+available product" with this table. Departing from it is a deviation and gets
+written down.
+
+| Variable | Product & resolution | Reference |
+|---|---|---|
+| SST | **OSTIA**, 0.05°, daily | https://doi.org/10.48670/moi-00168 |
+| SSS | **SMAP, SMOS**, 0.125°, daily | https://doi.org/10.48670/moi-00051 |
+| SSH | **DUACS**, 0.25°, daily | https://doi.org/10.48670/moi-00145 |
+| Currents | **OSCAR L4 OC FINAL V2.0**, 0.25°, daily | https://podaac.jpl.nasa.gov/dataset/OSCAR_L4_OC_FINAL_V2.0 |
+| Winds | **ASCAT-C L2 Coastal** | https://podaac.jpl.nasa.gov/dataset/ASCATC-L2-Coastal |
+| Winds | **CCMP_WINDS_10M6HR_L4_V3.1** | https://podaac.jpl.nasa.gov/dataset/CCMP_WINDS_10M6HR_L4_V3.1 |
+
 ## Training target dataset (subsurface temperature)
 
-- **GLORYS Global Ocean Reanalysis** — <https://doi.org/10.48670/moi-00021>,
+- **GLORYS Global Ocean Reanalysis** — https://doi.org/10.48670/moi-00021,
   variable: Temperature.
 - **In-situ observations dataset** — Gridded ARGO, INCOIS Live Access Server
-  (LAS).
+  (LAS) — Gridded ARGO.
 
 ## Expected solution
 
@@ -105,14 +132,55 @@ The proposed system shall:
 - Deep learning reconstruction model for estimating subsurface temperature.
 - Standardized output at daily temporal resolution and 0.25° spatial resolution.
 - **Validation framework using independent ARGO observations.**
-- Demonstration of a working PoC over the Bay of Bengal / Arabian Sea.
+- Demonstration of a working Proof-of-Concept (PoC) over the Bay of Bengal /
+  Arabian Sea.
+
+---
+
+## What changed in the revision
+
+Two things, and the first has teeth.
+
+**1. The input products are now named.** Previously we chose them. The table
+above replaces those choices:
+
+| Variable | We had planned | PS now names |
+|---|---|---|
+| SST | NOAA OISST | **OSTIA** |
+| SSS | SMAP/SMOS | SMAP/SMOS — unchanged |
+| SSH/SLA | CMEMS DUACS | DUACS — unchanged |
+| Currents | DUACS `ugos`/`vgos` | **OSCAR L4** |
+| Winds | **ERA5** | **ASCAT-C / CCMP** |
+
+Dropping ERA5 removes this project's single largest compliance risk. ERA5 is a
+reanalysis and the PS asks for satellite observations — a deviation we would
+have had to declare and defend at every stage. The named replacements are
+scatterometer products, so the problem disappears rather than being managed.
+
+It also removes an account: **ECMWF CDS is no longer needed.** OSTIA, SSS and
+DUACS are all Copernicus Marine, which already works here. Only OSCAR and the
+winds need NASA Earthdata.
+
+**2. The theme moved from Space Technology to Disaster Management.** No code
+implication, but it changes who judges this and which framing lands. It also
+happens to favour what has been measured: the network's skill advantage over the
+baselines sits entirely in the 30–200 m band, and upper-ocean heat content there
+is the dominant control on cyclone rapid intensification in the Bay of Bengal.
+
+### One catalogue mismatch to expect
+
+The PS lists DUACS at 0.25°. Copernicus has since upgraded the product and the
+0.25° datasets no longer exist — the live one is 0.125°. The PS's own regridding
+clause covers this, and `build_dataset` already handles it: 0.25 / 0.125 = 2
+exactly, so target points coincide with source points and the exact-indexing
+path applies, taking every second cell rather than every third as for GLORYS.
 
 ---
 
 ## Reading notes
 
-Three phrases in the text above decide whether a submission actually answers the
-question, and all three are easy to drift away from:
+Three phrases decide whether a submission actually answers the question, and all
+three are easy to drift away from:
 
 - **"using only surface satellite observations"** — a reanalysis is not a
   satellite observation. Training on GLORYS surface fields and calling it done

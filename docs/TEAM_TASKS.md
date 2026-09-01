@@ -72,30 +72,67 @@ profile, all in a browser, from real data.
 
 ## Track B - Stage B satellite inputs  (1 person, on the critical path)
 
-**Why it matters.** What is downloading now is GLORYS, a model reanalysis. Using
-it for both input and target is circular, and the problem statement asks for
+**Why it matters.** What we trained on is GLORYS, a model reanalysis. Using it
+for both input and target is circular, and the problem statement asks for
 *satellite* inputs. **Stage A cannot be submitted.** Stage B is what makes the
-result valid, and it is currently the least-finished part of the project.
+result valid, and it is the least-finished part of the project.
 
-**Build**, following the pattern in `src/okeanos/data/download_glorys.py`
-(retries with backoff, atomic `.part` writes, verification, resumability):
+**The products are no longer ours to choose.** The 1 September revision of the
+PS names them. Deviating from this table is a deviation, and gets written down
+in `PS_COMPLIANCE.md` rather than taken as a default:
 
-- `download_era5.py` - ERA5 10 m U/V winds via `cdsapi`. 0.25 deg native.
-- `download_smap.py` - SMAP or SMOS L3 sea surface salinity.
-- Extend the existing OISST/DUACS work, then a harmonisation step putting all
-  four products on the exact `grid.py` axes and daily cadence.
+| Channel | Product | Source | Account |
+|---|---|---|---|
+| sst | **OSTIA** 0.05 deg daily | Copernicus Marine | **have it** |
+| sss | **SMAP / SMOS** 0.125 deg daily | Copernicus Marine | **have it** |
+| sla | **DUACS** (live product is 0.125 deg) | Copernicus Marine | **have it** |
+| ucur, vcur | **OSCAR L4 OC FINAL v2.0** 0.25 deg daily | PODAAC | NASA Earthdata |
+| uwnd, vwnd | **CCMP v3.1** 0.25 deg 6-hourly | PODAAC | NASA Earthdata |
 
-**Do this first, today:** create the **ECMWF CDS** and **NASA Earthdata**
-accounts. Approval is not instant and nothing else in this track can start
-without them.
+**Three of the five come from Copernicus Marine**, which already works here -
+`download_glorys.py` and the DUACS path in `download_satellite.py` are working
+templates with retries, atomic `.part.nc` writes, verification and
+resumability. Copy that pattern rather than inventing one.
+
+**Do this first, today:** create the **NASA Earthdata** account
+(<https://urs.earthdata.nasa.gov>). It is the only account still missing, and
+the two PODAAC products cannot start without it. ECMWF CDS is **no longer
+needed** - the revision replaced ERA5 with scatterometer winds, so do not
+create it and do not write `download_era5.py`.
+
+**On winds, we have chosen CCMP.** The PS lists two options and either
+complies:
+
+- **CCMP v3.1** is L4, gridded, 0.25 deg, 6-hourly. Daily-average it and it
+  lands on our grid directly. It does assimilate a model background, so it is
+  not purely observational.
+- **ASCAT-C L2 Coastal** is swath data - irregular passes, real gaps, and
+  gridding to daily 0.25 deg is a project in itself. Genuinely observational.
+
+CCMP first, because it unblocks a complete seven-channel Stage B quickly.
+ASCAT is worth revisiting as a purity variant if there is time; if we ship
+CCMP only, say so plainly in the write-up rather than letting "satellite
+winds" imply a pure scatterometer product.
+
+**Build order**, cheapest unblock first:
+
+1. `fetch_ostia` in `download_satellite.py` - CMEMS, and the DUACS function is
+   a direct template. Needs 0.05 -> 0.25 deg subsampling (every fifth cell).
+2. `fetch_sss` - CMEMS, same pattern.
+3. `fetch_oscar` and `fetch_ccmp` - PODAAC, once Earthdata exists.
+4. A harmonisation step putting all five products on the exact `grid.py` axes
+   and daily cadence, writing the same `X_<year>.npy` contract Stage A uses so
+   `train.py` needs no changes at all.
 
 **Traps, already paid for once each:** `copernicusmarine` appends `.nc` to any
 filename lacking it and preallocates output at full size, so file size tells you
 nothing about progress. `np.save` appends `.npy`. Write through explicit file
-handles.
+handles. And regrid *after* selecting what you need, not before.
 
-**Done when** `python -m okeanos.data.download_era5 --year-list 2020` produces a
-verified file on the target grid, resumably.
+**Done when** `python -m okeanos.data.download_satellite --product ostia
+--years 2020 2020` produces a verified file on the target grid, resumably - and
+ultimately when a Stage B `X_<year>.npy` has seven channels and `train.py` runs
+against it unmodified.
 
 ---
 
