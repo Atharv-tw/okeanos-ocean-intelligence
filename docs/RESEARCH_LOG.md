@@ -212,6 +212,55 @@ ends a hair below its target endpoint through accumulated float error,
 
 ---
 
+### 2.8 ARGO is on both sides of the experiment (2026-09-01)
+
+Reading the salinity product's methodology to settle the training-window
+question turned up something larger, which has nothing to do with the window.
+
+**The recommended SSS input assimilates in-situ salinity.** Not only before
+2010 — in every year. The optimal interpolation blends SMOS and SMAP retrievals
+with *"in situ salinity measurements"*, which for this era means Argo floats and
+thermosalinographs. So Argo is inside one of our input channels.
+
+**And the training target assimilates Argo too.** GLORYS12V1's own description:
+*"Along track altimeter data (Sea Level Anomaly), Satellite Sea Surface
+Temperature, Sea Ice Concentration and In situ Temperature and Salinity vertical
+Profiles are jointly assimilated."* From 2004 onward, in-situ T/S profiles are
+overwhelmingly Argo.
+
+**Consequence for Gap 2.** The problem statement asks twice for validation
+against *independent ARGO observations*, and names GLORYS as the training
+target. Those two recommendations are in tension with each other: a model
+trained on an Argo-assimilating reanalysis, using an Argo-assimilating salinity
+input, cannot be *fully* independent of Argo when scored against Argo.
+
+**How much does this actually matter?** Less than it first sounds, and the
+honest framing is a gradient rather than a binary:
+
+- Held-out GLORYS years are **not independent at all** — same product, same
+  assimilation, target predicting itself.
+- ARGO validation is **substantially more independent** — a different
+  instrument, different processing, different error structure, and the model
+  never sees a profile directly.
+- It is **not fully independent**, because both the target and one input carry
+  Argo information that has been through an assimilation system.
+
+That is still a large improvement and worth building. What it forbids is the
+sentence "validated against fully independent observations" without
+qualification.
+
+**This is not our error to fix — it is the PS's own recommendation set — but it
+is ours to disclose.** Saying it first is the difference between a submission
+that looks rigorous and one that looks naive when a reviewer asks what GLORYS
+assimilates.
+
+**Worth investigating for Track E:** whether a genuinely independent subset
+exists — Argo profiles outside the reanalysis assimilation window, or delayed-
+mode profiles that post-date the GLORYS production cut-off. If one does, it
+gives a clean number to quote alongside the qualified one.
+
+---
+
 ## 3. Method and engineering decisions
 
 ### 3.1 Split the download by variable role
@@ -300,26 +349,25 @@ full stack can begin is set by salinity: **SMOS, ~2010**. Starting the record in
 2010 is therefore not a convenience — it is the first year Stage B is even
 constructible.
 
-> **This argument needs re-checking (2026-09-01).** The salinity product the
-> revised PS recommends — `cmems_obs-mob_glo_phy-sss_my_multi_P1D`, from
-> `MULTIOBS_GLO_PHY_S_SURFACE_MYNRT_015_013` — reports **11,672 daily steps
-> from 1993-01-01 to 2024-12-15**, verified against the live dataset. That is
-> seventeen years earlier than SMOS existed.
+> **Checked, and the answer closes the question (2026-09-01).** The salinity
+> product the revised PS recommends —
+> `cmems_obs-mob_glo_phy-sss_my_multi_P1D`, from
+> `MULTIOBS_GLO_PHY_S_SURFACE_MYNRT_015_013` — does report 11,672 daily steps
+> from 1993-01-01, seventeen years before SMOS existed. Its own description
+> explains how: a *"multivariate optimal interpolation algorithm that combines
+> sea surface salinity images from ... SMAP and ... SMOS ... **with in situ
+> salinity measurements** and satellite SST information."*
 >
-> A multi-observation product can only do that by reconstructing the early
-> record from something other than satellite salinity — in-situ, or a
-> statistical relationship with SST and SSH. If so, those years are not
-> "surface satellite observations" in the sense requirement 3 means, and using
-> them would quietly reintroduce the problem dropping ERA5 solved. If instead
-> the reconstruction is satellite-driven throughout, the training window could
-> widen from ten years to nearly thirty, which is the single largest cheap
-> improvement available to this project.
+> So the pre-2010 years contain **no satellite salinity at all** — there was
+> none to contain. They are an in-situ-and-SST reconstruction wearing the name
+> of a satellite product. Feeding them to a model as the "satellite SSS"
+> channel would be precisely the silent compliance loss this project keeps
+> guarding against, and on a far larger scale than ERA5 would have been.
 >
-> **Neither branch should be assumed.** Read the product's methodology
-> documentation before touching the window. Whichever way it falls, record it
-> here — this is exactly the kind of provenance question that a plausible
-> pipeline answers silently and wrongly. Stage A inherits the same window so the two stages are compared
-on identical spans, even though GLORYS alone could reach 1993.
+> **The window stays at 2010.** The original reasoning — SMOS is the binding
+> constraint — turns out to be right, but it was right by luck: it reasoned
+> from instrument launch dates without checking what the product does with the
+> years before them.
 
 Two secondary reasons reinforce the choice rather than drive it:
 

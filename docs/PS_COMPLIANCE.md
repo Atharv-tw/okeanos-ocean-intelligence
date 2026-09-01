@@ -112,12 +112,11 @@ than inferred from the stated resolutions:
   the axes are cell-centred at a half-cell offset (5.0625, 5.1875, …) where
   ours sit on the quarter degree. This is the first product that genuinely
   needs interpolation, and the PS's regridding clause covers it.
-- **SSS covers 1993 onward**, seventeen years before SMOS launched. Either the
-  early record is reconstructed from something that is not satellite salinity —
-  in which case using it reintroduces exactly the problem that dropping ERA5
-  solved — or the training window could widen from ten years to nearly thirty.
-  The product methodology decides which, and it has not been read yet. See
-  `RESEARCH_LOG.md`.
+- **SSS covers 1993 onward**, seventeen years before SMOS launched, because it
+  blends satellite retrievals with *in situ salinity measurements* and satellite
+  SST. The pre-2010 years therefore contain no satellite salinity at all.
+  **The training window stays at 2010** — using earlier years would put an
+  in-situ reconstruction into the channel labelled satellite SSS.
 
 **One correction on record.** We had written that DUACS no longer publishes a
 0.25° dataset and that 0.125° would need subsampling. That was wrong — true of
@@ -140,6 +139,15 @@ Current validation holds out GLORYS years 2020–21. That is a legitimate
 train/test split, but GLORYS is the *same product* as the target — not an
 independent observation. A reviewer can reasonably say the model has never been
 tested against reality.
+
+**But "independent" needs qualifying, and we should be the ones to qualify it.**
+GLORYS assimilates in-situ temperature and salinity profiles — Argo, in this
+era — and the recommended SSS input blends Argo salinity too. So Argo
+information sits on both the target side and one input side. ARGO validation is
+*substantially* more independent than held-out GLORYS years, and it is not
+*fully* independent. Both halves of that sentence belong in the write-up. See
+`RESEARCH_LOG.md` §2.8; the tension is between two of the PS's own
+recommendations, not something we introduced.
 
 **What is needed:** the Roemmich-Gilson gridded ARGO climatology (1° monthly,
 2004–2022, `sio-argo.ucsd.edu/RG_Climatology.html`), or INCOIS LAS gridded ARGO
