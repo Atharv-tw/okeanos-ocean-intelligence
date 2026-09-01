@@ -537,6 +537,10 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "scaler_state": scaler.state_dict() if amp else None,
             "config": cfg, "in_channels": in_channels,
             "norm": norm.to_dict(), "history": history,
+            # Which years produced these weights. Without it a checkpoint
+            # scored months later cannot say what it was trained on, and the
+            # history row it generates is uninterpretable.
+            "train_years": train_ds.years,
         }
         save_checkpoint(last_path, **state)
         if improved:

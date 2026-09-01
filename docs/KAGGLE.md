@@ -213,6 +213,25 @@ Every number in the deck has to come out of that command. A metric that was
 read off a Kaggle cell and typed into a slide is not reproducible and does not
 go in.
 
+## Scoring the test split
+
+2022 never appears in the uploaded dataset and is never touched during
+training. When there is a final model, score it **once**, locally, from the
+frozen checkpoint:
+
+```bash
+.venv/Scripts/python.exe -m okeanos.score --checkpoint checkpoints/best.pt --split test --confirm-final
+```
+
+`--confirm-final` is required, and the command refuses outright if a test row
+already exists. That is deliberate: scoring a held-out split repeatedly and
+keeping the best answer is how it stops being held out. `--force` exists for a
+genuine rescore after the pipeline changes, and records that it was forced.
+
+The same command scores `val` freely, and takes its normalisation from the
+checkpoint rather than recomputing it - recomputing on the split being scored
+would leak it into the input scaling and return a better number silently.
+
 ---
 
 ## What to watch on the first run

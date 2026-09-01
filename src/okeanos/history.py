@@ -36,7 +36,11 @@ def record(entry: dict) -> dict:
     row = dict(entry)
     row.setdefault("recorded_at", datetime.now(timezone.utc)
                    .strftime("%Y-%m-%dT%H:%M:%SZ"))
-    row.setdefault("n_train_years", len(entry["train_years"]))
+    # train_years may legitimately be null - a checkpoint written before the
+    # field existed can still be scored, and recording "unknown" is honest
+    # where inventing a count would not be.
+    years = entry["train_years"]
+    row.setdefault("n_train_years", len(years) if years else None)
 
     out = results_dir()
     out.mkdir(parents=True, exist_ok=True)

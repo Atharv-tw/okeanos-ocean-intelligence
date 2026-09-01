@@ -95,6 +95,10 @@ be reproduced. Violating any of them invalidates every result downstream.
    the loop is correct.
 6. **Normalisation statistics come from the training split only**, and travel
    with the checkpoint.
+7. **Score the test split exactly once**, from a frozen checkpoint, via
+   `python -m okeanos.score --split test --confirm-final`. It refuses a second
+   scoring. Repeatedly scoring a held-out split and keeping the best answer is
+   how it stops being held out.
 
 ## `grid.py` is the single source of truth
 
