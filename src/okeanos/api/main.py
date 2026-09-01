@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime
 from contextlib import asynccontextmanager
-from typing import Optional
 
 import numpy as np
 from fastapi import FastAPI, HTTPException, Path, Query, status
@@ -21,11 +20,11 @@ from okeanos.api.schemas import (
 from okeanos.api.service import ModelService
 
 # Global service instance initialized in lifespan
-model_service: Optional[ModelService] = None
+model_service: ModelService | None = None
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI):
     global model_service
     model_service = ModelService()
     yield
@@ -96,9 +95,9 @@ def get_profile(
     try:
         is_ocean, profile = model_service.predict_profile(date_str=date, lat=lat, lon=lon)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
 
     return PredictProfileResponse(
         date=date,
@@ -122,9 +121,9 @@ def predict_date(
     try:
         pred_vol, time_ms = model_service.predict_date(date)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
 
     # Convert NaN to None for JSON compliance
     data_list = [
@@ -155,9 +154,9 @@ def predict_tensor(req: PredictTensorRequest) -> PredictResponse:
         x_surface = np.array(req.surface_data, dtype=np.float32)
         pred_vol, time_ms = model_service.predict(x_surface)
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
 
     data_list = [
         [
