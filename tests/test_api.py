@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import numpy as np
-from fastapi.testclient import TestClient
 import pytest
 
-from okeanos.api.main import app, model_service
+pytest.importorskip("fastapi")
+pytest.importorskip("torch")
+
+from fastapi.testclient import TestClient
+
+from okeanos.api.main import app
 from okeanos.grid import DEPTHS, N_DEPTH, N_LAT, N_LON
 
 
