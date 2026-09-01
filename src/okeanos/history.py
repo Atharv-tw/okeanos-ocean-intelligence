@@ -16,10 +16,13 @@ made at different times stop being comparable. The recorded `train_years` and
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timezone
 
 from okeanos.log import get
-from okeanos.paths import results_dir
+from okeanos.paths import REPO_ROOT, results_dir
+
+REPO_RESULTS = REPO_ROOT / "results"
 
 log = get("history")
 
@@ -43,6 +46,23 @@ def record(entry: dict) -> dict:
     row.setdefault("n_train_years", len(years) if years else None)
 
     out = results_dir()
+
+    # Last line of defence, and it has already been needed. tests/conftest.py
+    # redirects OKEANOS_RESULTS_DIR, but results/ is gitignored - so it is one
+    # physical directory shared by every branch, and a test run from a branch
+    # whose conftest predates that redirect writes synthetic runs straight into
+    # the real record. Two rows scored on eight fake days landed between
+    # genuine baselines exactly that way. Depending on conftest alone cannot
+    # protect a directory that outlives the checkout.
+    if os.environ.get("PYTEST_CURRENT_TEST") and out == REPO_RESULTS:
+        raise RuntimeError(
+            f"refusing to write a history row to {out} from inside a test. "
+            "results/ is shared across branches, so this would put synthetic "
+            "numbers in the real record. Set OKEANOS_RESULTS_DIR as "
+            "tests/conftest.py does - and if this fired on a branch other "
+            "than the one that added it, that branch needs the fix merged in."
+        )
+
     out.mkdir(parents=True, exist_ok=True)
     with (out / "history.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")

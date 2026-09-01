@@ -180,3 +180,20 @@ def test_no_gradients_are_tracked_while_scoring(trained):
     data_dir, ckpt = trained
     sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"))
     assert torch.is_grad_enabled()   # score() must not leak a disabled state
+
+
+def test_history_refuses_to_write_into_the_real_results_dir(monkeypatch, tmp_path):
+    """conftest cannot protect a directory that outlives the checkout.
+
+    results/ is gitignored, so every branch shares one physical directory. A
+    test run from a branch whose conftest predates the OKEANOS_RESULTS_DIR
+    redirect writes synthetic runs into the real record, and two such rows
+    reached it that way. This guard fires on the write itself, so it holds
+    wherever the branch's conftest does not.
+    """
+    from okeanos import history
+
+    monkeypatch.delenv("OKEANOS_RESULTS_DIR", raising=False)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "fake::test")
+    with pytest.raises(RuntimeError, match="refusing to write"):
+        history.record({"model": "unet", "train_years": [2010], "eval_years": [2020]})
