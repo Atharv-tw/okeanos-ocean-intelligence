@@ -28,6 +28,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import json
 import random
 import time
 from pathlib import Path
@@ -46,8 +47,10 @@ from okeanos.dataset import (
 )
 from okeanos.evaluate import evaluate, report, save_curve
 from okeanos.grid import DEPTHS, N_DEPTH, SPLITS
+from okeanos.history import record
 from okeanos.log import get, human_time
 from okeanos.models.unet import UNet
+from okeanos.paths import results_dir
 
 log = get("train")
 
@@ -55,7 +58,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "default.yaml"
 DEFAULT_DATA = REPO_ROOT / "data" / "processed"
 DEFAULT_OUT = REPO_ROOT / "checkpoints"
-RESULTS = REPO_ROOT / "results"
+RESULTS = results_dir()
 
 
 # --------------------------------------------------------------------------
@@ -553,6 +556,38 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
         RESULTS.mkdir(exist_ok=True)
         save_curve(res, RESULTS / "rmse_by_depth_unet.png", title="U-Net")
         results["metrics"] = res
+
+        # The network has to land in the same places the baselines do, or the
+        # one model the project exists to build is the one model absent from
+        # the comparison. baseline_unet.npz is what report.py reads; the
+        # history row is what makes the run comparable to the ladder later.
+        np.savez(RESULTS / "baseline_unet.npz",
+                 **{k: v for k, v in res.items() if isinstance(v, np.ndarray)})
+        meta = {
+            "model": "unet",
+            "train_years": train_ds.years,
+            "eval_split": sub.split,
+            "eval_years": sub.years,
+            "eval_days": len(sub),
+            "in_channels": in_channels,
+            "stage": "A" if in_channels == 5 else "B",
+            "params": sum(p.numel() for p in model.parameters()),
+            "epochs_completed": epochs,
+            "batch_size": batch_size,
+            "accum_steps": accum_steps,
+            "lr": float(tcfg.get("lr", 3e-4)),
+            "amp": amp,
+            "best_metric": best,
+            "mean_rmse": res["rmse_mean"],
+            "mean_corr": res["corr_mean"],
+        }
+        with (RESULTS / "baseline_unet.json").open("w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2)
+        record({**meta,
+                "rmse_mean_sub": res["rmse_mean_sub"],
+                "corr_mean_sub": res["corr_mean_sub"],
+                "rmse_thermocline": res["rmse_thermocline"],
+                "corr_thermocline": res["corr_thermocline"]})
 
     return results
 

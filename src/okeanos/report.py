@@ -30,12 +30,13 @@ from okeanos.grid import DEPTHS, N_DEPTH, SPLITS
 from okeanos.history import comparable
 from okeanos.history import load as load_history
 from okeanos.log import get
+from okeanos.paths import results_dir
 
 log = get("report")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DATA = REPO_ROOT / "data" / "processed"
-RESULTS = REPO_ROOT / "results"
+RESULTS = results_dir()
 REPORTS = REPO_ROOT / "reports"
 
 # Display name -> results stem. Order is the ladder from README ground rule 4:

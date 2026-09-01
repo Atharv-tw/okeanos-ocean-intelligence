@@ -17,15 +17,11 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 
 from okeanos.log import get
+from okeanos.paths import results_dir
 
 log = get("history")
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-RESULTS = REPO_ROOT / "results"
-HISTORY = RESULTS / "history.jsonl"
 
 # Fields every record must carry for a row to be interpretable later.
 REQUIRED = ("model", "train_years", "eval_years")
@@ -42,8 +38,9 @@ def record(entry: dict) -> dict:
                    .strftime("%Y-%m-%dT%H:%M:%SZ"))
     row.setdefault("n_train_years", len(entry["train_years"]))
 
-    RESULTS.mkdir(exist_ok=True)
-    with HISTORY.open("a", encoding="utf-8") as fh:
+    out = results_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / "history.jsonl").open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
     log.info("recorded %s (%d train years, sub RMSE %.3f)",
              row["model"], row["n_train_years"],
@@ -53,10 +50,11 @@ def record(entry: dict) -> dict:
 
 def load() -> list[dict]:
     """Every recorded run, oldest first. Bad lines are skipped, not fatal."""
-    if not HISTORY.exists():
+    history = results_dir() / "history.jsonl"
+    if not history.exists():
         return []
     rows = []
-    with HISTORY.open(encoding="utf-8") as fh:
+    with history.open(encoding="utf-8") as fh:
         for i, line in enumerate(fh, 1):
             line = line.strip()
             if not line:
