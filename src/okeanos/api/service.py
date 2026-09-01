@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Optional, Tuple
 
 import numpy as np
 import torch
 
 from okeanos.dataset import NormStats, load_mask
-from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION
+from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION, SPLITS
 from okeanos.log import get
 from okeanos.models.unet import UNet
 from okeanos.train import load_for_inference
@@ -38,7 +37,7 @@ class ModelService:
         self.checkpoint_path = Path(checkpoint_path or DEFAULT_CHECKPOINT)
         self.model_loaded = False
         self.model_arch = "UNet"
-        self.checkpoint_id: Optional[str] = None
+        self.checkpoint_id: str | None = None
         self.training_years: list[int] = []
         self.in_channels: int = N_INPUT
         self._volume_cache: dict[str, tuple[np.ndarray, float]] = {}
@@ -79,8 +78,7 @@ class ModelService:
                 self.in_channels = int(ckpt.get("in_channels", N_INPUT))
                 self.model_arch = ckpt.get("config", {}).get("model", {}).get("arch", "UNet")
                 self.checkpoint_id = self.checkpoint_path.name
-                history = ckpt.get("history", [])
-                self.training_years = list(range(2010, 2020))
+                self.training_years = list(SPLITS["train"])
                 log.info("Loaded checkpoint at epoch %s (%d in_channels)", ckpt.get("epoch"), self.in_channels)
                 return
             except Exception as exc:
@@ -106,7 +104,7 @@ class ModelService:
         y_std = np.ones(N_DEPTH, dtype=np.float32)
         return NormStats(x_mean=x_mean, x_std=x_std, y_mean=y_mean, y_std=y_std)
 
-    def get_surface_for_date(self, date_str: str) -> Optional[np.ndarray]:
+    def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
         """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk."""
         try:
             dt = np.datetime64(date_str, "D")
@@ -131,7 +129,7 @@ class ModelService:
             log.error("Error reading date %s from %s: %s", date_str, x_path, exc)
             return None
 
-    def lat_lon_to_indices(self, lat: float, lon: float) -> Tuple[int, int]:
+    def lat_lon_to_indices(self, lat: float, lon: float) -> tuple[int, int]:
         """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""
         i_lat = int(round((lat - LAT[0]) / RESOLUTION))
         i_lon = int(round((lon - LON[0]) / RESOLUTION))
@@ -140,7 +138,7 @@ class ModelService:
         return i_lat, i_lon
 
     @torch.no_grad()
-    def predict(self, x_surface: np.ndarray | torch.Tensor) -> Tuple[np.ndarray, float]:
+    def predict(self, x_surface: np.ndarray | torch.Tensor) -> tuple[np.ndarray, float]:
         """Runs model inference on surface inputs.
 
         Args:
@@ -179,7 +177,7 @@ class ModelService:
         t_ms = (time.perf_counter() - t0) * 1000.0
         return out_degc, t_ms
 
-    def predict_date(self, date_str: str) -> Tuple[np.ndarray, float]:
+    def predict_date(self, date_str: str) -> tuple[np.ndarray, float]:
         """Predicts 3D volume for a date on disk using LRU cache."""
         if date_str in self._volume_cache:
             return self._volume_cache[date_str]
@@ -196,7 +194,7 @@ class ModelService:
 
     def predict_profile(
         self, date_str: str, lat: float, lon: float
-    ) -> Tuple[bool, list[dict[str, float | None]]]:
+    ) -> tuple[bool, list[dict[str, float | None]]]:
         """Extracts vertical profile for a date and lat/lon coordinate."""
         i_lat, i_lon = self.lat_lon_to_indices(lat, lon)
         is_ocean = bool(self.mask[i_lat, i_lon])
@@ -205,8 +203,9 @@ class ModelService:
         profile_vals = vol[:, i_lat, i_lon]
 
         profile = []
-        for depth_m, val in zip(DEPTHS, profile_vals):
+        for depth_m, val in zip(DEPTHS, profile_vals, strict=False):
             temp_c = float(val) if (is_ocean and not np.isnan(val)) else None
             profile.append({"depth_m": float(depth_m), "temp_c": temp_c})
 
         return is_ocean, profile
+
