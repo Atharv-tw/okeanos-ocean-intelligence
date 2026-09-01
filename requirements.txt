@@ -19,3 +19,9 @@ xgboost>=2.0.0
 matplotlib>=3.8.0
 tqdm>=4.66.0
 PyYAML>=6.0
+
+# --- serving (Track C API) ---------------------------------------------------
+fastapi>=0.110.0
+uvicorn[standard]>=0.29.0
+httpx>=0.27.0          # required by FastAPI's TestClient
+
