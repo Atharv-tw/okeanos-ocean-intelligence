@@ -476,3 +476,28 @@ def test_final_metrics_come_from_the_best_checkpoint(processed_dir, tmp_path):
             for k in best["model_state"]
         )
         assert differs, "best and last are identical; the test proves nothing"
+
+
+def test_stage_comes_from_config_not_channel_count():
+    """A Stage A run with derived channels must not be labelled Stage B.
+
+    Adding lat, lon and day-of-year to the five GLORYS surface fields gives
+    nine channels of a completely circular experiment. A count-based rule
+    called that Stage B - the configuration that is valid and presentable -
+    which is the exact confusion the label exists to prevent.
+    """
+    assert tr.resolve_stage({"stage": "A"}, 5) == "A"
+    assert tr.resolve_stage({"stage": "A"}, 9) == "A"
+    assert tr.resolve_stage({}, 5) == "A"          # default is the safe one
+    assert tr.resolve_stage({"stage": "b"}, 7) == "B"
+
+
+def test_stage_b_is_refused_when_the_data_cannot_support_it():
+    """Winds are 2 of the 7 required channels and GLORYS carries none."""
+    with pytest.raises(ValueError, match="stage B"):
+        tr.resolve_stage({"stage": "B"}, 5)
+
+
+def test_unknown_stage_is_an_error_not_a_default():
+    with pytest.raises(ValueError, match="must be A or B"):
+        tr.resolve_stage({"stage": "C"}, 5)

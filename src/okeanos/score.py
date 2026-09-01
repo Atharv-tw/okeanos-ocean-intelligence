@@ -49,6 +49,7 @@ from okeanos.train import (
     load_for_inference,
     predict_split,
     resolve_device,
+    resolve_stage,
 )
 
 log = get("score")
@@ -121,9 +122,10 @@ def score(args: argparse.Namespace) -> dict:
         "eval_years": ds.years,
         "eval_days": len(ds),
         "in_channels": in_channels,
-        # Five channels is GLORYS predicting GLORYS. Recording the stage means a
-        # circular run can never be mistaken for a real one months later.
-        "stage": "A" if in_channels == 5 else "B",
+        # From the checkpoint's own config, not from the channel count: a
+        # Stage A run with derived coordinate channels has nine of them and
+        # would otherwise be recorded as the valid satellite configuration.
+        "stage": resolve_stage(ck["config"], in_channels),
         "checkpoint": ckpt.name,
         "checkpoint_sha": fingerprint,
         "checkpoint_epoch": ck.get("epoch"),

@@ -43,10 +43,18 @@ survive scrutiny. Concretely:
 - **State weaknesses before a reviewer finds them.** The 0 m level is the SST
   input restated; skill below 500 m looks good partly because variance is low.
   Both belong in the write-up, not hidden by an aggregate.
-- **A negative result is a result.** If the network cannot beat gradient
-  boosting on the same inputs, the honest conclusion is that this problem does
-  not need deep learning at this resolution. That is publishable. Quietly
-  tuning until the network wins is not.
+- **A negative result is a result — stated at the width it earns.** If the
+  network cannot beat gradient boosting, the conclusion is that *this*
+  architecture, at *these* inputs and this resolution, did not outperform the
+  baseline on the held-out period. That is publishable. "Deep learning is
+  unnecessary for this problem" is a claim about every architecture and every
+  input formulation, and one run does not license it. Quietly tuning until the
+  network wins is not publishable either.
+- **Compare models on equal information, or say which one you withheld.** The
+  regressors get latitude, longitude and annual harmonics; the Stage A network
+  gets five surface channels and nothing else. Those answer different
+  questions, and both are worth asking — but a single RMSE table placing them
+  side by side implies a fairness that is not there.
 - **Distinguish "engineering works" from "science is valid".** The pipeline can
   be flawless while the experiment is circular. Both need to be true.
 - **Correctness beats speed.** Every bug in the traps list below produced

@@ -46,7 +46,7 @@ from okeanos.dataset import (
     make_loader,
 )
 from okeanos.evaluate import evaluate, report, save_curve
-from okeanos.grid import DEPTHS, N_DEPTH, SPLITS
+from okeanos.grid import DEPTHS, INPUT_VARS, N_DEPTH, SPLITS
 from okeanos.history import record
 from okeanos.log import get, human_time
 from okeanos.models.unet import UNet
@@ -102,6 +102,39 @@ def set_seed(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+
+
+def resolve_stage(cfg: dict, in_channels: int) -> str:
+    """Which experiment this is: A (GLORYS inputs) or B (real satellite inputs).
+
+    Stage is a property of *where the inputs came from*, not how many there are,
+    and inferring it from the channel count is wrong the moment a Stage A run
+    gains a derived channel. Adding latitude, longitude and day-of-year to the
+    five GLORYS surface fields gives nine channels of an entirely circular
+    experiment; a count-based rule labels that Stage B - the configuration that
+    is scientifically valid and presentable. That is the precise mistake the
+    label exists to prevent.
+
+    So it comes from the config, which already carried `stage:` and which
+    nothing read. The count is used only to contradict a claim that cannot be
+    true: Stage B means real satellite inputs, and winds are 2 of the 7 the
+    problem statement requires, so fewer than 7 channels cannot be Stage B.
+    """
+    stage = str(cfg.get("stage", "A")).strip().upper()
+    if stage not in {"A", "B"}:
+        raise ValueError(f"config stage must be A or B, got {stage!r}")
+    if stage == "B" and in_channels < len(INPUT_VARS):
+        raise ValueError(
+            f"config says stage B but the data has {in_channels} input channels, "
+            f"and stage B requires the {len(INPUT_VARS)} in grid.INPUT_VARS - "
+            "GLORYS carries no winds, so fewer than that is Stage A by "
+            "definition. Fix the config or point --data-dir at Stage B arrays."
+        )
+    if stage == "A" and in_channels >= len(INPUT_VARS):
+        log.warning("config says stage A but there are %d input channels; "
+                    "if these are real satellite inputs, set stage: B",
+                    in_channels)
+    return stage
 
 
 def resolve_device(name: str | None) -> torch.device:
@@ -590,7 +623,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "eval_years": sub.years,
             "eval_days": len(sub),
             "in_channels": in_channels,
-            "stage": "A" if in_channels == 5 else "B",
+            "stage": resolve_stage(cfg, in_channels),
             "params": sum(p.numel() for p in model.parameters()),
             "epochs_completed": epochs,
             "batch_size": batch_size,
