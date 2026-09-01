@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
-from pydantic import BaseModel, Field, field_validator
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 from okeanos.api import __version__
-from okeanos.grid import DEPTHS, INPUT_VARS, LAT_MAX, LAT_MIN, LON_MAX, LON_MIN, N_DEPTH, N_LAT, N_LON, RESOLUTION, SPLITS
+from okeanos.grid import (
+    DEPTHS,
+    INPUT_VARS,
+    LAT_MAX,
+    LAT_MIN,
+    LON_MAX,
+    LON_MIN,
+    N_DEPTH,
+    N_LAT,
+    N_LON,
+    RESOLUTION,
+    SPLITS,
+)
 
 
 class HealthResponse(BaseModel):
@@ -14,7 +27,7 @@ class HealthResponse(BaseModel):
     status: str = Field("healthy", description="Service health state")
     version: str = Field(__version__, description="API version")
     model_loaded: bool = Field(..., description="Whether a trained checkpoint is loaded")
-    checkpoint_path: Optional[str] = Field(None, description="Loaded checkpoint file path")
+    checkpoint_path: str | None = Field(None, description="Loaded checkpoint file path")
     device: str = Field(..., description="Compute device (cpu or cuda)")
     timestamp: str = Field(..., description="ISO 8601 UTC timestamp")
 
@@ -31,15 +44,15 @@ class MetadataResponse(BaseModel):
         },
         description="Spatial extent and resolution of the grid",
     )
-    grid_shape: List[int] = Field(
+    grid_shape: list[int] = Field(
         default_factory=lambda: [N_LAT, N_LON],
         description="Grid dimensions [n_lat, n_lon]",
     )
-    depths: List[float] = Field(
+    depths: list[float] = Field(
         default_factory=lambda: DEPTHS.tolist(),
         description="The 15 target depth levels in meters",
     )
-    input_vars: List[str] = Field(
+    input_vars: list[str] = Field(
         default_factory=lambda: list(INPUT_VARS),
         description="Surface input channels in exact model tensor order",
     )
@@ -50,13 +63,13 @@ class MetadataResponse(BaseModel):
     )
     model_arch: str = Field(..., description="Model architecture name")
     model_loaded: bool = Field(..., description="Whether a trained checkpoint is loaded")
-    checkpoint_id: Optional[str] = Field(None, description="Loaded checkpoint identifier or filename")
-    training_years: List[int] = Field(default_factory=list, description="Years used for model training")
+    checkpoint_id: str | None = Field(None, description="Loaded checkpoint identifier or filename")
+    training_years: list[int] = Field(default_factory=list, description="Years used for model training")
 
 
 class PredictTensorRequest(BaseModel):
     """Request body for raw 5-channel or 7-channel surface tensor input."""
-    surface_data: List[List[List[float]]] = Field(
+    surface_data: list[list[list[float]]] = Field(
         ...,
         description="Surface channels nested as [channel][lat][lon]",
         json_schema_extra={"examples": [[[0.0] * N_LON] * N_LAT] * 5},
@@ -66,7 +79,7 @@ class PredictTensorRequest(BaseModel):
 class DepthPointValue(BaseModel):
     """Temperature value at a specific depth level for a point."""
     depth_m: float = Field(..., description="Depth in meters")
-    temp_c: Optional[float] = Field(None, description="Predicted temperature in °C (null over land)")
+    temp_c: float | None = Field(None, description="Predicted temperature in °C (null over land)")
 
 
 class PredictProfileResponse(BaseModel):
@@ -77,17 +90,17 @@ class PredictProfileResponse(BaseModel):
     is_ocean: bool = Field(..., description="True if cell is ocean, False if land")
     model_loaded: bool = Field(..., description="True if real trained model was used, False if fallback")
     is_synthetic: bool = Field(..., description="True if output is from an untrained practice model")
-    profile: List[DepthPointValue] = Field(..., description="15-level vertical temperature profile")
+    profile: list[DepthPointValue] = Field(..., description="15-level vertical temperature profile")
 
 
 class PredictResponse(BaseModel):
     """Full 3D temperature prediction volume response."""
-    date: Optional[str] = Field(None, description="Target date (YYYY-MM-DD) if loaded from disk")
-    shape: List[int] = Field(
+    date: str | None = Field(None, description="Target date (YYYY-MM-DD) if loaded from disk")
+    shape: list[int] = Field(
         default_factory=lambda: [N_DEPTH, N_LAT, N_LON],
         description="Volume shape [n_depth, n_lat, n_lon]",
     )
-    depths: List[float] = Field(
+    depths: list[float] = Field(
         default_factory=lambda: DEPTHS.tolist(),
         description="The 15 target depth levels in meters",
     )
@@ -95,7 +108,7 @@ class PredictResponse(BaseModel):
     model_loaded: bool = Field(..., description="True if real trained model was used, False if fallback")
     is_synthetic: bool = Field(..., description="True if output is from an untrained practice model")
     inference_time_ms: float = Field(..., description="Inference execution time in milliseconds")
-    data: List[List[List[Optional[float]]]] = Field(
+    data: list[list[list[float | None]]] = Field(
         ...,
         description="3D temperature field nested as [depth][lat][lon] (null over land)",
     )
