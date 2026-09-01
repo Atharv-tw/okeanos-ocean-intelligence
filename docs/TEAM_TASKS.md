@@ -191,13 +191,18 @@ path is the only change needed to serve the real model.
 
 </details>
 
-## Track E - Independent ARGO validation  (1 person, critical path)
+## Track E - Independent ARGO validation  (Sanchi, critical path)
 
 **Why it matters.** The problem statement asks twice for validation against
 *independent observations*, and names ARGO specifically. We currently validate
 on held-out GLORYS years - a legitimate split, but GLORYS is the same product as
 the target, so the model has never been compared against a real measurement. A
 reviewer will notice. See `docs/PS_COMPLIANCE.md`, Gap 2.
+
+**Full brief: [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md)** - read that rather than
+this summary. It covers why the first number to compute is GLORYS-versus-ARGO
+rather than the model's, and the independence caveat that has to be stated
+before a reviewer finds it.
 
 **Build** `src/okeanos/validate_argo.py`:
 

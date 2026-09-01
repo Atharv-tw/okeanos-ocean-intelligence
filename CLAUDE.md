@@ -15,6 +15,7 @@ Read `README.md` for what the project is. This file is for how to work in it.
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
+| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, unblocked, owned by Sanchi. |
 | [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
 ## Where we stand against SIH26066

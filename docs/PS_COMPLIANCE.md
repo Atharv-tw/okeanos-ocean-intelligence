@@ -17,7 +17,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | # | Requirement | Status | Notes |
 |---|---|---|---|
 | 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **partial** | Pipeline exists end to end and is resumable, retrying and memory-bounded. It harmonises one source (GLORYS). Multi-source is Stage B. |
-| 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241, daily. Tests pin it. |
+| 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241 nodes, daily. The PS fixes domain and resolution but not the grid convention — node was chosen deliberately, `RESEARCH_LOG.md` §2.9. Coarsening averages each 3 × 3 block rather than decimating. |
 | 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **partial** | 5 of 7. **Winds are absent** — GLORYS carries none. They now arrive via CCMP, not ERA5. See §Gap 1. |
 | 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **partial** | A U-Net encoder produces a bottleneck, which is an embedding in substance. Nothing is *named*, exposed, or demonstrated as one. See §Gap 3. |
 | 5 | Train reconstruction models mapping surface state → temperature profiles | **done** *(Stage A)* | Trained on 10 years, scored on the full 731-day validation split. Beats every baseline. Stage A only — see §Gap 1 for why that is not yet a result. |
@@ -155,7 +155,7 @@ as the PS names. Comparison needs 1° → 0.25° reconciliation and monthly-vers
 daily aggregation, and whichever direction is chosen has to be written down.
 
 **This is the least blocked of the three** — it needs no account approval at
-all — and it is **not assigned to anyone**. Track E.
+all. **Owned by Sanchi**; brief in [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md).
 
 ### Gap 3 — The embedding is not surfaced
 
