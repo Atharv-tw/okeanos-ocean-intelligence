@@ -153,8 +153,17 @@ be reproduced. Violating any of them invalidates every result downstream.
 
 Domain, resolution, the 15 depth levels, channel order and the time splits all
 live in `src/okeanos/grid.py`. **Import them. Never redefine them.** The grid is
-101 × 241 = 24,341 cells; those numbers appear in the pitch deck and the tests
+101 × 241 = 24,341 **nodes** — points on the quarter degree, 5.00…30.00 and
+45.00…105.00 inclusive. Those numbers appear in the pitch deck and the tests
 pin them.
+
+The PS fixes the domain and the resolution but **not** the grid: 100 × 240
+cell-centres would satisfy it equally. Node was chosen deliberately on
+2026-09-01 — GLORYS and OSCAR land on it exactly, and the target gets a
+symmetric coarsening stencil — over a cell grid that would have suited the four
+cell-centred satellite products better. `RESEARCH_LOG.md` §2.9 has the survey of
+all six sources and the reasoning. Do not treat 101 × 241 as something the PS
+mandates.
 
 ## Stage A vs Stage B
 

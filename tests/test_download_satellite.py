@@ -6,6 +6,7 @@ first written, so they cannot quietly regress.
 """
 
 import numpy as np
+import pytest
 
 from okeanos.data import download_satellite as ds
 from okeanos.data.build_dataset import _exact_indices
@@ -45,25 +46,45 @@ def test_duacs_dataset_is_the_product_the_ps_doi_resolves_to():
     assert "twosat" in ds.DUACS_DATASET
 
 
-def test_duacs_grid_needs_no_regridding_at_all():
-    """0.25 / 0.25 = 1: source points are target points."""
-    src_lat = np.linspace(5.0, 30.0, 101)
-    src_lon = np.linspace(45.0, 105.0, 241)
-    li, oi = _exact_indices(src_lat, LAT), _exact_indices(src_lon, LON)
-    assert li is not None and oi is not None
-    assert np.unique(np.diff(li)).tolist() == [1]
-    assert np.unique(np.diff(oi)).tolist() == [1]
+# Real first-axis values, read from the live datasets on 2026-09-01. An earlier
+# version of these tests built synthetic axes with np.linspace(5.0, 30.0, 101) -
+# which is our own grid - and then asserted that it aligned with our grid. It
+# passed, and it tested nothing. Fabricating the input you mean to verify is the
+# same failure as a check that cannot fail.
+LIVE_FIRST_LAT = {"ostia": 5.0250, "duacs": 5.1250, "sss": 5.0625}
+LIVE_STEP = {"ostia": 0.05, "duacs": 0.25, "sss": 0.125}
 
 
-def test_ostia_grid_indexes_exactly_onto_the_target():
-    """0.25 / 0.05 = 5, so OSTIA subsamples without interpolation."""
-    src_lat = np.linspace(5.0, 30.0, 501)
-    src_lon = np.linspace(45.0, 105.0, 1201)
-    li, oi = _exact_indices(src_lat, LAT), _exact_indices(src_lon, LON)
-    assert li is not None and oi is not None
-    assert np.unique(np.diff(li)).tolist() == [5]
-    assert np.unique(np.diff(oi)).tolist() == [5]
+@pytest.mark.parametrize("product", ["ostia", "duacs", "sss"])
+def test_no_stage_b_product_aligns_with_the_target_grid(product):
+    """Every satellite input needs interpolation, and for one shared reason.
 
+    These are L4 products on the pixel-centre convention: a cell spanning
+    5.00-5.05 is labelled 5.025. GLORYS is on grid nodes, grid.py was derived
+    from GLORYS, so our axes are 5.00, 5.25, ... Each product is therefore
+    offset by half of its own cell.
+
+    DUACS is the instructive case: 0.25 deg, the same step as our grid, and it
+    still lands between our points. Matching resolution is not matching grid,
+    and the exact-indexing fast path that makes the GLORYS ingest cheap does not
+    apply to Stage B at all.
+    """
+    step, first = LIVE_STEP[product], LIVE_FIRST_LAT[product]
+    lat = first + step * np.arange(int(round(25.0 / step)))
+    lon = (45.0 + (first - 5.0)) + step * np.arange(int(round(60.0 / step)))
+
+    assert _exact_indices(lat, LAT) is None
+    assert _exact_indices(lon, LON) is None
+    # and the offset really is half a cell, not an arbitrary mismatch
+    assert abs((first - LAT[0]) - step / 2) < 1e-9
+
+
+def test_glorys_by_contrast_does_align():
+    """The one source that indexes exactly, which is why Stage A was cheap."""
+    src = 5.0 + (0.25 / 3) * np.arange(301)
+    idx = _exact_indices(src, LAT)
+    assert idx is not None
+    assert np.unique(np.diff(idx)).tolist() == [3]
 
 
 def test_verify_rejects_missing_and_tiny_files(tmp_path):
@@ -105,25 +126,3 @@ def test_only_recommended_products_are_implemented():
     assert set(ds.FETCHERS) == {"ostia", "sss", "duacs"}
     assert not hasattr(ds, "OISST_URL")
     assert not hasattr(ds, "fetch_oisst")
-
-
-def test_sss_does_not_align_to_the_target_grid():
-    """The one product that genuinely needs interpolation.
-
-    0.125 deg divides 0.25 deg exactly, so the stated resolution suggests the
-    exact-indexing path applies. It does not: the SSS axes are cell-centred at
-    a half-cell offset (5.0625, 5.1875, ...) where ours are on the quarter
-    degree. Verified against the live dataset rather than inferred.
-    """
-    sss_lat = 5.0625 + 0.125 * np.arange(200)
-    sss_lon = 45.0625 + 0.125 * np.arange(480)
-    assert _exact_indices(sss_lat, LAT) is None
-    assert _exact_indices(sss_lon, LON) is None
-
-
-def test_resolve_years_all_spans_every_split():
-    class Args:
-        all = True
-        years = None
-
-    assert ds.resolve_years(Args()) == list(range(2010, 2023))

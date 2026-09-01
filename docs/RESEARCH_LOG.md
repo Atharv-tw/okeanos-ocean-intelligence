@@ -261,6 +261,113 @@ gives a clean number to quote alongside the qualified one.
 
 ---
 
+### 2.9 Two grid conventions, and why the target grid is 101 x 241 (2026-09-01)
+
+The problem statement fixes the domain (5-30 N, 45-105 E) and the resolution
+(0.25 deg). **It does not fix the grid.** Two readings satisfy it:
+
+| | points | first latitude | reading |
+|---|---:|---:|---|
+| **Node** | 101 x 241 | 5.000 | the domain bounds, inclusive, every 0.25 deg |
+| **Cell** | 100 x 240 | 5.125 | 0.25 deg *cells* tiling the domain, labelled by centre |
+
+`grid.py` has used the node reading since the beginning, inherited from GLORYS
+without anyone recording that a choice had been made. `CLAUDE.md` even called
+the result "24,341 cells", which is the wrong noun - they are nodes.
+
+#### What the products actually do
+
+Every source was opened and its axes read, rather than inferred from its stated
+resolution. That distinction earned its keep: DUACS is 0.25 deg, the same step
+as our grid, and still does not land on it.
+
+| product | native step | convention | on the node grid |
+|---|---:|---|---|
+| GLORYS (target) | 1/12 deg | **node** | exact, stride 3 |
+| OSCAR (currents) | 0.25 deg | **node** | **exactly 101 x 241** |
+| CCMP (winds) | 0.25 deg | cell | half-cell offset |
+| DUACS (SLA) | 0.25 deg | cell | half-cell offset |
+| OSTIA (SST) | 0.05 deg | cell | half-cell offset |
+| SSS | 0.125 deg | cell | half-cell offset |
+
+**Two node, four cell.** The split is not arbitrary: an L4 satellite analysis
+reports the *mean over a cell*, so labelling it by the cell centre is the honest
+thing to do, while GLORYS and OSCAR carry values at grid points. A global check
+makes the offset concrete - solving `-89.875 + 0.25k = 5.00` gives k = 379.5, so
+the latitude 5.00 does not exist anywhere in the DUACS product.
+
+**Every offset is exactly half a cell**, which matters more than the count. No
+source needs irregular resampling onto either candidate: each is an identity, an
+exact stride, or an equal-weight midpoint average. The gap between the two
+options is therefore much narrower than "two versus four" suggests.
+
+#### The measurement that settled the target question
+
+The standing worry against the cell grid was that GLORYS would have to be
+averaged rather than subsampled, and that smoothing the *target* would remove
+variance and inflate every skill number. Measured on five real days, 1.5 M
+cells, comparing decimation against a 3 x 3 block mean:
+
+| | |
+|---|---:|
+| RMS difference | 0.065 degC |
+| mean absolute difference | 0.028 degC |
+| 99th percentile | 0.266 degC |
+| maximum | 2.55 degC |
+| **variance retained under averaging** | **0.9987** |
+
+**The worry was wrong.** Averaging removes 0.13% of the variance - far too
+little to flatter a model whose below-surface RMSE is 0.599 degC. That argument
+is retired, and it had been the main one carrying the node grid.
+
+#### The decision, and what actually carried it
+
+**Node, 101 x 241.** Two reasons survive scrutiny:
+
+- **OSCAR lands on it exactly.** This was the surprise. Every other satellite
+  input is cell-centred and the assumption was that OSCAR would be too; opening
+  it showed a subset of precisely 101 x 241. Assuming would have got it wrong.
+- **The target gets a symmetric stencil.** On the node grid, GLORYS coarsens by
+  a 3 x 3 block centred on the target point. On the cell grid the block is
+  asymmetric, because 1/12 deg does not divide a 0.25 deg cell into a
+  centre-aligned set. For the field every metric is computed against, symmetry
+  is worth more than it is for an input.
+
+**What the cell grid would have bought**, recorded so the trade is legible
+later: DUACS and CCMP would pass through as *identity* - native values,
+untouched - and SLA is the second most informative feature we have. That is a
+real advantage and this was a close decision, not an obvious one.
+
+**What did not decide it:** that the code already used 101 x 241. Thirteen
+ingested years and a trained model are a cost, not an argument, and the cost was
+explicitly set aside before choosing.
+
+#### A separate decision the measurement forced
+
+The same numbers condemn *decimation*. Taking every third GLORYS point discards
+eight of every nine cells and aliases sub-grid structure - at fronts it picks a
+value that is not representative of the cell, which is where the 2.55 degC
+maximum comes from. A 3 x 3 block mean is the correct coarsening and is cheap;
+the original memory blow-up came from `.interp()` materialising a year, not from
+block means.
+
+**Coarsening moves to block averaging.** This changes the target by 0.065 degC
+RMS, so every model must be re-scored together afterwards - the numbers before
+and after are not comparable, exactly as when a new year of data landed.
+
+#### The general lesson, twice paid for
+
+Both errors corrected today came from reasoning about a dataset instead of
+opening it: asserting DUACS no longer published 0.25 deg (true of a different
+product), and assuming resolution parity implied grid alignment (false for four
+of six sources). A test had even pinned the first error in place by asserting
+the wrong thing about a synthetic axis.
+
+**Open the dataset. Resolve the DOI. Read the axes.** Each check cost under a
+minute and each overturned a conclusion.
+
+---
+
 ## 3. Method and engineering decisions
 
 ### 3.1 Split the download by variable role

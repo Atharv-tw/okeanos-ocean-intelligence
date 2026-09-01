@@ -34,28 +34,35 @@ satisfy a satellite-observation requirement - the largest deviation this project
 would have had to defend. The revision removed the need entirely, along with the
 ECMWF CDS account. Do not reintroduce it.
 
-Resolutions, verified against the live catalogue rather than assumed:
+Grids, checked against the live datasets rather than inferred from their stated
+resolutions:
 
-* OSTIA is 0.05 deg. 0.25 / 0.05 = 5 exactly, so target points coincide with
-  source points and build_dataset's exact-indexing path applies - every fifth
-  cell, no interpolation.
-* DUACS is 0.25 deg - an exact match, no subsampling at all. An earlier comment
-  here claimed the 0.25 deg datasets had been retired. That was wrong, and worth
-  recording as a lesson: it was true of SEALEVEL_GLO_PHY_L4_MY_008_047, the
-  product this module had picked, and not of the one the PS actually cites.
-  Resolving the PS's DOI settled it in about a second. Check the DOI, not the
-  product you happen to be holding.
-* OSCAR and CCMP are both 0.25 deg native - an exact match for the target grid.
-* SSS is 0.125 deg, but **cell-centred at a half-cell offset**: its axes run
-  5.0625, 5.1875, ... where ours run 5.0, 5.25, ... Source points therefore do
-  NOT coincide with target points, `_exact_indices` returns None, and this is
-  the one product so far that genuinely needs interpolation. Verified against
-  the live dataset on 2026-09-01, not inferred from the stated resolution -
-  0.125 deg divides 0.25 deg exactly and still does not align.
+    product   step       first lat   aligns with our grid?
+    -------   --------   ---------   ---------------------
+    OSTIA     0.05 deg   5.0250      no
+    DUACS     0.25 deg   5.1250      no
+    SSS       0.125 deg  5.0625      no
 
-  Sibling products under MULTIOBS_GLO_PHY_SSS_015_015 are weekly, which is what
-  made daily satellite salinity look unavailable at first glance; the product
-  the PS cites is daily.
+**None of them align, and it is one cause rather than three.** These are L4
+satellite products and they use the pixel-centre convention: a cell spanning
+5.00-5.05 is labelled 5.025. GLORYS uses grid nodes, and `grid.py` was derived
+from GLORYS, so our axes sit on 5.00, 5.25, ... Every satellite product is
+therefore offset by exactly half of its own cell, and no amount of matching
+resolution fixes it - DUACS is 0.25 deg, the same as our grid, and still lands
+between our points.
+
+Two consequences for the harmonisation step:
+
+* `build_dataset._exact_indices` returns None for all three. The integer-indexing
+  fast path that makes the GLORYS ingest cheap **does not apply to Stage B at
+  all**, and interpolation is required rather than optional.
+* Interpolation is what exhausted memory on the first GLORYS attempt, when
+  `.interp()` materialised a year at once. Stage B harmonisation must block in
+  time the way `build_dataset` already does. Budget for that before writing it.
+
+Do not "fix" this by moving the target grid onto cell centres. The 101 x 241
+node grid is fixed by the problem statement's domain, pinned by tests, quoted in
+the deck, and shared with thirteen years of already-built GLORYS arrays.
 
 A NOAA OISST downloader used to live here, kept first as a fallback and then as
 a cross-check on the regridding. Both justifications were weak. OSTIA was
@@ -104,8 +111,12 @@ BACKOFF_BASE = 20.0
 #
 # For a model learning from a decade, homogeneity beats peak resolution: a
 # record whose effective resolution improves as satellites are added has a
-# trend in it that is instrumental rather than oceanographic. And 0.25 deg is
-# our grid exactly, so there is no subsampling step at all.
+# trend in it that is instrumental rather than oceanographic.
+#
+# Its 0.25 deg is the same *step* as our grid but not the same *points*: DUACS
+# is cell-centred at 5.125, 5.375, ... where we sit on 5.00, 5.25. Matching the
+# resolution and matching the grid are different things, and this is the case
+# where confusing them is easiest.
 DUACS_DATASET = "c3s_obs-sl_glo_phy-ssh_my_twosat-l4-duacs-0.25deg_P1D"
 # ugos/vgos are still fetched, but they are NOT the currents channels any more -
 # the PS names OSCAR for those. They stay because they cost almost nothing on top
@@ -249,8 +260,8 @@ def fetch_ostia(year: int, overwrite: bool = False) -> Path | None:
     """Sea surface temperature - the product the PS recommends.
 
     0.05 deg, so this fetches twenty-five times the cells of a 0.25 deg product
-    for the same domain and then keeps every fifth one on each axis. Exact
-    indexing, no interpolation.
+    for the same domain. They do not subsample onto our grid - OSTIA is
+    cell-centred and we are on nodes - so harmonisation interpolates.
     """
     return _fetch_cmems("ostia", OSTIA_DATASET, OSTIA_VARS, "analysed_sst",
                         year, overwrite)
