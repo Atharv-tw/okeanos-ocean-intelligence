@@ -11,6 +11,7 @@ Exit status is the signal: 0 healthy, 1 something needs attention, 2 finished.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import shutil
 import subprocess
@@ -40,7 +41,7 @@ YEARS = list(range(int(SPLITS["train"][0][:4]),
 # ~6.3 GB of raw plus the arrays it builds before the raw is freed.
 MIN_FREE_GB = 15.0
 MAX_WORKER_MB = 5800          # a worker peaked at ~5.5 GB of 7.3 GB total
-STALL_MINUTES = 30            # no new log line for this long means stuck
+STALL_MINUTES = 30            # nothing written for this long means stuck
 
 # The mask is the load-bearing check on this particular rebuild. Block averaging
 # with a 5-of-9 coverage rule measured 49.58% ocean; the old centre-point rule
@@ -59,10 +60,29 @@ def free_gb() -> float:
     return shutil.disk_usage(REPO).free / 2**30
 
 
-def log_age_minutes() -> float | None:
-    if not LOG.exists():
-        return None
-    return (time.time() - LOG.stat().st_mtime) / 60.0
+def idle_minutes() -> tuple[float | None, str]:
+    """Minutes since anything moved, and what last moved.
+
+    The log alone is the wrong signal. copernicusmarine reports download
+    progress through a progress bar, not through our logger, so a perfectly
+    healthy year writes nothing to okeanos.log for the twenty to forty minutes
+    its profile takes to arrive. A stall check watching only the log would fire
+    on every single year.
+
+    A download that is progressing is writing to its .part file, so the
+    freshest of (log, temp files) is what actually distinguishes working from
+    stuck.
+    """
+    stamps: list[tuple[float, str]] = []
+    if LOG.exists():
+        stamps.append((LOG.stat().st_mtime, "log"))
+    for p in RAW.rglob("*.part*"):
+        with contextlib.suppress(OSError):
+            stamps.append((p.stat().st_mtime, f"download {p.name[:40]}"))
+    if not stamps:
+        return None, "nothing"
+    newest, what = max(stamps)
+    return (time.time() - newest) / 60.0, what
 
 
 def workers() -> list[tuple[str, int]]:
@@ -119,11 +139,12 @@ def main() -> int:
         problems.append("no python process running, but the ingest is not finished")
 
     # --- progress ---------------------------------------------------------
-    age = log_age_minutes()
+    age, what = idle_minutes()
     if age is not None:
-        print(f"  log age     : {age:.0f} min")
+        print(f"  last moved  : {age:.0f} min ago ({what})")
         if age > STALL_MINUTES and not finished:
-            problems.append(f"no log activity for {age:.0f} min - download may be stuck")
+            problems.append(f"nothing has moved for {age:.0f} min - "
+                            "download or build may be stuck")
 
     # --- give-ups ---------------------------------------------------------
     if LOG.exists():
@@ -132,6 +153,8 @@ def main() -> int:
             problems.append(f"a fetch gave up: ...{text[max(0, m.start()-60):m.end()]}")
 
     # --- stray temp files -------------------------------------------------
+    # Only a temp file that has stopped being written is a stray. The one the
+    # current download is filling is the healthiest thing on the disk.
     strays = [p for p in list(RAW.rglob("*.part*")) + list(PROCESSED.glob("*.part*"))
               if time.time() - p.stat().st_mtime > STALL_MINUTES * 60]
     for p in strays:
