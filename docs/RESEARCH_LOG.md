@@ -712,6 +712,91 @@ refers to.** The fetcher now reads each variable's dimension order from the
 DMR, orders the constraint spans accordingly, transposes when needed, and
 asserts the resulting shape.
 
+### 3.10 Stage B, validated against a real year (2026-09-02)
+
+The harmoniser was written and tested against synthetic products on the real
+axes. That is the right kind of test and not a substitute for data. One year —
+2016, all five products — found three faults, one of them substantive.
+
+**OSTIA's longitude is float32.** The uniformity check rejected it outright.
+Near 105° the gap between representable float32 values is ~1.3e-5, so a 0.05°
+step cannot be held exactly and consecutive differences wobble by ~4e-6 —
+against a flat `atol=1e-6`. The tolerance was tighter than the file's own
+precision, and a perfectly regular axis was being called irregular. It now
+scales with the coordinate magnitude.
+
+**The salinity product carries a vestigial depth axis.** `sos` ships as
+(time, depth, latitude, longitude) with depth of length 1. Singleton
+non-spatial axes are now dropped, and an axis longer than 1 raises instead of
+silently taking the first level.
+
+#### The substantive one: SLA is not what Stage A fed
+
+Stage A's third channel is GLORYS `zos`, an **absolute** sea surface height.
+The obvious Stage B counterpart is DUACS `sla`, which is an **anomaly** about a
+twenty-year mean. Those are different physical quantities occupying the same
+channel, and per-channel normalisation cannot absorb the difference, because
+the two differ by the **mean dynamic topography** — a spatially varying field,
+not a constant.
+
+Measured on 2016 against GLORYS `zos`:
+
+| DUACS variable | r vs `zos` | bias |
+|---|---:|---:|
+| `sla` | 0.571 | −0.362 m |
+| **`adt`** | **0.972** | +0.420 m |
+| either, as per-cell anomalies | 0.720 | — |
+
+The anomaly comparison being *identical* for both is the confirmation: they
+carry the same time-varying signal and differ only by the static MDT.
+
+**The channel now takes `adt`.** The PS permits either — it says "Sea Surface
+Height (SSH) / Sea Level Anomaly (SLA)" — and there are two reasons to prefer
+it. It keeps the Stage A and Stage B channel comparable, so switching stages
+changes where a channel comes from without changing what it means. And the
+mean circulation it carries is real information about where the thermocline
+sits climatologically, which matters for a network that receives no
+coordinates as input.
+
+**A naming debt this creates:** the channel is called `sla` in
+`grid.INPUT_VARS` and now carries ADT. The name was already inaccurate for
+Stage A, which fed `zos`. `ssh` would be correct for both. Renaming touches the
+single source of truth and every checkpoint's recorded channel list, so it is
+recorded here rather than done silently.
+
+#### The edge margin
+
+The CMEMS fetchers requested the domain exactly. Our target cells are 0.25°
+wide and *centred* on the nodes, so the cell at 5.00 spans 4.875–5.125 and the
+boundary row and column were half covered — computed from half a footprint, on
+2 of 101 rows and 2 of 241 columns. `download_glorys` already carried an
+`EDGE_MARGIN` for this reason; the satellite fetchers now do too. The
+harmoniser's coverage warning is what surfaced it, and went quiet afterwards.
+
+#### Verification
+
+Four of the seven channels have a GLORYS counterpart already on the target
+grid, which makes them checkable directly. 2016, ocean cells only:
+
+| channel | r vs Stage A | bias | rms |
+|---|---:|---:|---:|
+| sst | 0.952 | −0.293 °C | 0.647 |
+| sss | 0.864 | +0.250 | 1.367 |
+| sla (adt) | **0.976** | +0.420 m | 0.422 |
+| ucur | 0.812 | −0.008 m/s | 0.153 |
+| vcur | 0.752 | +0.011 | 0.159 |
+
+Winds have no GLORYS counterpart and are checked only for coverage.
+
+These are *different products measuring the same ocean*, so the bar is "clearly
+the same field", not agreement. The controls are what make it positional rather
+than an artefact of both fields being smooth: a latitude flip scores −0.410 and
+a longitude flip +0.407, against +0.979 at zero offset.
+
+A one-cell shift only drops SST from 0.979 to 0.965, so the shift control is
+weak at 0.25° for a smooth field — the flips carry the discrimination. Same
+property as the OSCAR check in §3.9.
+
 ## 4. Bugs found, and what they teach
 
 Recorded because several are the kind that produce *plausible wrong numbers*

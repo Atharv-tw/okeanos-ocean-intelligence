@@ -19,7 +19,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **partial** | Pipeline exists end to end and is resumable, retrying and memory-bounded. It harmonises one source (GLORYS). Multi-source is Stage B. |
 | 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241 nodes, daily. The PS fixes domain and resolution but not the grid convention — node was chosen deliberately, `RESEARCH_LOG.md` §2.9. Coarsening averages each 3 × 3 block rather than decimating. |
 | 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **partial** | 5 of 7. **Winds are absent** — GLORYS carries none. They now arrive via CCMP, not ERA5. See §Gap 1. |
-| 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **partial** | A U-Net encoder produces a bottleneck, which is an embedding in substance. Nothing is *named*, exposed, or demonstrated as one. See §Gap 3. |
+| 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **partial** | `UNet.encode()` now returns the embedding, and `latent_channels` makes it genuinely compact — 34× against the full-width bottleneck's 1.4×. Whether that compression preserves skill is being measured now. See §Gap 3. |
 | 5 | Train reconstruction models mapping surface state → temperature profiles | **done** *(Stage A)* | Trained on 10 years, scored on the full 731-day validation split. Beats every baseline. Stage A only — see §Gap 1 for why that is not yet a result. |
 | 6 | Reconstruct temperature at the 15 named standard depths | **done** | Exactly the PS list, in `grid.DEPTHS`. |
 | 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **partial** | All three exist, per depth level, plus below-surface and thermocline aggregates. Evaluation is against held-out GLORYS years, **not independent observations**. See §Gap 2. |
@@ -44,10 +44,26 @@ these are comparable. From `reports/baseline_comparison.md`.
 
 | Model | Below-surface RMSE | Thermocline RMSE | vs climatology |
 |---|---:|---:|---:|
-| Climatology | 0.962 | 1.473 | — |
-| Ridge | 0.829 | 1.252 | +13.7% |
-| Gradient boosting | 0.606 | 0.933 | +37.0% |
-| **U-Net** | **0.599** | **0.896** | **+37.7% / +39.2%** |
+| Climatology | 0.951 | 1.463 | — |
+| Ridge | 0.819 | 1.240 | +13.9% |
+| Gradient boosting | 0.592 | 0.916 | +37.8% |
+| **U-Net** | **0.589** | **0.884** | **+38.1% / +39.6%** |
+
+Re-measured 2026-09-02 against the rebuilt archive; every earlier figure was
+scored against decimated targets and is void.
+
+**The network no longer leads below the surface in any meaningful sense.**
+0.589 against 0.592 is 0.5%, and the validation curve moves more than that
+between adjacent epochs — plateau standard deviation 0.0025, median
+epoch-to-epoch change 0.0011, the six best epochs inside a band of 0.003.
+Selecting the best of sixty noisy epochs and quoting the winner is a selection
+bias the size of the margin being claimed. Below the surface, **the two are
+tied**, and the write-up should say so.
+
+The thermocline is different: 0.884 against 0.916 is 3.5%, several times that
+noise floor, and the previous build showed the same advantage independently at
+4.0%. Two runs on different targets agreeing on a depth-localised result is
+weak but genuine evidence.
 
 **Where the network's advantage lies.** Entirely between 30 m and 200 m. It
 loses to gradient boosting in the top 20 m, where SST determines the answer
@@ -173,24 +189,59 @@ daily aggregation, and whichever direction is chosen has to be written down.
 **This is the least blocked of the three** — it needs no account approval at
 all. **Owned by Yash**; brief in [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md).
 
-### Gap 3 — The embedding is not surfaced
+### Gap 3 — The embedding, and whether it deserves the word "compact"
 
 The PS is titled *Satellite Embedding-Based Deep Learning Framework* and
-requirement 4 asks for "compact satellite embeddings". The word does not appear
-anywhere in the source.
+requirement 4 asks for "compact satellite embeddings". The word appeared
+nowhere in the source, and the tensor it names was unreachable: `forward`
+computed the bottleneck and consumed it in the same expression.
 
-A U-Net bottleneck *is* a learned latent representation, so this is arguably
-satisfied in substance — but a judge reading the PS title and then the code will
-look for it explicitly. Cheap to fix and worth doing:
+**`UNet.encode()` now returns it.** That was the easy half. The hard half is
+that the bottleneck was never compact:
 
-- Name the bottleneck what it is, and expose a method returning it.
-- Show the embedding carries ocean structure — that its components correlate
-  with mixed-layer or thermocline depth, or cluster by regime (Arabian Sea vs
-  Bay of Bengal, monsoon vs inter-monsoon).
-- Optionally add the autoencoder pretraining the PS lists, which would make the
+| | floats/day | compression |
+|---|---:|---:|
+| input, 5 × 101 × 241 | 121,705 | — |
+| full-width bottleneck, 768 × 7 × 16 | 86,016 | **1.4×** |
+| 32-channel latent, 32 × 7 × 16 | 3,584 | **34×** |
+
+A 1.4× reduction does not survive being called a compact latent
+representation, and a judge can do that division. `latent_channels` projects
+the bottleneck through a 1×1 convolution, so the number is literally the width
+of the representation at each bottleneck position.
+
+**The skip connections are the complication**, and they decide whether any
+claim here is supportable. With skips intact the decoder also sees
+full-resolution encoder features, so the field cannot be reconstructed from the
+embedding alone and the model can route around a narrow bottleneck entirely.
+Measured before spending GPU time, via the overfit-one-batch gate:
+
+| arm | latent | skips | overfit | reading |
+|---|---|---|---|---|
+| A | 768 ch | yes | passed, 12.0× | control |
+| B | 32 ch | yes | passed, 12.3× | **the bottleneck is not load-bearing** |
+| C | 32 ch | **no** | failed, 3.9× | 34× genuinely binds |
+
+B memorising as well as A with a bottleneck 24× narrower is the evidence that
+the skips carry the load. So a Stage-B-style result of "no skill lost" would be
+ambiguous by construction, and arm C — where the latent is the only path — is
+what actually measures the embedding. The A−C gap is a direct measurement of
+how much the skips carry, a number this project has never had.
+
+Arms B and C are running. What remains after them:
+
+- Show the embedding carries ocean structure — PCA against the seasonal cycle,
+  clustering by regime (Arabian Sea vs Bay of Bengal, monsoon vs
+  inter-monsoon), correlation with D20 or mixed-layer depth. All computable
+  from `Y_<year>.npy` already on disk.
+- Optionally the autoencoder pretraining the PS lists, which would make the
   embedding an object in its own right rather than a by-product.
 
-That last item turns a framing weakness into a genuine contribution.
+**A naming debt.** `grid.INPUT_VARS` calls the third channel `sla`, and it now
+carries ADT (see `RESEARCH_LOG.md` §3.10). The name was already inaccurate for
+Stage A, which fed GLORYS `zos`. `ssh` would be correct for both; renaming
+touches the single source of truth and every checkpoint's recorded channel
+list, so it is flagged rather than done quietly.
 
 ---
 
