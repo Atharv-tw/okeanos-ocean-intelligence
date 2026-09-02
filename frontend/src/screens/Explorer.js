@@ -1,18 +1,38 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronUp, ChevronDown, Database, Layers as LayersIcon, Radio, ArrowUpRight, Sun, Camera, MousePointerClick, Waves } from "lucide-react";
+import { ChevronLeft, ChevronUp, ChevronDown, Database, Layers as LayersIcon, Radio, ArrowUpRight, Sun, Camera, MousePointerClick, Waves, Play, Pause } from "lucide-react";
 import { toast } from "sonner";
 import OceanScene from "@/three/OceanScene";
 import Legend from "@/components/Legend";
 
 const ZONE_TINT = { epipelagic: "from-cyan-500/10", mesopelagic: "from-indigo-500/10", bathypelagic: "from-orange-900/20" };
+const VAR_FREQ = { sst: 6, sss: 10, ssh: 4, ucur: 14, uwind: 8 };
 
-export default function Explorer({ config, floats, dataset, setDataset, variable, setVariable, depthIndex, setDepthIndex, zone, setZone, obsDate, setObsDate, ramp, onBack, onSelectFloat }) {
+export default function Explorer({ config, floats, dataset, setDataset, variable, setVariable, depthIndex, setDepthIndex, zone, setZone, obsDate, setObsDate, onBack, onSelectFloat }) {
   const [tab, setTab] = useState("explorer");
   const [layers, setLayers] = useState({ isotherms: true, seabed: true, uncertainty: false });
+  const [playing, setPlaying] = useState(false);
   const depths = config.depthLayers;
+  const dates = config.observationDates;
   const varObj = config.variables.find((v) => v.key === variable);
   const activeDepth = depths[depthIndex];
+  const fieldRamp = varObj.ramp;
+  const dateIndex = Math.max(0, dates.indexOf(obsDate));
+  const phase = dateIndex * 1.25;
+  const freq = VAR_FREQ[variable] ?? 6;
+
+  const timer = useRef(null);
+  useEffect(() => {
+    if (playing) {
+      timer.current = setInterval(() => {
+        setObsDate((cur) => {
+          const i = dates.indexOf(cur);
+          return dates[(i + 1) % dates.length];
+        });
+      }, 1400);
+    }
+    return () => clearInterval(timer.current);
+  }, [playing, dates, setObsDate]);
 
   const bias = useMemo(() => {
     const dBias = { ai: 0.14, glorys: 0.22, satellite: 0.08 }[dataset] ?? 0.14;
@@ -31,7 +51,7 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
     >
       <div className={`absolute inset-0 bg-gradient-to-b ${ZONE_TINT[zone]} to-transparent pointer-events-none z-[1]`} />
       <div className="absolute inset-0 z-0">
-        <OceanScene floats={floats} depths={depths} activeDepth={activeDepth} ramp={ramp} bias={bias} selectedId={null} onSelect={onSelectFloat} />
+        <OceanScene floats={floats} depths={depths} activeDepth={activeDepth} ramp={fieldRamp} bias={bias} phase={phase} freq={freq} selectedId={null} onSelect={onSelectFloat} />
       </div>
 
       {/* Top bar */}
@@ -102,13 +122,26 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
           ))}
         </div>
         <div className="hud-panel rounded-sm p-3">
-          <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400 mb-2">Observation Date</p>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400">Observation Date</p>
+            <button data-testid="playback-toggle" onClick={() => setPlaying((p) => !p)}
+              className={`w-6 h-6 rounded-sm flex items-center justify-center glass-hover border ${playing ? "bg-cyan-500 text-slate-900 border-cyan-400" : "bg-slate-900/60 text-cyan-300 border-slate-700"}`}>
+              {playing ? <Pause size={12} /> : <Play size={12} />}
+            </button>
+          </div>
           <select data-testid="observation-date-picker" value={obsDate} onChange={(e) => setObsDate(e.target.value)}
             className="w-full bg-slate-900 border border-slate-700 rounded-sm px-2 py-1.5 text-xs font-mono text-cyan-200 focus:border-cyan-400 outline-none">
-            {config.observationDates.map((d) => <option key={d} value={d}>{d}</option>)}
+            {dates.map((d) => <option key={d} value={d}>{d}</option>)}
           </select>
+          <div className="mt-2 flex items-center gap-1" data-testid="date-timeline">
+            {dates.map((d, i) => (
+              <button key={d} onClick={() => setObsDate(d)}
+                className={`h-1.5 flex-1 rounded-full transition-all ${i === dateIndex ? "bg-cyan-400 shadow-[0_0_6px_#00f2fe]" : "bg-slate-700 hover:bg-slate-500"}`} />
+            ))}
+          </div>
+          <p className="text-[9px] font-mono text-slate-500 mt-1.5">{playing ? "▶ sweeping field day-by-day…" : `frame ${dateIndex + 1}/${dates.length}`}</p>
         </div>
-        <Legend variable={varObj} ramp={ramp} />
+        <Legend variable={varObj} ramp={fieldRamp} />
       </div>
 
       {/* VERTICAL DEPTH SLIDER (scroll to dive) */}
