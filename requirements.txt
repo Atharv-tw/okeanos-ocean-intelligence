@@ -1,6 +1,6 @@
 # --- data access -------------------------------------------------------------
-copernicusmarine>=2.0.0
-cdsapi>=0.7.0
+copernicusmarine>=2.0.0    # GLORYS, OSTIA, SSS, DUACS
+earthaccess>=0.14.0        # NASA PODAAC: OSCAR currents, CCMP winds
 
 # --- geospatial / arrays -----------------------------------------------------
 xarray>=2024.1.0
