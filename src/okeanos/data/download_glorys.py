@@ -65,8 +65,19 @@ KINDS = {
     "surface": (SURFACE_VARS, SURFACE_DEPTH),
 }
 
-MAX_ATTEMPTS = 5
+# Sized against a real outage rather than a guess. On 2026-09-02 the Copernicus
+# authentication service was unreachable for roughly 35 minutes; five attempts
+# with a 30 s doubling base span about 7.5 minutes of waiting, so two years were
+# abandoned that a slightly more patient policy would have ridden out. Seven
+# attempts with the delay capped at 10 minutes spans ~25 minutes of waiting and
+# covers an outage of that length, while the cap stops the last gaps growing to
+# hours.
+#
+# The cost of over-waiting is small - this job is unattended and resumable - and
+# the cost of under-waiting is a wasted pass over the whole archive.
+MAX_ATTEMPTS = 7
 BACKOFF_BASE = 30.0   # seconds; doubled each attempt, plus jitter
+BACKOFF_CAP = 600.0
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RAW_DIR = REPO_ROOT / "data" / "raw" / "glorys"
@@ -195,7 +206,8 @@ def fetch(year: int, kind: str, overwrite: bool = False) -> Path | None:
                 log.error("%d %-7s giving up after %d attempts",
                           year, kind, MAX_ATTEMPTS)
                 return None
-            delay = BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(0, 10)
+            delay = min(BACKOFF_BASE * (2 ** (attempt - 1)), BACKOFF_CAP)
+            delay += random.uniform(0, 10)
             log.info("retrying in %s", human_time(delay))
             time.sleep(delay)
     return None

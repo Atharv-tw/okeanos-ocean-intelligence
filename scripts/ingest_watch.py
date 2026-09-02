@@ -146,11 +146,24 @@ def main() -> int:
             problems.append(f"nothing has moved for {age:.0f} min - "
                             "download or build may be stuck")
 
-    # --- give-ups ---------------------------------------------------------
+    # --- years that gave up ------------------------------------------------
+    # A give-up is a fact about the past, not a live fault. The ingest is
+    # resumable, so an abandoned year is picked up by a second pass rather than
+    # needing intervention now. Reporting it as a problem on every cycle would
+    # make the monitor cry continuously for something already understood, and a
+    # monitor that always complains is one nobody reads. It becomes a note; the
+    # year simply stays in `outstanding` until a retry pass builds it.
+    gave_up: list[str] = []
     if LOG.exists():
         text = LOG.read_text(encoding="utf-8", errors="replace")[-400_000:]
-        for m in re.finditer(r"giving up after \d+ attempts", text):
-            problems.append(f"a fetch gave up: ...{text[max(0, m.start()-60):m.end()]}")
+        for m in re.finditer(r"(\d{4}) (\w+) giving up after \d+ attempts", text):
+            year = int(m.group(1))
+            if not processed_ok(year):
+                gave_up.append(f"{m.group(1)} {m.group(2)}")
+    if gave_up:
+        seen = sorted(set(gave_up))
+        print(f"  gave up     : {', '.join(seen)}  (a second ingest pass will "
+              "retry these; completed years are skipped)")
 
     # --- stray temp files -------------------------------------------------
     # Only a temp file that has stopped being written is a stray. The one the

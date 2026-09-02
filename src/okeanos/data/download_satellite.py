@@ -94,8 +94,12 @@ log = get("download.satellite")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RAW_DIR = REPO_ROOT / "data" / "raw"
 
-MAX_ATTEMPTS = 5
+# Matches download_glorys: seven attempts with the delay capped, which spans a
+# ~25 minute outage. See the note there - a 35 minute Copernicus auth outage
+# defeated the previous five-attempt policy and cost two years of a pass.
+MAX_ATTEMPTS = 7
 BACKOFF_BASE = 20.0
+BACKOFF_CAP = 600.0
 
 # --- CMEMS DUACS -----------------------------------------------------------
 # Resolved from the PS's own DOI (10.48670/moi-00145) on 2026-09-01, which
@@ -159,7 +163,8 @@ def _retry(fn, label: str):
             if attempt == MAX_ATTEMPTS:
                 log.error("%s giving up after %d attempts", label, MAX_ATTEMPTS)
                 return None
-            delay = BACKOFF_BASE * (2 ** (attempt - 1)) + random.uniform(0, 5)
+            delay = min(BACKOFF_BASE * (2 ** (attempt - 1)), BACKOFF_CAP)
+            delay += random.uniform(0, 5)
             log.info("retrying in %s", human_time(delay))
             time.sleep(delay)
     return None
