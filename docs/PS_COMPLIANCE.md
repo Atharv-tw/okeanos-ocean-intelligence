@@ -33,7 +33,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | Deep learning reconstruction model | **done** *(Stage A)* | Trained, selected on validation, scored, recorded with a checkpoint fingerprint. |
 | Standardised daily 0.25° output | **done** | The `X_`/`Y_` contract in `CLAUDE.md`. |
 | **Validation framework using independent ARGO observations** | **missing** | No ARGO code exists. See §Gap 2. |
-| PoC over Bay of Bengal / Arabian Sea | **partial** | Domain covers both; inference API exists on `main`; viewer in flight. Nothing runnable end to end yet. |
+| PoC over Bay of Bengal / Arabian Sea | **partial** | Domain covers both. The inference API is **complete** — five endpoints, Docker, tests, normalisation taken from the checkpoint. Viewer in flight on a branch. Not runnable end to end until a checkpoint trained on the rebuilt data exists. |
 
 ---
 
@@ -155,7 +155,7 @@ as the PS names. Comparison needs 1° → 0.25° reconciliation and monthly-vers
 daily aggregation, and whichever direction is chosen has to be written down.
 
 **This is the least blocked of the three** — it needs no account approval at
-all. **Owned by Sanchi**; brief in [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md).
+all. **Owned by Yash**; brief in [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md).
 
 ### Gap 3 — The embedding is not surfaced
 

@@ -1,6 +1,6 @@
 # Track E — validation against independent ARGO observations
 
-**Owner: Sanchi.** Branch `track-e-argo`. Nothing blocks this — no account, no
+**Owner: Yash.** Branch `track-e-argo`. Nothing blocks this — no account, no
 approval, no waiting on anyone else.
 
 ---

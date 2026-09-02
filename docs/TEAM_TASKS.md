@@ -139,14 +139,20 @@ against it unmodified.
 
 ---
 
-## Track C - Inference API and packaging  (DEFERRED)
+## Track C - Inference API and packaging  (DONE)
 
-> **Not being staffed for now.** It is deployment polish, not a problem-statement
-> requirement, and Gap 2 (ARGO validation) is a better use of the person. Kept
-> here because the contract is settled and it can be picked up unchanged.
+> **Delivered.** `src/okeanos/api/` serves all five endpoints below, with a
+> `Dockerfile` and `docker-compose.yml`, covered by `tests/test_api.py`.
+> Normalisation comes from the checkpoint via `load_for_inference`, which was
+> the one thing that could have gone silently wrong.
+>
+> **What is left is not this track's work:** the service currently loads an
+> untrained network unless pointed at a checkpoint, and every checkpoint is void
+> until the rebuilt data is retrained on. Swapping the checkpoint path is the
+> only change needed.
 
 <details>
-<summary>Spec (deferred)</summary>
+<summary>Spec (delivered - kept as the contract record)</summary>
 
 **Why it matters.** A model in a notebook is not a deliverable. This is also
 what a "sovereign, deployable" claim in the pitch has to be backed by.
@@ -191,7 +197,7 @@ path is the only change needed to serve the real model.
 
 </details>
 
-## Track E - Independent ARGO validation  (Sanchi, critical path)
+## Track E - Independent ARGO validation  (Yash, critical path)
 
 **Why it matters.** The problem statement asks twice for validation against
 *independent observations*, and names ARGO specifically. We currently validate
