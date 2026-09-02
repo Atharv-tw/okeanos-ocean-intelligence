@@ -477,21 +477,29 @@ def write_progression_report() -> bool:
         "Every scored run, oldest first. The years are recorded because runs",
         "made before and after a year finished ingesting are **not** comparable,",
         "however similar the numbers look.", "",
-        "| Recorded (UTC) | Model | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
-        "|---|---|---:|---|---:|---:|",
+        "The **variant** column matters as much as the model name: three runs",
+        "recorded as `unet` can differ in their bottleneck, and without it they",
+        "are indistinguishable here.", "",
+        "| Recorded (UTC) | Model | Variant | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
+        "|---|---|---|---:|---|---:|---:|",
     ]
     for r in rows:
         ev = r.get("eval_years") or []
         span = f"{ev[0]}-{ev[-1]}" if ev else "?"
         lines.append(
             f"| {r.get('recorded_at', '?')} | {r['model']} | "
+            f"{r.get('variant', '-')} | "
             f"{r.get('n_train_years', 0)} | {span} | "
             f"{r.get('rmse_mean_sub', float('nan')):.3f} | "
             f"{r.get('rmse_thermocline', float('nan')):.3f} |")
 
+    # Keyed by variant, not by model name. Three architecture arms all record
+    # as "unet", so keying by the name would let the most recent arm stand in
+    # for the headline model in the comparability check - and the arms are
+    # deliberately different, so "the latest unet" is not a meaningful thing.
     latest: dict[str, dict] = {}
     for r in rows:
-        latest[r["model"]] = r
+        latest[r.get("variant") or r["model"]] = r
     if not comparable(list(latest.values())):
         lines += ["",
                   "> **Warning:** the latest run of each model did not use the",
