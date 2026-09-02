@@ -417,6 +417,96 @@ minute and each overturned a conclusion.
 
 ---
 
+### 2.10 What the skip connections carry, and what the embedding alone supports (2026-09-02)
+
+The problem statement is named for "compact satellite embeddings". A U-Net has
+a bottleneck, so the word is available for free — which is exactly why it is
+worth checking whether it is earned.
+
+Two facts made the naive experiment unsound, and both were established before
+any GPU time was spent.
+
+**The bottleneck was not compact.** 5 × 101 × 241 = 121,705 input floats
+against 768 × 7 × 16 = 86,016 at the bottleneck is **1.41×**. Level 0 is
+actually 11× *larger* than the input — the network expands before it contracts,
+which is ordinary for a U-Net and fatal to the word "compact". A 32-channel
+projection gives 3,584 floats, or **34×**.
+
+**And the bottleneck is not the only path.** Skip connections carry
+full-resolution encoder features straight to the decoder, so a narrow
+bottleneck can simply be routed around. The overfit-one-batch gate showed this
+in six minutes:
+
+| arm | latent | skips | overfit | drop |
+|---|---|---|---|---|
+| A | 768 ch | on | passed | 12.0× |
+| B | 32 ch | on | **passed** | 12.3× |
+| C | 32 ch | **off** | **failed** | 3.9× |
+
+Arm B memorises as well as the full-width control through a bottleneck 24×
+narrower. So "no skill lost" from arm B would have been ambiguous between *the
+state compresses* and *the bottleneck was never load-bearing* — and the second
+is what the gate says.
+
+Note also that `latent_channels` **adds** parameters, 16.34M against 16.29M:
+the projection is two 1×1 convolutions laid on top. It is an information
+constriction, not a capacity cut, and describing the run as a regularisation
+experiment would have recorded the wrong mechanism.
+
+#### The full runs
+
+60 epochs each, T4, everything but the bottleneck frozen, scored from `best.pt`:
+
+| arm | latent | skips | below-surface | thermocline | best epoch | val |
+|---|---|---|---:|---:|---:|---:|
+| A | 768 ch | on | 0.589 | 0.884 | 8 | 0.11333 |
+| B | 32 ch | on | 0.593 | 0.888 | 5 | 0.11409 |
+| C | 32 ch | **off** | 0.709 | 1.049 | 24 | 0.15483 |
+
+Arm B costs 0.7%, inside the epoch-selection noise, confirming the gate's
+prediction on the full problem.
+
+**Arm C places the embedding on the baseline ladder**, which is the sentence
+this project could not previously say:
+
+| | below-surface |
+|---|---:|
+| climatology | 0.951 |
+| ridge | 0.819 |
+| **embedding alone (arm C)** | **0.709** |
+| gradient boosting | 0.592 |
+| full U-Net | 0.589 |
+
+3,584 floats per day, 34× compression, no path to the decoder except through
+the latent — better than a linear model, worse than gradient boosting. **The
+A−C gap of 20% is a direct measurement of how much the skip connections
+carry**, a quantity we had never measured.
+
+#### An unplanned finding about overfitting
+
+Arm C's validation bottoms at **epoch 24**; the control at 8, arm B at **5**.
+The information constriction genuinely delays overfitting — but only in the arm
+where it is load-bearing. Arm B overfits *faster* than the control, which is a
+tidy independent confirmation that its bottleneck does nothing.
+
+This matters for §6.4: the model is not merely training too long, it is
+overfitting from very early, and the one intervention that measurably delayed
+it was constraining information flow rather than adding dropout or decay
+(which moved the floor ~1%).
+
+#### The caveat that must travel with the structure analysis
+
+`okeanos.embedding` finds, in both arms, a principal component whose annual
+harmonic explains r² > 0.8, and components correlating with basin-mean D20 at
+0.54–0.65. That is real ocean structure in the latent.
+
+**It does not show the model uses it.** Arm B's latent carries the same
+structure and is provably ignored — the decoder reaches the same answer through
+the skips. Correlating a latent with the thermocline shows the latent
+*contains* thermocline information; only arm C's reconstruction shows the
+information is *used*. Any claim built on the structure analysis alone is
+weaker than it sounds.
+
 ## 3. Method and engineering decisions
 
 ### 3.1 Split the download by variable role

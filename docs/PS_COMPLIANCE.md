@@ -19,7 +19,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **partial** | Pipeline exists end to end and is resumable, retrying and memory-bounded. It harmonises one source (GLORYS). Multi-source is Stage B. |
 | 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241 nodes, daily. The PS fixes domain and resolution but not the grid convention — node was chosen deliberately, `RESEARCH_LOG.md` §2.9. Coarsening averages each 3 × 3 block rather than decimating. |
 | 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **partial** | 5 of 7. **Winds are absent** — GLORYS carries none. They now arrive via CCMP, not ERA5. See §Gap 1. |
-| 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **partial** | `UNet.encode()` now returns the embedding, and `latent_channels` makes it genuinely compact — 34× against the full-width bottleneck's 1.4×. Whether that compression preserves skill is being measured now. See §Gap 3. |
+| 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **done** | `UNet.encode()` returns the embedding; `latent_channels` makes it compact — 34× against the full-width bottleneck's 1.4×. Measured: with the skips removed so the latent is the only path, 3,584 floats/day reconstruct at 0.709 °C, beating ridge and losing to gradient boosting. `okeanos.embedding` shows it tracks the seasonal cycle and D20. See §Gap 3. |
 | 5 | Train reconstruction models mapping surface state → temperature profiles | **done** *(Stage A)* | Trained on 10 years, scored on the full 731-day validation split. Beats every baseline. Stage A only — see §Gap 1 for why that is not yet a result. |
 | 6 | Reconstruct temperature at the 15 named standard depths | **done** | Exactly the PS list, in `grid.DEPTHS`. |
 | 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **partial** | All three exist, per depth level, plus below-surface and thermocline aggregates. Evaluation is against held-out GLORYS years, **not independent observations**. See §Gap 2. |
@@ -228,14 +228,36 @@ ambiguous by construction, and arm C — where the latent is the only path — i
 what actually measures the embedding. The A−C gap is a direct measurement of
 how much the skips carry, a number this project has never had.
 
-Arms B and C are running. What remains after them:
+**Both arms have run**, 60 epochs each on a T4, scored from `best.pt`:
 
-- Show the embedding carries ocean structure — PCA against the seasonal cycle,
-  clustering by regime (Arabian Sea vs Bay of Bengal, monsoon vs
-  inter-monsoon), correlation with D20 or mixed-layer depth. All computable
-  from `Y_<year>.npy` already on disk.
-- Optionally the autoencoder pretraining the PS lists, which would make the
-  embedding an object in its own right rather than a by-product.
+| arm | latent | skips | below-surface | thermocline | best epoch |
+|---|---|---|---:|---:|---:|
+| A | 768 ch | on | 0.589 | 0.884 | 8 |
+| B | 32 ch | on | 0.593 | 0.888 | 5 |
+| C | 32 ch | **off** | 0.709 | 1.049 | 24 |
+
+Arm B cost 0.7% — inside the epoch-selection noise. As predicted, that is **not**
+evidence the state compresses 34×; it is evidence the skips carry the
+information, so the latent can be throttled without the decoder noticing.
+
+**Arm C is the result worth quoting.** With no path to the decoder but the
+latent, 3,584 floats per day reconstruct the subsurface field at **0.709 °C** —
+beating ridge regression (0.819) and losing to gradient boosting (0.592). And
+the A−C gap of **20%** is the measurement of what the skip connections carry.
+
+Arm C's validation also bottoms at epoch 24 where the control bottoms at 8 and
+arm B at 5: the constriction genuinely delays overfitting, but only in the arm
+where it is load-bearing — a tidy confirmation that arm B's bottleneck does
+nothing.
+
+**The structure analysis** (`okeanos.embedding`) finds a seasonal component at
+r² > 0.8 and D20 correlation of 0.54–0.65 in both arms. **It carries a caveat
+that must travel with it:** structure in a latent shows the latent *contains*
+that information, not that the model *uses* it — arm B's latent has structure
+and is provably ignored. Arm C's reconstruction number is what shows use.
+
+What remains: optionally the autoencoder pretraining the PS lists, which would
+make the embedding an object in its own right rather than a by-product.
 
 **A naming debt.** `grid.INPUT_VARS` calls the third channel `sla`, and it now
 carries ADT (see `RESEARCH_LOG.md` §3.10). The name was already inaccurate for
