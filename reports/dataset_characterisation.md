@@ -4,7 +4,9 @@ Domain 5-30 N, 45-105 E at 0.25 deg. Grid 101 x 241 = 24,341 cells, of which 12,
 
 Years processed so far:
 
-- **train**: 2010, 2011, 2012, 2013
+- **train**: 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019
+- **val**: 2020, 2021
+- **test**: 2022
 
 ## Why the deep levels are harder than they look
 

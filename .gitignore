@@ -29,3 +29,6 @@ venv/
 
 logs/
 .venv/
+
+# --- superseded artefacts, kept locally for comparison ---
+/archive/
