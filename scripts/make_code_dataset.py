@@ -40,11 +40,15 @@ ARCHIVE = "okeanos_src.zip"
 def stage(staging: Path) -> int:
     """Collect the source into one archive.
 
-    A single zip rather than a directory tree, because `kaggle datasets create`
-    skips subdirectories unless told how to pack them, and its packing modes
-    make the layout on the other side depend on a flag rather than on
-    something visible in the notebook. One archive that the notebook unzips
-    itself is predictable in a way that is worth the extra line.
+    A single zip rather than a directory tree, because `kaggle datasets
+    create` silently skips subdirectories unless told how to pack them - it
+    reports success having uploaded nothing.
+
+    Note what happens on the other side: **Kaggle extracts the archive**, so the
+    dataset presents the tree, not the zip. The notebook therefore looks for
+    `src/okeanos/train.py` and works back to the root, which is correct whether
+    the archive was expanded or not. Do not assume the uploaded shape is the
+    served shape.
     """
     if staging.exists():
         shutil.rmtree(staging)

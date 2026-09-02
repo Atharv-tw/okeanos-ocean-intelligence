@@ -41,17 +41,29 @@ even though arm A showed 52 of 60 epochs were wasted."""),
 #
 # The repository is private, so cloning needs a GitHub token in a Kaggle
 # Secret - and secrets are attached per notebook through the web UI, which the
-# API cannot do. A notebook created from the CLI therefore dies on its first
-# cell with "No user secrets exist for kernel id ... and label GITHUB_TOKEN".
-# Shipping the source as an 87 KB dataset removes the dependency entirely.
-import pathlib, zipfile, sys
+# API cannot do. A notebook created from the CLI has no secrets at all and dies
+# on its first cell with "No user secrets exist for kernel id ... and label
+# GITHUB_TOKEN". Shipping the source as a dataset removes the dependency.
+#
+# Kaggle extracts uploaded archives, so the dataset arrives as a tree rather
+# than the zip that was uploaded. Both forms are handled: locate train.py and
+# work back to the root, which is true either way.
+import pathlib, shutil, sys, zipfile
 
-zips = list(pathlib.Path("/kaggle/input").rglob("okeanos_src.zip"))
-assert len(zips) == 1, f"expected one source archive, got {zips}"
+hits = list(pathlib.Path("/kaggle/input").rglob("src/okeanos/train.py"))
 root = pathlib.Path("/kaggle/working/okeanos")
-root.mkdir(parents=True, exist_ok=True)
-with zipfile.ZipFile(zips[0]) as zf:
-    zf.extractall(root)
+if hits:
+    assert len(hits) == 1, f"expected one source tree, got {hits}"
+    src_root = hits[0].parents[2]
+    if root.exists():
+        shutil.rmtree(root)
+    shutil.copytree(src_root, root)
+else:
+    zips = list(pathlib.Path("/kaggle/input").rglob("okeanos_src.zip"))
+    assert len(zips) == 1, f"no source tree and no archive: {zips}"
+    root.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zips[0]) as zf:
+        zf.extractall(root)
 
 %cd /kaggle/working/okeanos
 sys.path.insert(0, str(root / "src"))

@@ -115,11 +115,14 @@ no secrets at all and dies on its first cell with
     No user secrets exist for kernel id <n> and label GITHUB_TOKEN
 
 `scripts/make_code_dataset.py` packs `src/okeanos` and `configs` into one 87 KB
-archive and uploads it as `okeanos-code`; the notebook unzips it and puts it on
-`sys.path`. One archive rather than a directory tree, because `datasets create`
-skips subdirectories unless told how to pack them, and its packing modes make
-the layout on the other side depend on a flag rather than on something visible
-in the notebook.
+archive and uploads it as `okeanos-code`. One archive rather than a directory
+tree, because `datasets create` silently skips subdirectories unless told how
+to pack them - it reports success having uploaded nothing.
+
+**Kaggle then extracts the archive**, so the dataset serves the tree rather
+than the zip that was uploaded. The notebook locates `src/okeanos/train.py` and
+works back to the root, which is right either way. The uploaded shape is not
+the served shape, and assuming otherwise cost a run.
 
 Re-run it whenever the training code changes — it takes seconds. **This is the
 path to use when a run is being launched programmatically**; the secret is
