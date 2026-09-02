@@ -133,7 +133,25 @@ fine for a notebook you create and edit in the browser.
 ## 3. Notebook setup
 
 - *Settings → Accelerator →* **GPU T4 x2** (the code uses one; the second is
-  spare). P100 also works and is sometimes queued shorter.
+  spare).
+
+**Pick the T4 explicitly, and do it in the UI.** Kaggle also assigns P100s, and
+torch 2.10+cu128 has no kernels for one:
+
+    Tesla P100-PCIE-16GB with CUDA capability sm_60 is not compatible
+    supported: sm_70 sm_75 sm_80 sm_86 sm_90 sm_100 sm_120
+
+`torch.cuda.is_available()` returns **True** on such a GPU, so a notebook that
+only queries availability sails past the check and every training command then
+dies — while the run still reports COMPLETE, because `!cmd` failures do not
+fail a notebook. Probe with an actual matmul; the generated notebooks do.
+
+**The API cannot pin the accelerator.** An `"accelerator": "nvidiaTeslaT4"`
+field in `kernel-metadata.json` is accepted by `kernels push` and then silently
+dropped — `kernels pull` returns metadata without it, and the run was assigned
+a P100 twice in a row. So a fully automated run gets whatever Kaggle hands it.
+A notebook whose accelerator was set once in the UI keeps that setting across
+API pushes, which is the practical workaround.
 - *Settings → Internet →* **on** (needed for the clone; not needed to train).
 - *Add Data →* your `okeanos-processed` dataset.
 

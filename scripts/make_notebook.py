@@ -239,6 +239,10 @@ def build(kind: str) -> Path:
         "id": spec["slug"], "title": spec["title"], "code_file": name,
         "language": "python", "kernel_type": "notebook", "is_private": True,
         "enable_gpu": True, "enable_tpu": False, "enable_internet": True,
+        # Kaggle assigns T4 or P100 by availability, and torch 2.10+cu128 has no
+        # kernels for the P100 (sm_60). Ask for the T4 explicitly; the field is
+        # ignored by older API versions, in which case the GPU probe fails fast.
+        "accelerator": "nvidiaTeslaT4",
         "keywords": [], "dataset_sources": spec["datasets"],
         "kernel_sources": [], "competition_sources": [], "model_sources": [],
     }, indent=2), encoding="utf-8")

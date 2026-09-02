@@ -328,9 +328,12 @@ connection. It shaped days of planning.
   uploaded nothing.
 - **Kaggle extracts uploaded archives**, so the served shape is not the uploaded
   shape.
-- **Pin the T4.** Kaggle also assigns P100s, and torch 2.10+cu128 dropped
-  `sm_60`. `torch.cuda.is_available()` returns **True** on a GPU that cannot run
-  a single kernel — probe with an actual matmul.
+- **Pin the T4 — and it can only be pinned in the UI.** Kaggle also assigns
+  P100s, and torch 2.10+cu128 dropped `sm_60`. `torch.cuda.is_available()`
+  returns **True** on a GPU that cannot run a single kernel, so probe with an
+  actual matmul. An `accelerator` field in `kernel-metadata.json` is accepted
+  by `kernels push` and then **silently dropped**, so a fully automated run
+  takes whatever it is given; a notebook set to T4 once in the UI keeps it.
 - **`!cmd` failures do not fail a notebook.** A run whose every training command
   died reported COMPLETE.
 
