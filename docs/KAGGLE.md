@@ -51,6 +51,20 @@ single final evaluation and warns when you use it.
 
 Re-uploading after new data lands is `kaggle datasets version`, not `create`.
 
+**The dataset on Kaggle right now is stale and must be replaced.** Everything
+uploaded before 2 September 2026 was coarsened by taking the centre cell of
+each 3 x 3 block; the archive was rebuilt to average the block instead, which
+changes every target value by ~0.065 degC RMS and up to 2.55 degC at fronts.
+A model trained on the old arrays cannot be compared with a baseline scored on
+the new ones. Push a new version:
+
+```bash
+kaggle datasets version -p data/kaggle -m "block-mean 3x3 rebuild (BUILD v2), 13-year ingest"
+```
+
+Uploading 7.9 GB at ~1.3 MB/s is roughly 1.5-2 hours, and uplinks are usually
+slower than downlinks. Start it and leave it.
+
 ---
 
 ## 2. Get the code onto the notebook
@@ -103,6 +117,26 @@ This matters more than it looks. The dataset loader takes whatever years it
 finds, so a path that is merely *incomplete* - the attach still copying, say -
 trains on fewer years than you think and reports a perfectly plausible number
 for it. A wrong path errors; a partial one does not.
+
+**Then check it is the right *version* of the data, not just the right path.**
+Kaggle serves whatever version the notebook was attached to, and an old
+attachment keeps working silently. The two builds are indistinguishable by
+shape, by year count and by file size; they differ only in the values. Two
+cheap invariants separate them:
+
+```python
+import json, numpy as np
+stamp = json.load(open(DATA / "BUILD.json"))
+ocean = float(np.load(DATA / "mask.npy").mean()) * 100
+print(stamp, f"{ocean:.2f}% ocean")
+assert stamp["version"] == 2 and stamp["regrid"] == "block_mean_3x3", stamp
+assert abs(ocean - 49.58) < 0.05, f"{ocean:.2f}% - this is the old decimated build (49.46%)"
+```
+
+The old build reports **49.46%** ocean and the current one **49.58%**. If the
+assert fires, the notebook is attached to a superseded dataset version -
+re-attach rather than proceeding, because everything downstream will look fine
+and be incomparable with every baseline.
 
 Torch already ships with CUDA on Kaggle. **Do not `pip install torch`** — it
 will replace a working build and can break the image. The only dependency the
@@ -236,10 +270,23 @@ would leak it into the input scaling and return a better number silently.
 
 ## What to watch on the first run
 
-- **Compare against the baselines, not against zero.** Gradient boosting scores
-  0.606 °C below-surface RMSE and 0.933 °C in the thermocline on val 2020–21.
-  A network that does not clear those has not earned its complexity, and that
-  is a reportable result rather than a reason to keep tuning.
+- **Compare against the baselines, not against zero.** Re-scored against the
+  rebuilt targets on 2 September 2026, val 2020–21, full 731-day split:
+
+  | Model | Below-surface | Thermocline |
+  |---|---:|---:|
+  | Climatology | 0.951 | 1.463 |
+  | Ridge | 0.819 | 1.240 |
+  | **Gradient boosting** | **0.592** | **0.916** |
+
+  Those are the numbers to clear. A network that does not clear them is a
+  reportable result rather than a reason to keep tuning.
+
+  **The previous U-Net figures — 0.599 and 0.896 — are void.** They were
+  measured against the decimated targets, and gradient boosting has since moved
+  to 0.592 on the new ones. Whether the network still leads is currently
+  unknown; this run is what answers it. Do not carry the old numbers forward
+  into a comparison.
 - **Read the per-depth table, never the aggregate.** The 0 m level is the SST
   input restated, so every model looks perfect there and the mean is inflated.
 - **This is still Stage A.** Five input channels means GLORYS predicting
