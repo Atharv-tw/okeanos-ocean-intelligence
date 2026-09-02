@@ -102,6 +102,10 @@ MAX_ATTEMPTS = 7
 BACKOFF_BASE = 20.0
 BACKOFF_CAP = 600.0
 
+# Extra degrees fetched beyond the domain so the boundary target cells are
+# fully covered by source data. Matches download_glorys.EDGE_MARGIN.
+EDGE_MARGIN = 0.2
+
 # --- CMEMS DUACS -----------------------------------------------------------
 # Resolved from the PS's own DOI (10.48670/moi-00145) on 2026-09-01, which
 # points at SEALEVEL_GLO_PHY_CLIMATE_L4_MY_008_057 - not the 008_047 product
@@ -231,8 +235,17 @@ def _fetch_cmems(product: str, dataset: str, variables: list[str],
         cm.subset(
             dataset_id=dataset,
             variables=variables,
-            minimum_longitude=LON_MIN, maximum_longitude=LON_MAX,
-            minimum_latitude=LAT_MIN, maximum_latitude=LAT_MAX,
+            # A margin, for the same reason download_glorys carries one. Our
+            # target cells are 0.25 deg wide and *centred* on the grid nodes,
+            # so the cell at 5.00 spans 4.875 to 5.125. Requesting exactly
+            # 5.00-30.00 leaves the boundary row and column with half their
+            # area unobserved: harmonisation then computes them from half a
+            # footprint, which is a real bias on 2 of 101 rows and 2 of 241
+            # columns, and it warns about it rather than failing.
+            minimum_longitude=LON_MIN - EDGE_MARGIN,
+            maximum_longitude=LON_MAX + EDGE_MARGIN,
+            minimum_latitude=LAT_MIN - EDGE_MARGIN,
+            maximum_latitude=LAT_MAX + EDGE_MARGIN,
             start_datetime=f"{year}-01-01T00:00:00",
             end_datetime=f"{year}-12-31T23:59:59",
             output_filename=tmp.name, output_directory=str(tmp.parent),

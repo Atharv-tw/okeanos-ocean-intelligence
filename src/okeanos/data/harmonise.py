@@ -90,7 +90,23 @@ OUT_DIR = REPO_ROOT / "data" / "processed_b"
 SOURCES = {
     "sst": ("ostia", "analysed_sst"),
     "sss": ("sss", "sos"),
-    "sla": ("duacs", "sla"),
+    # ADT, not SLA, and the difference is not cosmetic. Stage A fed GLORYS
+    # zos, an absolute sea surface height. DUACS sla is an anomaly about a
+    # 20-year mean, so putting it in the same channel changes what the channel
+    # means between stages - and normalisation cannot absorb the difference,
+    # because the two differ by the mean dynamic topography, a spatially
+    # varying field rather than a constant.
+    #
+    # Measured on 2016 against GLORYS zos: adt r=0.972, sla r=0.571. As
+    # anomalies the two are identical (r=0.720 both), which confirms they carry
+    # the same time-varying signal and differ only by the static MDT.
+    #
+    # The PS permits either - it says "Sea Surface Height (SSH) / Sea Level
+    # Anomaly (SLA)". ADT is chosen because it keeps the Stage A and Stage B
+    # channel comparable, and because the mean circulation it carries is real
+    # information about where the thermocline sits climatologically - which
+    # matters for a network that gets no coordinates as input.
+    "sla": ("duacs", "adt"),
     "ucur": ("oscar", "u"),
     "vcur": ("oscar", "v"),
     "uwnd": ("ccmp", "uwnd"),
@@ -128,8 +144,26 @@ def _edges(centres: np.ndarray, step: float | None = None) -> np.ndarray:
     if step is None:
         diffs = np.diff(centres)
         step = float(np.median(diffs))
-        if not np.allclose(diffs, step, atol=1e-6):
-            raise ValueError("axis is not uniform; conservative weights assume it is")
+        # Tolerance scaled to the coordinate magnitude, not to the step.
+        #
+        # OSTIA stores longitude as float32. Near 105 degrees the gap between
+        # representable float32 values is about 1.3e-5, so a 0.05 degree step
+        # cannot be held exactly and consecutive differences wobble by ~4e-6.
+        # A flat 1e-6 tolerance is therefore tighter than the file's own
+        # precision, and rejected a perfectly regular axis: measured spread on
+        # the real 2016 file is 7.6e-6 degrees, under a metre on the ground.
+        #
+        # A genuinely irregular axis - a stretched or nested grid - misses by
+        # orders of magnitude more than this, so the check still bites.
+        tol = max(1e-6, 4 * float(np.finfo(np.float32).eps)
+                  * float(np.abs(centres).max()))
+        spread = float(np.abs(diffs - step).max())
+        if spread > tol:
+            raise ValueError(
+                f"axis is not uniform: step {step:.8f}, worst deviation "
+                f"{spread:.2e} exceeds tolerance {tol:.2e}. Conservative "
+                "weights assume a regular axis."
+            )
     return np.concatenate([centres - step / 2, [centres[-1] + step / 2]])
 
 
@@ -225,6 +259,22 @@ def _load_channel(channel: str, year: int, dates: np.ndarray,
         da = ds[var]
         lat_name = "latitude" if "latitude" in da.dims else "lat"
         lon_name = "longitude" if "longitude" in da.dims else "lon"
+
+        # Drop singleton non-spatial axes. The multi-observation SSS product
+        # ships `sos` as (time, depth, latitude, longitude) with depth of
+        # length 1 - it is a surface field carrying a vestigial depth axis, and
+        # the transpose below rejects it otherwise. A depth axis longer than 1
+        # is a different situation entirely: it would mean the product has
+        # levels and somebody has to choose, so that raises rather than
+        # silently taking the first.
+        for dim in [d for d in da.dims if d not in ("time", lat_name, lon_name)]:
+            if da.sizes[dim] != 1:
+                raise RuntimeError(
+                    f"{var}: unexpected axis {dim!r} of length {da.sizes[dim]}; "
+                    "this reader assumes a single surface field"
+                )
+            da = da.isel({dim: 0}, drop=True)
+
         da = da.transpose("time", lat_name, lon_name)
 
         w_lat = axis_weights(ds[lat_name].values, LAT)

@@ -287,3 +287,25 @@ def test_a_missing_product_fails_the_year_loudly(tmp_path, monkeypatch):
 def test_channel_order_is_the_grid_contract():
     """train.py, the API and every checkpoint's norm stats assume this order."""
     assert list(hm.SOURCES) == list(INPUT_VARS)
+
+
+def test_a_float32_axis_is_not_mistaken_for_an_irregular_one():
+    """OSTIA stores longitude as float32, and that is not a grid defect.
+
+    Near 105 degrees the gap between representable float32 values is ~1.3e-5,
+    so a 0.05 degree step cannot be held exactly and consecutive differences
+    wobble by ~4e-6. A flat 1e-6 tolerance rejected the real 2016 file on its
+    first contact with actual data, calling a perfectly regular axis irregular.
+    """
+    exact = np.arange(44.875, 105.3001, 0.05)
+    noisy = exact.astype(np.float32).astype(np.float64)
+    assert np.abs(np.diff(noisy) - 0.05).max() > 1e-6, "float32 noise too small to test"
+    w = hm.axis_weights(noisy, LON)
+    assert np.allclose(w.sum(axis=1), 1.0, atol=1e-4)
+
+
+def test_a_genuinely_irregular_axis_still_raises():
+    """The relaxed tolerance must not swallow a stretched or nested grid."""
+    bad = np.concatenate([np.arange(45.0, 60.0, 0.05), np.arange(60.0, 105.5, 0.10)])
+    with pytest.raises(ValueError, match="not uniform"):
+        hm.axis_weights(bad, LON)
