@@ -342,6 +342,55 @@ real advantage and this was a close decision, not an obvious one.
 ingested years and a trained model are a cost, not an argument, and the cost was
 explicitly set aside before choosing.
 
+#### Confirmed on full years (2026-09-02)
+
+The decision above rested on five consecutive days in June. The rebuild lets it
+be checked against complete years, comparing `data/processed` against the
+retained `data/processed_v1_decimated` on twelve days spread across each year:
+
+| | 5-day sample (June) | 2010, full year | 2013, full year |
+|---|---:|---:|---:|
+| RMS difference | 0.065 | **0.055** | **0.055** |
+| mean absolute | 0.028 | **0.026** | **0.025** |
+| maximum | 2.55 | 3.14 | 3.40 |
+| variance retained | 0.9987 | **0.9996** | **0.9996** |
+
+The sample slightly *overstated* the difference, which is what you would expect:
+June is peak stratification and eddy season in this basin, and a full year
+averages quieter months in. The maximum is larger simply because twelve days
+spread across a year sample more fronts than five consecutive ones.
+
+**Variance retained is 0.9996 on real years.** The concern that averaging the
+target would flatter the model by removing variance is now closed at four
+decimal places rather than three.
+
+#### Choosing the coverage threshold (2026-09-02)
+
+Block averaging makes any cell with one wet source point finite, which would be
+decimation again for exactly the coastal cells where it is least defensible. The
+threshold was chosen by measuring, on one real day, what each rule does to the
+ocean mask:
+
+| rule | ocean | vs the old centre-point mask |
+|---|---:|---:|
+| centre point only (the old rule) | 49.46% | — |
+| >= 1 of 9 | 50.97% | +368 cells |
+| >= 3 of 9 | 50.29% | +204 cells |
+| **>= 5 of 9 (adopted)** | **49.58%** | **+30 cells** |
+| >= 7 of 9 | 48.77% | -166 cells |
+| >= 9 of 9 | 47.72% | -423 cells |
+
+A majority rule is the one with a physical argument behind it - a cell's value
+should be the mean of a majority of its own area - and it happens to land within
+30 cells of 24,341 (0.12%) of the mask we already had. So the better-justified
+rule costs nothing in comparability: the evaluation denominator is effectively
+unchanged.
+
+Those distinctive values are also the diagnostic. `scripts/ingest_watch.py`
+checks the ocean fraction on every cycle, because each way this can go wrong
+produces perfectly plausible arrays and the percentage is the only cheap signal
+that separates them. Confirmed at 49.58% on the first rebuilt year.
+
 #### A separate decision the measurement forced
 
 The same numbers condemn *decimation*. Taking every third GLORYS point discards
@@ -493,6 +542,51 @@ are near-identical and a shuffled split leaks (§1). The most recent year is hel
 out as the test set so the reported number answers the operational question —
 predict the ocean state we have *not* seen yet — rather than interpolating within
 seen years.
+
+---
+
+### 3.8 The rebuild run, and what a provider outage costs (2026-09-02)
+
+Recorded because the first ingest's "13 years in 10h 17m" is the number people
+quote, and it was a run where nothing went wrong.
+
+**Per-year timing**, block-averaged rebuild, unattended:
+
+| year | wall time |
+|---|---:|
+| 2010 | 62 min |
+| 2011 | 62 min |
+| 2012 | 70 min (leap year, 366 days) |
+| 2013 | 63 min |
+
+So ~63 min a year against the first ingest's ~47. The 0.2 deg edge margin adds
+about 2% more cells and cannot explain it; the difference is download
+throughput on the day, which is the binding constraint (§3.6).
+
+**The outage.** From 05:44 to roughly 06:18 UTC the Copernicus authentication
+service was unreachable. Every request failed with
+`CouldNotConnectToAuthenticationSystem`, and it was demonstrably their side:
+GitHub, the auth endpoint and the CloudFerro S3 bucket all answered normally on
+direct test minutes later.
+
+**It cost two years and about 90 minutes.** 2014 and 2015 exhausted their
+retries and were abandoned mid-pass. Nothing was corrupted - a year is complete
+and verified or it does not exist, because downloads rename only after
+verification and `X_<year>.npy` is written last - but the pass has to be run
+twice.
+
+**The retry policy was the wrong size and nobody had checked.** Five attempts on
+a 30-second doubling base spans about seven and a half minutes of waiting. That
+is fine for a dropped connection and useless against a service outage, which is
+the failure mode that actually happens on a multi-hour unattended job. Widened
+to seven attempts with the delay capped at ten minutes: ~26 minutes of waiting,
+which covers what was observed. The cap matters as much as the count - uncapped
+doubling makes the last gaps hours long, which is its own kind of hang.
+
+**Worth knowing for planning:** an abandoned year is cheap to retry only if its
+raw files survived. 2014 lost only its *surface* file, and its 5.8 GB profile
+was already downloaded and renamed, so the retry costs ~0.9 GB rather than
+~6.3 GB. `fetch()` verifies and skips what is already on disk.
 
 ---
 

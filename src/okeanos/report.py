@@ -141,6 +141,102 @@ def baseline_figure(found: list[tuple[str, dict]], path: Path) -> None:
     log.info("figure -> %s", path)
 
 
+def bias_figure(found: list[tuple[str, dict]], path: Path) -> None:
+    """Bias by depth, plotted because it is where our model is weakest.
+
+    RMSE hides the direction of an error. The network's thermocline bias is
+    roughly twice gradient boosting's and it is systematically cold, which for
+    upper-ocean heat content - cyclone intensification, marine heatwaves - is
+    the wrong direction to be wrong in. A report that only showed RMSE would let
+    that go unmentioned until someone asked.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.4, 6.8))
+    for label, res in found:
+        if "bias" not in res:
+            continue
+        ax.plot(res["bias"], DEPTHS, "o-", color=PALETTE.get(label, "#333333"),
+                lw=2, ms=4, label=label)
+    ax.axvline(0.0, color="#555555", lw=1, ls="--")
+    ax.axhspan(50, 200, color="#B0561A", alpha=0.07)
+    ax.invert_yaxis()
+    ax.set_yscale("symlog", linthresh=100)
+    ax.set_yticks([0, 10, 30, 50, 100, 200, 300, 500, 700, 1000])
+    ax.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    ax.set_xlabel("bias (degC)  - negative is too cold")
+    ax.set_ylabel("depth (m)")
+    ax.grid(alpha=0.25, lw=0.6)
+    ax.legend(fontsize=9, frameon=False)
+    ax.set_title("Systematic error by depth", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(path, dpi=170)
+    plt.close(fig)
+    log.info("figure -> %s", path)
+
+
+def write_training_curve() -> bool:
+    """Plot the per-epoch loss curve that already lives inside a checkpoint.
+
+    train.py has always recorded it - weights, optimizer state and a `history`
+    list of {epoch, train, val} - and nothing has ever drawn it. The curve is
+    the only artefact showing *how* a run behaved rather than where it ended:
+    the first real run hit its best validation loss at epoch 8 of 60 and drifted
+    upward for the remaining 52. That is invisible in a single RMSE, and it is
+    the entire reason the reported metrics come from best.pt rather than from
+    whatever the last epoch left in memory.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import torch
+
+    ckpt = REPO_ROOT / "checkpoints" / "last.pt"
+    if not ckpt.exists():
+        log.info("no checkpoint yet; skipping the training curve")
+        return False
+    with ckpt.open("rb") as fh:
+        state = torch.load(fh, map_location="cpu", weights_only=False)
+    history = state.get("history") or []
+    if not history:
+        log.warning("%s carries no loss history", ckpt.name)
+        return False
+
+    ep = [h["epoch"] for h in history]
+    tr = [h["train"] for h in history]
+    va = [h.get("val") for h in history]
+
+    fig, ax = plt.subplots(figsize=(8.2, 5.2))
+    ax.plot(ep, tr, lw=2, color="#0E7C86", label="train")
+    finite = [(e, v) for e, v in zip(ep, va, strict=True) if v is not None]
+    if finite:
+        ax.plot(ep, va, lw=2, color="#B0561A", label="validation")
+        best_ep, best_va = min(finite, key=lambda t: t[1])
+        ax.axvline(best_ep, color="#B0561A", lw=1, ls="--", alpha=0.7)
+        ax.plot([best_ep], [best_va], "o", color="#B0561A", ms=8)
+        ax.annotate(f"best epoch {best_ep} ({best_va:.4f})",
+                    xy=(best_ep, best_va), xytext=(8, 14),
+                    textcoords="offset points", fontsize=9, color="#B0561A")
+    ax.set_xlabel("epoch")
+    ax.set_ylabel("masked MSE loss (normalised units)")
+    ax.grid(alpha=0.25, lw=0.6)
+    ax.legend(frameon=False)
+    ax.set_title("Training and validation loss", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(REPORTS / "training_curve.png", dpi=170)
+    plt.close(fig)
+    log.info("figure -> %s", REPORTS / "training_curve.png")
+
+    rows = ["epoch,train,val"]
+    for e, t, v in zip(ep, tr, va, strict=True):
+        rows.append(f"{e},{t:.6f}," + ("" if v is None else f"{v:.6f}"))
+    (REPORTS / "training_curve.csv").write_text("\n".join(rows) + "\n",
+                                                encoding="utf-8")
+    return True
+
+
 def write_baseline_report() -> bool:
     found = _load_results()
     if not found:
@@ -151,6 +247,7 @@ def write_baseline_report() -> bool:
     csv, md_table = baseline_tables(found)
     (REPORTS / "baseline_comparison.csv").write_text(csv + "\n", encoding="utf-8")
     baseline_figure(found, REPORTS / "baseline_comparison.png")
+    bias_figure(found, REPORTS / "bias_by_depth.png")
 
     stem_of = dict(MODELS)
     lines = [
@@ -416,6 +513,7 @@ def main() -> None:
     if not args.dataset_only:
         write_baseline_report()
         write_progression_report()
+        write_training_curve()
 
 
 if __name__ == "__main__":
