@@ -17,7 +17,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "build" / "arms"
 SLUG = "atharvtw/okeanos-embedding-arms"
-BRANCH = "Atharv"
 
 CELLS: list[tuple[str, str]] = [
     ("markdown", """# OceanEmbed - embedding arms
@@ -38,12 +37,26 @@ scheduler, so shortening the run would change the learning-rate trajectory and
 make the comparison meaningless - that is why there is no early stopping here
 even though arm A showed 52 of 60 epochs were wasted."""),
 
-    ("code", """from kaggle_secrets import UserSecretsClient
+    ("code", """# The source arrives as a Kaggle dataset, not a git clone.
+#
+# The repository is private, so cloning needs a GitHub token in a Kaggle
+# Secret - and secrets are attached per notebook through the web UI, which the
+# API cannot do. A notebook created from the CLI therefore dies on its first
+# cell with "No user secrets exist for kernel id ... and label GITHUB_TOKEN".
+# Shipping the source as an 87 KB dataset removes the dependency entirely.
+import pathlib, zipfile, sys
 
-tok = UserSecretsClient().get_secret("GITHUB_TOKEN")
-!git clone -q --branch {branch} https://{{tok}}@github.com/sanchigoyal73/okeanos.git /kaggle/working/okeanos
+zips = list(pathlib.Path("/kaggle/input").rglob("okeanos_src.zip"))
+assert len(zips) == 1, f"expected one source archive, got {zips}"
+root = pathlib.Path("/kaggle/working/okeanos")
+root.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(zips[0]) as zf:
+    zf.extractall(root)
+
 %cd /kaggle/working/okeanos
-!git log --oneline -1""".replace("{branch}", BRANCH)),
+sys.path.insert(0, str(root / "src"))
+print(sorted(p.name for p in (root / "configs").glob("*.yaml")))
+assert (root / "src/okeanos/train.py").exists()"""),
 
     ("code", """import pathlib, json, numpy as np
 
@@ -143,7 +156,8 @@ def build() -> None:
         "enable_tpu": False,
         "enable_internet": True,
         "keywords": [],
-        "dataset_sources": ["atharvtw/okeanos-processed"],
+        "dataset_sources": ["atharvtw/okeanos-processed",
+                                "atharvtw/okeanos-code"],
         "kernel_sources": [],
         "competition_sources": [],
         "model_sources": [],

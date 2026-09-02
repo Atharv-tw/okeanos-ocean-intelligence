@@ -105,9 +105,25 @@ tok = UserSecretsClient().get_secret("GITHUB_TOKEN")
 The token never appears in the notebook source, so the notebook stays safe to
 share.
 
-**Or upload the source as a second dataset** — `src/`, `configs/`, `tests/`.
-It is a few hundred kilobytes and avoids tokens entirely, at the cost of a
-manual re-upload every time the code changes.
+**Or upload the source as a second dataset** — and for anything driven from the
+CLI this is the *only* option that works.
+
+Kaggle Secrets are attached **per notebook, through the web UI**, and the API
+cannot attach them. A notebook created with `kaggle kernels push` therefore has
+no secrets at all and dies on its first cell with
+
+    No user secrets exist for kernel id <n> and label GITHUB_TOKEN
+
+`scripts/make_code_dataset.py` packs `src/okeanos` and `configs` into one 87 KB
+archive and uploads it as `okeanos-code`; the notebook unzips it and puts it on
+`sys.path`. One archive rather than a directory tree, because `datasets create`
+skips subdirectories unless told how to pack them, and its packing modes make
+the layout on the other side depend on a flag rather than on something visible
+in the notebook.
+
+Re-run it whenever the training code changes — it takes seconds. **This is the
+path to use when a run is being launched programmatically**; the secret is
+fine for a notebook you create and edit in the browser.
 
 ---
 
