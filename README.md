@@ -39,9 +39,10 @@ download yields inputs and targets together.
 - **Stage A — bootstrap.** Build and debug the whole pipeline in days.
   Scientifically circular (model input → model target), so it is scaffolding
   only. **Never submit Stage A as a result.**
-- **Stage B — real satellite inputs.** Swap in NOAA OISST, CMEMS DUACS, SMAP and
-  ERA5; keep GLORYS purely as the training target. This is the valid
-  configuration and the one that gets presented.
+- **Stage B — real satellite inputs.** Swap in the products the PS names —
+  OSTIA, SMAP/SMOS, DUACS, OSCAR and CCMP — keeping GLORYS purely as the
+  training target. This is the valid configuration and the one that gets
+  presented.
 
 ## Setup
 
@@ -135,11 +136,22 @@ logs/                     ingest logs                (gitignored)
 
 ## Data sources
 
-| Role | Product |
-|---|---|
-| Target | GLORYS12V1 — `GLOBAL_MULTIYEAR_PHY_001_030` |
-| SST | NOAA OISST v2.1 (0.25° daily, native) |
-| SLA + currents | CMEMS DUACS `SEALEVEL_GLO_PHY_L4_MY_008_047` |
-| Winds | ERA5 single-levels, 10 m U/V |
-| Salinity | SMAP / SMOS L3 |
-| Validation | Roemmich-Gilson gridded ARGO |
+Recommended by the problem statement as revised on 1 September 2026. The PS's
+own word is "recommended" and its regridding clause permits substitution, so an
+alternative is a choice needing a reason — recorded in
+[`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) — rather than a violation.
+
+| Role | Product | Source |
+|---|---|---|
+| Target | GLORYS12V1 — `GLOBAL_MULTIYEAR_PHY_001_030` | Copernicus Marine |
+| SST | OSTIA, 0.05° daily | Copernicus Marine |
+| Salinity | SMOS/SMAP multi-obs, daily | Copernicus Marine |
+| SLA | DUACS C3S two-satellite, 0.25° daily | Copernicus Marine |
+| Currents | OSCAR L4 OC FINAL v2.0, 0.25° daily | PODAAC |
+| Winds | CCMP v3.1, 0.25° 6-hourly | PODAAC |
+| Validation | Gridded ARGO (Roemmich-Gilson / INCOIS LAS) | open |
+
+ERA5 was the planned wind source and is no longer in scope: it is a reanalysis,
+and the revision named scatterometer products instead. **The ECMWF CDS account
+is not needed.** Of the winds options the PS lists, we use CCMP rather than
+ASCAT-C — see `docs/TEAM_TASKS.md` for why.

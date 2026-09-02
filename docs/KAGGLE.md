@@ -1,0 +1,247 @@
+# Training on a Kaggle T4
+
+The laptop GPU is a GTX 1650 with 4 GB of VRAM. That is enough to prove the
+training loop is correct and not much else. Real runs happen on a free Kaggle
+T4 (16 GB), and this file is the runbook for getting there.
+
+Nothing here is Kaggle-specific in the model: the same command runs locally and
+on the T4, and only `batch_size` and `accum_steps` change.
+
+---
+
+## 0. Before anything
+
+| | |
+|---|---|
+| Kaggle account | free |
+| **Phone verification** | **required** — without it, notebooks get no GPU and no internet, and there is no error message saying why |
+| GPU quota | ~30 h/week, resets weekly |
+| Session limit | ~12 h for a committed run; interactive sessions idle out much sooner |
+
+Verify the phone number first. Everything below silently degrades without it.
+
+---
+
+## 1. Upload the data
+
+The processed arrays are 8.7 GB across thirteen years, and the training and
+validation splits alone are 7.9 GB. That is well under Kaggle's private-dataset
+limit, but on a ~1.3 MB/s uplink the upload takes hours. **Start it before you
+need it.**
+
+```bash
+.venv/Scripts/python.exe -m pip install kaggle
+```
+
+Get `kaggle.json` from your Kaggle account settings (*Settings → API → Create
+New Token*) and put it at `~/.kaggle/kaggle.json`. Then:
+
+```bash
+.venv/Scripts/python.exe scripts/make_kaggle_dataset.py --username <you>
+```
+
+That stages `data/kaggle/` out of hard links, so it costs no additional disk,
+and writes `dataset-metadata.json`. It prints the two upload commands rather
+than running them; `--upload` runs them for you.
+
+**2022 is deliberately excluded.** It is the test split, to be scored once by a
+model that was never tuned on it. Uploading it beside the training data leaves
+that guarantee resting on nothing but memory. `--include-test` exists for the
+single final evaluation and warns when you use it.
+
+Re-uploading after new data lands is `kaggle datasets version`, not `create`.
+
+---
+
+## 2. Get the code onto the notebook
+
+The repository is private, so a bare `git clone` will not work from Kaggle. Two
+options, in order of preference:
+
+**Kaggle Secrets (recommended).** *Add-ons → Secrets* in the notebook, add a
+secret named `GITHUB_TOKEN` holding a GitHub personal access token with `repo`
+read scope. Then in the first cell:
+
+```python
+from kaggle_secrets import UserSecretsClient
+tok = UserSecretsClient().get_secret("GITHUB_TOKEN")
+!git clone -q https://{tok}@github.com/sanchigoyal73/okeanos.git /kaggle/working/okeanos
+```
+
+The token never appears in the notebook source, so the notebook stays safe to
+share.
+
+**Or upload the source as a second dataset** — `src/`, `configs/`, `tests/`.
+It is a few hundred kilobytes and avoids tokens entirely, at the cost of a
+manual re-upload every time the code changes.
+
+---
+
+## 3. Notebook setup
+
+- *Settings → Accelerator →* **GPU T4 x2** (the code uses one; the second is
+  spare). P100 also works and is sometimes queued shorter.
+- *Settings → Internet →* **on** (needed for the clone; not needed to train).
+- *Add Data →* your `okeanos-processed` dataset.
+
+**Do not assume the mount path.** Kaggle nests it by owner, and the layout has
+changed at least once: what the docs described as
+`/kaggle/input/okeanos-processed/` actually appeared at
+`/kaggle/input/datasets/<owner>/okeanos-processed/`, with no `versions/` level
+despite that being the documented shape elsewhere. Resolve it at runtime
+instead, in a cell that fails loudly rather than half-working:
+
+```python
+import pathlib
+hits = list(pathlib.Path("/kaggle/input").rglob("X_2010.npy"))
+assert len(hits) == 1, f"expected one match, got {hits}"
+DATA = hits[0].parent
+print(DATA, "->", len(list(DATA.glob("*.npy"))), "npy files")   # expect 37
+```
+
+This matters more than it looks. The dataset loader takes whatever years it
+finds, so a path that is merely *incomplete* - the attach still copying, say -
+trains on fewer years than you think and reports a perfectly plausible number
+for it. A wrong path errors; a partial one does not.
+
+Torch already ships with CUDA on Kaggle. **Do not `pip install torch`** — it
+will replace a working build and can break the image. The only dependency the
+training path needs beyond the base image is PyYAML, which is also preinstalled.
+
+---
+
+## 4. Prove the loop before spending quota
+
+Ground rule 5 exists because a broken training loop produces a plausible loss
+curve, not a crash. One cell, two minutes:
+
+```python
+%cd /kaggle/working/okeanos
+!PYTHONPATH=src python -m okeanos.train \
+    --data-dir /kaggle/input/datasets/<you>/okeanos-processed \
+    --overfit-batches 1 --epochs 200 --batch-size 4
+```
+
+The mode now *enforces* this: it fails unless the loss ends below a fifth of
+where it started, and prints `overfit PASSED` or `overfit FAILED` either way.
+It used to print two hundred lines of `nan` and exit 0.
+
+**Watch the first few lines for the precision check.** Before training, one
+forward pass runs in fp32 and one under autocast, and the run drops to fp32 if
+they disagree. On the development laptop they do disagree — cuDNN 9.10 returns
+partly-NaN results from fp16 convolutions on a GTX 1650, documented in
+`RESEARCH_LOG.md` §4.1. **The T4 is a different die and is not expected to hit
+this**, but read the log rather than assuming: if you see
+
+    ERROR  mixed precision is broken on this GPU
+
+then the run is in fp32, it is correct but roughly two to three times slower,
+and the epoch budget below needs revising.
+
+---
+
+## 5. The real run
+
+```python
+!PYTHONPATH=src python -m okeanos.train \
+    --data-dir /kaggle/input/datasets/<you>/okeanos-processed \
+    --out-dir /kaggle/working/checkpoints \
+    --batch-size 16 --accum-steps 1 --num-workers 2 \
+    --epochs 60
+```
+
+`batch_size 16 / accum_steps 1` on the T4 is numerically the same run as
+`batch_size 4 / accum_steps 4` on the laptop — the effective batch is 16 either
+way. That is why a local debugging run and a T4 run are comparable.
+
+**`--out-dir` must be under `/kaggle/working`.** Anywhere else is discarded when
+the session ends.
+
+**Budget the epochs before you start.** The laptop GTX 1650 does ~3.7 min per
+training epoch at batch 4 in fp32 (measured: 100 steps plus 10 validation steps
+in 26 s, over a 3,652-day training split). A T4 with working fp16 and batch 16
+should be several times quicker, but *measure the first epoch and multiply*
+rather than trusting that. The session limit is hard, and a run that dies at
+epoch 41 of 60 is only useful because it checkpointed.
+
+Run it through *Save Version → Save & Run All (Commit)* rather than
+interactively. A committed run keeps going after you close the tab; an
+interactive one dies when the session idles out.
+
+---
+
+## 6. Surviving a dead session
+
+Sessions die. The loop writes `last.pt` after every epoch — weights, optimizer,
+scheduler, AMP scaler, epoch, best metric, the loss history and the
+normalisation statistics — and `--resume` continues from exactly there.
+
+To carry that across sessions:
+
+1. *Add Data → Notebook Output →* the previous version of this notebook. It
+   mounts at `/kaggle/input/<notebook-slug>/`.
+2. Copy the checkpoint into the writable tree and resume:
+
+```python
+!mkdir -p /kaggle/working/checkpoints
+!cp /kaggle/input/<notebook-slug>/checkpoints/*.pt /kaggle/working/checkpoints/
+!PYTHONPATH=src python -m okeanos.train \
+    --data-dir /kaggle/input/datasets/<you>/okeanos-processed \
+    --out-dir /kaggle/working/checkpoints --resume \
+    --batch-size 16 --accum-steps 1 --num-workers 2 --epochs 60
+```
+
+The restart is continuous, not a fresh start with a warm init: the loss curve
+in the checkpoint is carried forward, and the normalisation statistics come
+from the checkpoint rather than being recomputed. Recomputing them would change
+the input scale mid-run and produce a model that is confidently wrong with no
+error anywhere.
+
+---
+
+## 7. Getting results back
+
+`/kaggle/working` is saved as the notebook's output when the version finishes.
+Download `checkpoints/best.pt`, `results/history.jsonl` and `results/` figures,
+drop them into the local tree, and regenerate every table and figure from them:
+
+```bash
+.venv/Scripts/python.exe -m okeanos.report
+```
+
+Every number in the deck has to come out of that command. A metric that was
+read off a Kaggle cell and typed into a slide is not reproducible and does not
+go in.
+
+## Scoring the test split
+
+2022 never appears in the uploaded dataset and is never touched during
+training. When there is a final model, score it **once**, locally, from the
+frozen checkpoint:
+
+```bash
+.venv/Scripts/python.exe -m okeanos.score --checkpoint checkpoints/best.pt --split test --confirm-final
+```
+
+`--confirm-final` is required, and the command refuses outright if a test row
+already exists. That is deliberate: scoring a held-out split repeatedly and
+keeping the best answer is how it stops being held out. `--force` exists for a
+genuine rescore after the pipeline changes, and records that it was forced.
+
+The same command scores `val` freely, and takes its normalisation from the
+checkpoint rather than recomputing it - recomputing on the split being scored
+would leak it into the input scaling and return a better number silently.
+
+---
+
+## What to watch on the first run
+
+- **Compare against the baselines, not against zero.** Gradient boosting scores
+  0.606 °C below-surface RMSE and 0.933 °C in the thermocline on val 2020–21.
+  A network that does not clear those has not earned its complexity, and that
+  is a reportable result rather than a reason to keep tuning.
+- **Read the per-depth table, never the aggregate.** The 0 m level is the SST
+  input restated, so every model looks perfect there and the mean is inflated.
+- **This is still Stage A.** Five input channels means GLORYS predicting
+  GLORYS. It tells you the architecture works; it is not a scientific result
+  and does not go in the deck as one. See `PS_COMPLIANCE.md`, Gap 1.

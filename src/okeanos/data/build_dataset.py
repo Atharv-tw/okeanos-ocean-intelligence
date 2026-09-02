@@ -54,6 +54,14 @@ N_CHANNELS = len(SURFACE_FROM_GLORYS)
 # if the build is ever run alongside something heavier.
 BLOCK_DAYS = 30
 
+# Coarsening 1/12 deg -> 0.25 deg averages a 3 x 3 source block per target cell.
+REGRID_RADIUS = 1
+# ...and a target cell is ocean only if a majority of that block is. Measured on
+# a real day: this rule and the old centre-point rule disagree on 30 cells of
+# 24,341 (0.12%), so the ocean mask is effectively unchanged while every value
+# is now backed by a majority of its own area rather than a single point.
+MIN_BLOCK_COVERAGE = 5
+
 
 def x_path(year: int) -> Path:
     return OUT_DIR / f"X_{year}.npy"
@@ -69,6 +77,49 @@ def t_path(year: int) -> Path:
 
 def mask_path() -> Path:
     return OUT_DIR / "mask.npy"
+
+
+def build_stamp_path() -> Path:
+    return OUT_DIR / "BUILD.json"
+
+
+# Bumped whenever a change makes previously built arrays incomparable with new
+# ones. Arrays carry no record of how they were made, and this project has
+# already been bitten once by a cached artefact with no provenance - a
+# norm_stats.npz built from a single year survived until ten had landed.
+BUILD_VERSION = 2
+BUILD_METHOD = "block_mean_3x3"
+
+
+def write_build_stamp() -> None:
+    import json
+    with build_stamp_path().open("w", encoding="utf-8") as fh:
+        json.dump({"version": BUILD_VERSION, "regrid": BUILD_METHOD,
+                   "radius": REGRID_RADIUS,
+                   "min_block_coverage": MIN_BLOCK_COVERAGE}, fh, indent=2)
+
+
+def check_build_stamp() -> str | None:
+    """None if the arrays on disk were built by this code, else why not.
+
+    Version 1 decimated - it took the middle cell of each 3 x 3 block. Version 2
+    averages. The two differ by 0.065 degC RMS, which is small enough to look
+    like noise in a results table and large enough to make numbers from the two
+    incomparable. Nothing in the array files themselves records which they are.
+    """
+    import json
+    p = build_stamp_path()
+    if not p.exists():
+        return ("data/processed has no BUILD.json, so it predates build "
+                f"version {BUILD_VERSION} ({BUILD_METHOD}) and was almost "
+                "certainly built by decimation. Re-run the ingest.")
+    with p.open(encoding="utf-8") as fh:
+        got = json.load(fh)
+    if int(got.get("version", 0)) != BUILD_VERSION:
+        return (f"data/processed was built by version {got.get('version')} "
+                f"({got.get('regrid')}); this code is version {BUILD_VERSION} "
+                f"({BUILD_METHOD}). Re-run the ingest.")
+    return None
 
 
 def processed_ok(year: int) -> bool:
@@ -115,26 +166,80 @@ def _exact_indices(src, target, tol=1e-6):
     return idx
 
 
-def _regrid(da):
-    """Put a GLORYS field onto the 0.25 deg target grid.
+def _block_mean(arr, lat_idx, lon_idx):
+    """Average each (2r+1) x (2r+1) source block onto one target point.
 
-    Prefers exact indexing over interpolation. When the target points coincide
-    with source points - which they do for GLORYS - linear interpolation returns
-    those same values, so .interp() computes an identity at enormous cost:
-    xarray materialises the whole array through get_duck_array() and allocates
-    float64 corner weights on top, which exhausted memory on a real year even
-    with the input already blocked to 30 days. Indexing reads only the cells we
-    keep. Falls back to interpolation for any product whose grid does not align.
+    Gathers at the block offsets rather than convolving the whole field: nine
+    reads of a target-sized array instead of nine copies of a source-sized one.
+    On a 30-day block that is the difference between ~250 MB and several GB, and
+    memory is the constraint this module exists to respect.
+
+    Land is NaN and simply does not contribute. A target cell needs
+    MIN_BLOCK_COVERAGE of its nine source points to be finite, so a value is
+    always the mean of a majority of its own area and never one stray ocean
+    point beside a coast.
+    """
+    r = REGRID_RADIUS
+    ny, nx = arr.shape[-2], arr.shape[-1]
+    shape = arr.shape[:-2] + (lat_idx.size, lon_idx.size)
+    total = np.zeros(shape, dtype="float32")
+    count = np.zeros(shape, dtype="uint8")
+
+    for di in range(-r, r + 1):
+        li = lat_idx + di
+        in_lat = (li >= 0) & (li < ny)
+        for dj in range(-r, r + 1):
+            lj = lon_idx + dj
+            in_lon = (lj >= 0) & (lj < nx)
+            block = arr[..., np.clip(li, 0, ny - 1), :][..., :, np.clip(lj, 0, nx - 1)]
+            ok = np.isfinite(block) & in_lat[:, None] & in_lon[None, :]
+            total += np.where(ok, block, np.float32(0.0))
+            count += ok
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = total / count
+    out[count < MIN_BLOCK_COVERAGE] = np.nan
+    return out
+
+
+def _regrid(da):
+    """Put a GLORYS field onto the 0.25 deg target grid, by block averaging.
+
+    GLORYS is 1/12 deg and the target is 0.25 deg, so three source cells span
+    one target cell on each axis. This used to take the middle one - fast, and
+    the reason a build went from exhausting memory to fifteen seconds - but
+    decimation discards eight of every nine cells and aliases whatever sits
+    below the target scale. Measured against a 3 x 3 mean on real data: 0.065
+    degC RMS difference overall, and up to 2.55 degC at fronts, where the
+    middle cell is least representative of its neighbourhood. Averaging is the
+    honest coarsening. See RESEARCH_LOG.md 2.9.
+
+    It is also nearly free in variance terms - the block mean retains 0.9987 of
+    the decimated field's variance - so this is a correctness fix and not a way
+    of making the target easier to predict.
+
+    Products whose grid does not align fall back to interpolation. Every Stage B
+    source is in that category: they are cell-centred where GLORYS is
+    node-registered, so none of them index exactly.
     """
     lat_name = "latitude" if "latitude" in da.dims else "lat"
     lon_name = "longitude" if "longitude" in da.dims else "lon"
 
     lat_idx = _exact_indices(da[lat_name].values, LAT)
     lon_idx = _exact_indices(da[lon_name].values, LON)
-    if lat_idx is not None and lon_idx is not None:
-        return da.isel({lat_name: lat_idx, lon_name: lon_idx})
+    if lat_idx is None or lon_idx is None:
+        return da.interp({lat_name: LAT, lon_name: LON}, method="linear")
 
-    return da.interp({lat_name: LAT, lon_name: LON}, method="linear")
+    import xarray as xr
+
+    others = [d for d in da.dims if d not in (lat_name, lon_name)]
+    da = da.transpose(*others, lat_name, lon_name)
+    out = _block_mean(np.asarray(da.values, dtype="float32"), lat_idx, lon_idx)
+
+    coords = {d: da.coords[d] for d in others if d in da.coords}
+    coords[lat_name] = LAT
+    coords[lon_name] = LON
+    return xr.DataArray(out, dims=(*others, lat_name, lon_name), coords=coords)
 
 
 def _save_atomic(path: Path, arr: np.ndarray) -> None:
@@ -226,6 +331,7 @@ def build_year(year: int, overwrite: bool = False, block: int = BLOCK_DAYS) -> b
                 ocean = int(mask.sum())
                 log.info("land mask written: %d ocean cells of %d (%.1f%%)",
                          ocean, mask.size, 100 * ocean / mask.size)
+            write_build_stamp()
 
             nbytes = X.nbytes + Y.nbytes
             Y.flush()

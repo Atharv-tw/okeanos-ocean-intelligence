@@ -53,6 +53,13 @@ SURFACE_VARS = ["so", "zos", "uo", "vo"]   # top level only
 MAX_DEPTH = 1100.0   # past 1000 m so the deepest target level is bracketed
 SURFACE_DEPTH = 1.0  # GLORYS' shallowest level sits at ~0.494 m
 
+# Coarsening averages a 3 x 3 source block per target cell, so the cells on the
+# domain boundary need a source row and column outside it or their blocks get
+# clipped and their averages become one-sided. One 1/12 deg cell would do; 0.2
+# deg is comfortably more and costs a few hundred cells per day. Same reasoning
+# as MAX_DEPTH above: bracket the edge rather than extrapolate at it.
+EDGE_MARGIN = 0.2
+
 KINDS = {
     "profile": (PROFILE_VARS, MAX_DEPTH),
     "surface": (SURFACE_VARS, SURFACE_DEPTH),
@@ -119,10 +126,10 @@ def _subset(cm, year: int, kind: str, dest: Path) -> None:
     cm.subset(
         dataset_id=DATASET_ID,
         variables=variables,
-        minimum_longitude=LON_MIN,
-        maximum_longitude=LON_MAX,
-        minimum_latitude=LAT_MIN,
-        maximum_latitude=LAT_MAX,
+        minimum_longitude=LON_MIN - EDGE_MARGIN,
+        maximum_longitude=LON_MAX + EDGE_MARGIN,
+        minimum_latitude=LAT_MIN - EDGE_MARGIN,
+        maximum_latitude=LAT_MAX + EDGE_MARGIN,
         start_datetime=f"{year}-01-01T00:00:00",
         end_datetime=f"{year}-12-31T23:59:59",
         minimum_depth=0.0,

@@ -42,8 +42,9 @@ def _cfg(**train_over):
 def _args(**kw):
     import argparse
 
-    base = dict(data_dir=None, out_dir=None, device="cpu", resume=None,
-                overfit_batches=0, limit_train_batches=None, limit_val_batches=None)
+    base = {"data_dir": None, "out_dir": None, "device": "cpu", "resume": None,
+            "overfit_batches": 0, "limit_train_batches": None,
+            "limit_val_batches": None}
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -233,7 +234,7 @@ def test_eval_pass_leaves_the_weights_alone(one_batch):
     before = [p.detach().clone() for p in model.parameters()]
     loss = tr.run_epoch(model, batches, torch.device("cpu"))
     assert np.isfinite(loss)
-    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters()))
+    assert all(torch.equal(a, b) for a, b in zip(before, model.parameters(), strict=True))
 
 
 def test_max_batches_bounds_the_pass(one_batch):
@@ -360,9 +361,9 @@ def test_unset_cli_flags_leave_the_file_alone():
 def _args_ns(**kw):
     import argparse
 
-    base = dict(epochs=None, batch_size=None, lr=None, num_workers=None, seed=None,
-                accum_steps=None, base_channels=None, depth=None, amp=None,
-                depth_weighting=None)
+    base = {"epochs": None, "batch_size": None, "lr": None, "num_workers": None,
+            "seed": None, "accum_steps": None, "base_channels": None,
+            "depth": None, "amp": None, "depth_weighting": None}
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -373,12 +374,17 @@ def test_unknown_architecture_is_rejected():
 
 
 def test_overfit_mode_runs_end_to_end(processed_dir, tmp_path):
-    """The --overfit-batches path is the ground-rule-5 tool; keep it working."""
-    res = tr.train(_cfg(epochs=5, lr=1e-2),
+    """The --overfit-batches path is the ground-rule-5 tool; keep it working.
+
+    Enough epochs to actually converge: the mode now refuses to return unless
+    the loss collapsed, so a token five epochs is no longer a passing run.
+    """
+    res = tr.train(_cfg(epochs=120, lr=1e-2),
                    _args(data_dir=processed_dir, out_dir=tmp_path / "of",
                          overfit_batches=1))
     assert res["overfit"] is True
     assert np.isfinite(res["train_loss"])
+    assert res["train_loss"] < res["overfit_start"] * 0.2
 
 
 def test_overfit_actually_drives_the_loss_down(processed_dir, tmp_path):
@@ -391,18 +397,29 @@ def test_overfit_actually_drives_the_loss_down(processed_dir, tmp_path):
     Anything short of a large drop means the wiring is broken, not that the
     problem is hard.
     """
-    brief = tr.train(_cfg(epochs=1, lr=1e-2),
-                     _args(data_dir=processed_dir, out_dir=tmp_path / "a",
-                           overfit_batches=1))["train_loss"]
-    long = tr.train(_cfg(epochs=120, lr=1e-2),
-                    _args(data_dir=processed_dir, out_dir=tmp_path / "b",
-                          overfit_batches=1))["train_loss"]
+    res = tr.train(_cfg(epochs=120, lr=1e-2),
+                   _args(data_dir=processed_dir, out_dir=tmp_path / "b",
+                         overfit_batches=1))
 
-    assert np.isfinite(brief) and np.isfinite(long)
-    assert long < brief * 0.2, (
-        f"loss barely moved: {brief:.5f} -> {long:.5f}. The training loop is "
-        "not learning; check that the optimizer steps and gradients flow."
+    assert np.isfinite(res["train_loss"]) and np.isfinite(res["overfit_start"])
+    assert res["train_loss"] < res["overfit_start"] * 0.2, (
+        f"loss barely moved: {res['overfit_start']:.5f} -> "
+        f"{res['train_loss']:.5f}. The training loop is not learning; check "
+        "that the optimizer steps and gradients flow."
     )
+
+
+def test_overfit_mode_fails_when_the_loss_does_not_move(processed_dir, tmp_path):
+    """The check has to be able to fail, or it certifies nothing.
+
+    It could not, once: a run produced NaN for two hundred consecutive epochs
+    and exited 0. A zero learning rate is the cheapest way to hold the loss
+    flat, and a flat loss must now be an error rather than a result.
+    """
+    with pytest.raises(RuntimeError, match="overfitting"):
+        tr.train(_cfg(epochs=20, lr=0.0),
+                 _args(data_dir=processed_dir, out_dir=tmp_path / "flat",
+                       overfit_batches=1))
 
 
 # --------------------------------------------------------------------------
@@ -432,3 +449,55 @@ def test_predictions_are_returned_in_degrees_celsius(processed_dir):
     assert pred.shape == (2, N_DEPTH, N_LAT, N_LON)
     assert np.isnan(true[:, :, LAND_ROWS, :]).all(), "land must be NaN, not zero"
     assert np.nanmin(true) > 0.0 and np.nanmax(true) < 60.0
+
+
+def test_final_metrics_come_from_the_best_checkpoint(processed_dir, tmp_path):
+    """The reported number must be the selected model, not the last epoch.
+
+    These diverge precisely when it matters. On the first real run, validation
+    loss bottomed at epoch 5 and drifted upward for the remaining 54 - so the
+    metrics reported at the end described a model the run had already rejected.
+    Saving a best checkpoint and then scoring something else is not selection.
+    """
+    out = tmp_path / "ck"
+    cfg = _cfg(epochs=3, lr=1e-2)
+    cfg["eval"]["save_figures"] = True
+    cfg["eval"]["metric_days"] = 4
+    res = tr.train(cfg, _args(data_dir=processed_dir, out_dir=out))
+
+    best = tr.load_checkpoint(out / "best.pt")
+    assert res["scored_epoch"] == best["epoch"]
+
+    # and the weights actually in the model at scoring time are that checkpoint's
+    last = tr.load_checkpoint(out / "last.pt")
+    if best["epoch"] != last["epoch"]:
+        differs = any(
+            not torch.equal(best["model_state"][k], last["model_state"][k])
+            for k in best["model_state"]
+        )
+        assert differs, "best and last are identical; the test proves nothing"
+
+
+def test_stage_comes_from_config_not_channel_count():
+    """A Stage A run with derived channels must not be labelled Stage B.
+
+    Adding lat, lon and day-of-year to the five GLORYS surface fields gives
+    nine channels of a completely circular experiment. A count-based rule
+    called that Stage B - the configuration that is valid and presentable -
+    which is the exact confusion the label exists to prevent.
+    """
+    assert tr.resolve_stage({"stage": "A"}, 5) == "A"
+    assert tr.resolve_stage({"stage": "A"}, 9) == "A"
+    assert tr.resolve_stage({}, 5) == "A"          # default is the safe one
+    assert tr.resolve_stage({"stage": "b"}, 7) == "B"
+
+
+def test_stage_b_is_refused_when_the_data_cannot_support_it():
+    """Winds are 2 of the 7 required channels and GLORYS carries none."""
+    with pytest.raises(ValueError, match="stage B"):
+        tr.resolve_stage({"stage": "B"}, 5)
+
+
+def test_unknown_stage_is_an_error_not_a_default():
+    with pytest.raises(ValueError, match="must be A or B"):
+        tr.resolve_stage({"stage": "C"}, 5)

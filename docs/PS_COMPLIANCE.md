@@ -1,10 +1,14 @@
 # Compliance with SIH26066
 
-Every requirement the problem statement makes, and what actually exists. Kept
-honest deliberately: a green row means the thing is built and verified, not
-planned.
+Every requirement the problem statement makes, and what actually exists. **This
+file owns the status tables** — `CLAUDE.md` carries only the gaps and the
+headline numbers, and points here. Kept honest deliberately: a green row means
+the thing is built and verified, not planned.
 
 Status key: **done** · **partial** · **missing**
+
+Against the **1 September 2026 revision** of the PS, which names the input
+products rather than leaving them to us. Last reviewed: 1 September 2026.
 
 ---
 
@@ -12,73 +16,161 @@ Status key: **done** · **partial** · **missing**
 
 | # | Requirement | Status | Notes |
 |---|---|---|---|
-| 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **partial** | Pipeline exists end to end, but currently harmonises one source (GLORYS). Multi-source is Stage B. |
-| 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241, daily. Tests pin it. |
-| 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **partial** | 5 of 7. **Winds are absent** — GLORYS carries no winds, so they only arrive with ERA5 in Stage B. |
-| 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **partial** | A U-Net encoder produces a bottleneck, which is an embedding in substance. But nothing is *named*, exposed, or demonstrated as one. See §Gap 3. |
-| 5 | Train reconstruction models mapping surface state → temperature profiles | **partial** | Model, dataset and training loop are built and tested; the loop is verified to learn. **Not yet trained on real data.** |
+| 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **partial** | Pipeline exists end to end and is resumable, retrying and memory-bounded. It harmonises one source (GLORYS). Multi-source is Stage B. |
+| 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241 nodes, daily. The PS fixes domain and resolution but not the grid convention — node was chosen deliberately, `RESEARCH_LOG.md` §2.9. Coarsening averages each 3 × 3 block rather than decimating. |
+| 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **partial** | 5 of 7. **Winds are absent** — GLORYS carries none. They now arrive via CCMP, not ERA5. See §Gap 1. |
+| 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **partial** | A U-Net encoder produces a bottleneck, which is an embedding in substance. Nothing is *named*, exposed, or demonstrated as one. See §Gap 3. |
+| 5 | Train reconstruction models mapping surface state → temperature profiles | **done** *(Stage A)* | Trained on 10 years, scored on the full 731-day validation split. Beats every baseline. Stage A only — see §Gap 1 for why that is not yet a result. |
 | 6 | Reconstruct temperature at the 15 named standard depths | **done** | Exactly the PS list, in `grid.DEPTHS`. |
-| 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **partial** | All three metrics exist, per depth level. But evaluation is against held-out GLORYS years, **not independent observations**. See §Gap 2. |
+| 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **partial** | All three exist, per depth level, plus below-surface and thermocline aggregates. Evaluation is against held-out GLORYS years, **not independent observations**. See §Gap 2. |
 
 ## "Expected Solution"
 
 | Deliverable | Status | Notes |
 |---|---|---|
-| End-to-end preprocessing pipeline | **done** | Resumable, retrying, memory-bounded, verified on 6 years. |
+| End-to-end preprocessing pipeline | **done** | Resumable, retrying, memory-bounded; 13 years verified on disk. |
 | Satellite embedding engine | **partial** | Exists implicitly; not surfaced. |
-| Deep learning reconstruction model | **partial** | Built and tested; untrained. |
-| Standardised daily 0.25° output | **done** | |
+| Deep learning reconstruction model | **done** *(Stage A)* | Trained, selected on validation, scored, recorded with a checkpoint fingerprint. |
+| Standardised daily 0.25° output | **done** | The `X_`/`Y_` contract in `CLAUDE.md`. |
 | **Validation framework using independent ARGO observations** | **missing** | No ARGO code exists. See §Gap 2. |
-| PoC over Bay of Bengal / Arabian Sea | **done** | Domain covers both; 6 years processed and validated physically. |
+| PoC over Bay of Bengal / Arabian Sea | **partial** | Domain covers both; inference API exists on `main`; viewer in flight. Nothing runnable end to end yet. |
+
+---
+
+## Measured results
+
+Val 2020–21, all models scored over the full 731-day split on the full grid, so
+these are comparable. From `reports/baseline_comparison.md`.
+
+| Model | Below-surface RMSE | Thermocline RMSE | vs climatology |
+|---|---:|---:|---:|
+| Climatology | 0.962 | 1.473 | — |
+| Ridge | 0.829 | 1.252 | +13.7% |
+| Gradient boosting | 0.606 | 0.933 | +37.0% |
+| **U-Net** | **0.599** | **0.896** | **+37.7% / +39.2%** |
+
+**Where the network's advantage lies.** Entirely between 30 m and 200 m. It
+loses to gradient boosting in the top 20 m, where SST determines the answer
+pointwise and a per-cell model simply copies it, and ties below 300 m where the
+surface signal is too weak for anyone. That is the thermocline — the band the
+PS locates the value in — so the result is mechanistically legible rather than a
+lucky aggregate.
+
+**Two weaknesses to state before a reviewer finds them.** The 0 m level is the
+SST input restated, so every model scores near-perfectly there and any
+all-levels mean is inflated; quote the below-surface and thermocline figures.
+And the network's thermocline bias is twice gradient boosting's (mean |bias|
+0.147 vs 0.075 °C, peaking at −0.290 °C at 125 m) — a systematic cold bias,
+which for upper-ocean heat content is the wrong direction to be wrong in.
+
+**The 2022 test split has never been scored.** It is reserved for one
+evaluation, from a frozen checkpoint, once the final configuration is settled.
+`okeanos.score --split test` requires `--confirm-final` and refuses a second
+scoring.
 
 ---
 
 ## The three gaps that matter
 
-### Gap 1 — Stage B satellite inputs (known, tracked)
+### Gap 1 — Stage B satellite inputs
 
-What is downloading now is **GLORYS, a model reanalysis**. Using it as both
-input and target is circular, and the PS asks for *satellite* observations.
-Stage A cannot be submitted as a result.
+What we trained on is **GLORYS, a model reanalysis**, as both input and target.
+That is circular, and the PS asks for *satellite* observations. **Stage A cannot
+be submitted as a result**, however good the numbers look.
 
-Missing: ERA5 winds (which are also 2 of the 7 required input channels), SMAP
-salinity, and the harmonisation step across four products. OISST and DUACS
-downloaders exist.
+The revision improved this position. The products are now named, and the one we
+would have had to defend is gone:
 
-This is Track B in `TEAM_TASKS.md`, and it is the critical path.
+| Channel | Product named by the PS | Account | State |
+|---|---|---|---|
+| sst | OSTIA 0.05° daily | Copernicus Marine | **written** |
+| sss | SMOS/SMAP multi-obs, daily | Copernicus Marine | **written** |
+| sla | DUACS C3S two-satellite, 0.25° daily | Copernicus Marine | **written** |
+| ucur, vcur | OSCAR L4 OC FINAL v2.0 | PODAAC | needs NASA Earthdata |
+| uwnd, vwnd | CCMP v3.1 (ASCAT-C is the alternative) | PODAAC | needs NASA Earthdata |
 
-### Gap 2 — Independent ARGO validation (not previously tracked)
+**ERA5 is no longer in scope.** It was a reanalysis being used to satisfy a
+satellite-observation requirement — the largest declared deviation this project
+would have had to carry. The PS now names scatterometer products instead.
+**ECMWF CDS is no longer needed.**
 
-The PS asks twice for this: requirement 7 says "evaluate using **independent
+**On "deviation".** The PS calls its dataset table *"recommended for building
+the training and evaluation pipeline"*, and the regridding clause permits
+substitution. So a different product is a choice needing a reason, not a
+violation. One choice currently stands:
+
+- **CCMP rather than ASCAT-C for winds.** Both are listed, so this is free.
+  But CCMP is a blended L4 analysis that fills gaps using a reanalysis
+  background, where ASCAT-C is the raw scatterometer retrieval. The write-up
+  must not let "satellite winds" imply a pure scatterometer product.
+
+**Two things verified against the live catalogue on 1 September 2026**, rather
+than inferred from the stated resolutions:
+
+- **SSS does not align to our grid.** It is 0.125°, which divides 0.25°
+  exactly, so the exact-indexing path looks like it should apply. It does not:
+  the axes are cell-centred at a half-cell offset (5.0625, 5.1875, …) where
+  ours sit on the quarter degree. This is the first product that genuinely
+  needs interpolation, and the PS's regridding clause covers it.
+- **SSS covers 1993 onward**, seventeen years before SMOS launched, because it
+  blends satellite retrievals with *in situ salinity measurements* and satellite
+  SST. The pre-2010 years therefore contain no satellite salinity at all.
+  **The training window stays at 2010** — using earlier years would put an
+  in-situ reconstruction into the channel labelled satellite SSS.
+
+**One correction on record.** We had written that DUACS no longer publishes a
+0.25° dataset and that 0.125° would need subsampling. That was wrong — true of
+`SEALEVEL_GLO_PHY_L4_MY_008_047`, which this project picked independently, and
+false of `SEALEVEL_GLO_PHY_CLIMATE_L4_MY_008_057`, where the PS's DOI resolves.
+The C3S two-satellite record is 0.25° daily, needs no regridding at all, and is
+the better choice anyway: a stable constellation avoids the instrumental trend
+that "allsat" carries as satellites are added across a decade. **Resolve the
+DOI; do not infer the product from its name.**
+
+Track B in `TEAM_TASKS.md`. Blocked only on a NASA Earthdata account.
+
+### Gap 2 — Independent ARGO validation
+
+The PS asks twice: requirement 7 says "evaluate using **independent
 observations**", and the Expected Solution names a "validation framework using
 **independent ARGO observations**".
 
 Current validation holds out GLORYS years 2020–21. That is a legitimate
-train/test split, but GLORYS is the *same product* as the target — it is not an
+train/test split, but GLORYS is the *same product* as the target — not an
 independent observation. A reviewer can reasonably say the model has never been
 tested against reality.
 
-**What is needed:** the Roemmich-Gilson gridded ARGO climatology (1° monthly,
-2004–2022, `sio-argo.ucsd.edu/RG_Climatology.html`) — already named in the
-README and the plan, and never built. Comparison needs regridding 1° → 0.25° or
-scoring at ARGO locations, and monthly-vs-daily aggregation.
+**But "independent" needs qualifying, and we should be the ones to qualify it.**
+GLORYS assimilates in-situ temperature and salinity profiles — Argo, in this
+era — and the recommended SSS input blends Argo salinity too. So Argo
+information sits on both the target side and one input side. ARGO validation is
+*substantially* more independent than held-out GLORYS years, and it is not
+*fully* independent. Both halves of that sentence belong in the write-up. See
+`RESEARCH_LOG.md` §2.8; the tension is between two of the PS's own
+recommendations, not something we introduced.
 
-This is now the second critical-path item and is **not** assigned to anyone.
+**What is needed:** the Roemmich-Gilson gridded ARGO climatology (1° monthly,
+2004–2022, `sio-argo.ucsd.edu/RG_Climatology.html`), or INCOIS LAS gridded ARGO
+as the PS names. Comparison needs 1° → 0.25° reconciliation and monthly-versus-
+daily aggregation, and whichever direction is chosen has to be written down.
+
+**This is the least blocked of the three** — it needs no account approval at
+all. **Owned by Sanchi**; brief in [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md).
 
 ### Gap 3 — The embedding is not surfaced
 
-The problem statement is titled *Satellite Embedding-Based Deep Learning
-Framework* and requirement 4 asks for "compact satellite embeddings". The word
-does not appear anywhere in the source.
+The PS is titled *Satellite Embedding-Based Deep Learning Framework* and
+requirement 4 asks for "compact satellite embeddings". The word does not appear
+anywhere in the source.
 
 A U-Net bottleneck *is* a learned latent representation, so this is arguably
 satisfied in substance — but a judge reading the PS title and then the code will
 look for it explicitly. Cheap to fix and worth doing:
 
 - Name the bottleneck what it is, and expose a method returning it.
-- Show the embedding carries ocean structure — e.g. that its components
-  correlate with mixed-layer depth or thermocline depth, or cluster by regime
-  (Arabian Sea vs Bay of Bengal, monsoon vs inter-monsoon).
+- Show the embedding carries ocean structure — that its components correlate
+  with mixed-layer or thermocline depth, or cluster by regime (Arabian Sea vs
+  Bay of Bengal, monsoon vs inter-monsoon).
 - Optionally add the autoencoder pretraining the PS lists, which would make the
   embedding an object in its own right rather than a by-product.
 
@@ -88,22 +180,30 @@ That last item turns a framing weakness into a genuine contribution.
 
 ## What is genuinely ahead of requirement
 
-- **Baseline ladder.** The PS asks only for skill metrics. Having climatology,
-  ridge and gradient boosting scored on identical splits answers "do you need
-  deep learning?" before it is asked.
-- **Per-depth reporting**, and the discovery that the 0 m level is the SST input
+- **Baseline ladder.** The PS asks only for skill metrics. Climatology, ridge
+  and gradient boosting scored on identical splits answers "do you actually need
+  deep learning?" before it is asked — and here the answer is a measured yes, by
+  a modest margin, in a specific depth band.
+- **Per-depth reporting**, and the finding that the 0 m level is the SST input
   restated, so aggregate scores are inflated for every model.
 - **Reproducibility.** Every figure and table regenerates from `python -m
-  okeanos.report`; every scored run is recorded with the years it used.
+  okeanos.report`; every scored run is in `results/history.jsonl` with its
+  training years, evaluation years, input channel count, Stage A/B label and a
+  checkpoint fingerprint.
+- **A one-shot test split**, enforced in code rather than by discipline.
 
 ---
 
 ## Honest summary
 
-The **engineering** is in good shape and ahead of where it needs to be. The
-**science** is not yet compliant: the system currently predicts a reanalysis
-from itself, and has never been compared against an observation.
+The **engineering** is in good shape and ahead of where it needs to be, and the
+**Stage A modelling question is now answered**: a convolutional model does beat
+per-cell baselines, in the thermocline, for a legible reason.
 
-Both gaps are known, neither is hard, and there are three weeks. But nothing in
-the current results can be presented as a scientific result until Gap 1 and
-Gap 2 close.
+The **science is still not compliant**. The system predicts a reanalysis from
+itself and has never been compared against an observation. Gap 1 and Gap 2 both
+remain, and neither is hard — Gap 1 needs one account and five downloaders in a
+pattern that already exists; Gap 2 needs no account at all.
+
+Nothing in the current results can be presented as a scientific result until
+those two close.

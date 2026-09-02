@@ -201,6 +201,12 @@ class OceanDataset(Dataset):
         self.norm = norm
         self.mask = load_mask(self.data_dir) if mask is None else mask.astype(bool)
 
+        from okeanos.data.build_dataset import check_build_stamp
+
+        stale = check_build_stamp()
+        if stale:
+            log.warning("STALE PROCESSED DATA: %s", stale)
+
         years = available_years(self.data_dir, split)
         if not years:
             raise FileNotFoundError(

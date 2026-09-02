@@ -22,10 +22,11 @@ import numpy as np
 from okeanos.evaluate import evaluate, report, save_curve
 from okeanos.grid import SPLITS
 from okeanos.history import record
+from okeanos.paths import results_dir
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DATA = REPO_ROOT / "data" / "processed"
-RESULTS = REPO_ROOT / "results"
+RESULTS = results_dir()
 
 
 def _years(split: str) -> list[int]:

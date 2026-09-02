@@ -32,12 +32,13 @@ from okeanos.evaluate import evaluate, report, save_curve
 from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, SPLITS
 from okeanos.history import record
 from okeanos.log import get, human_time
+from okeanos.paths import results_dir
 
 log = get("baseline.regression")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DATA = REPO_ROOT / "data" / "processed"
-RESULTS = REPO_ROOT / "results"
+RESULTS = results_dir()
 
 FEATURE_NAMES = [
     "sst", "sss", "sla", "ucur", "vcur",

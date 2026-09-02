@@ -10,17 +10,29 @@ training tests all run against. The real arrays do not exist until a 13-year
 download finishes, and even then a single year is 5.9 GB - far too much to put
 in a test. Everything here is written to a tmp tree and deleted on teardown; a
 leaked fixture has already cost this repo 15 GB of TEMP once.
+Results are redirected too. The suite exercises the real training loop, which
+records every scored run to results/history.jsonl - so without this a synthetic
+`unet` row scored on eight fake days would land between the real baseline
+records, in a gitignored file where `git status` never shows it. That happened
+once. OKEANOS_RESULTS_DIR must be set before okeanos is imported, because the
+modules resolve their results path at import time, so it is done here at module
+scope rather than in a fixture.
 """
 
 import calendar
 import logging
+import os
 import shutil
+import tempfile
 
 import numpy as np
 import pytest
 
-from okeanos import log as okeanos_log
-from okeanos.grid import DEPTHS, N_DEPTH, N_LAT, N_LON
+_RESULTS_TMP = tempfile.mkdtemp(prefix="okeanos-test-results-")
+os.environ["OKEANOS_RESULTS_DIR"] = _RESULTS_TMP
+
+from okeanos import log as okeanos_log  # noqa: E402
+from okeanos.grid import DEPTHS, N_DEPTH, N_LAT, N_LON  # noqa: E402
 
 # Days written per synthetic year. One day of X+Y is ~1.9 MB, so eight days a
 # year across four years is ~62 MB - enough to exercise blocking and batching,
@@ -30,6 +42,17 @@ N_STAGE_A = 5
 
 # A land band along the southern edge, matching the real mask's structure.
 LAND_ROWS = slice(0, 12)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolated_results():
+    """Delete the redirected results tree on teardown.
+
+    A leaked fixture has already cost this repo 15 GB of TEMP once; this one is
+    tiny, but the habit is the point.
+    """
+    yield
+    shutil.rmtree(_RESULTS_TMP, ignore_errors=True)
 
 
 @pytest.fixture(scope="session", autouse=True)

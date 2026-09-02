@@ -15,16 +15,59 @@ Read `README.md` for what the project is. This file is for how to work in it.
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
+| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, unblocked, owned by Sanchi. |
+| [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
-Three phrases in the PS decide whether the submission answers the question
-asked, and drifting from any of them is silent:
+## Where we stand against SIH26066
+
+`docs/PROBLEM_STATEMENT.md` is the verbatim text and the source of truth.
+`docs/PS_COMPLIANCE.md` owns the per-requirement status tables — **it is the
+only place they live.** An earlier version of this file copied those tables
+here so every session would load them; four of its claims were wrong within a
+day. Duplicated status does not stay true. What follows is the short version
+that changes slowly: the gaps, and the current numbers.
+
+**The PS was revised on 1 September 2026.** The input products are now named
+rather than chosen, ERA5 is out, and the theme moved to Disaster Management.
+See the end of `PROBLEM_STATEMENT.md`.
+
+### The three gaps
+
+Each is a PS phrase that a plausible-looking implementation violates without
+ever raising an error:
 
 1. **"using only surface satellite observations"** — a reanalysis is not a
-   satellite observation.
+   satellite observation, and Stage A is GLORYS predicting GLORYS. The revision
+   helped here: it replaced ERA5 with scatterometer winds, so the one input we
+   would have had to defend as a deviation is gone. Track B, **unstaffed**;
+   blocked only on a NASA Earthdata account now that ECMWF CDS is not needed.
 2. **"validation framework using independent ARGO observations"** — held-out
-   years of the training target are not independent observations.
-3. **"satellite embeddings" / "embedding engine"** — the PS is named for this;
-   it has to be a visible component, not an incidental bottleneck.
+   years of the training target are not independent observations. The PS asks
+   for this twice. No `validate_argo.py` exists. Track E, **unstaffed**, and
+   blocked on nothing at all.
+3. **"satellite embeddings" / "embedding engine"** — the PS is named for this.
+   The word appears nowhere in `src/`. A U-Net bottleneck is one in substance,
+   but it has to be a component with a contract. **Unowned.**
+
+Until Gaps 1 and 2 close, nothing measured here is a scientific result: the
+system predicts a reanalysis from itself and has never been compared against an
+observation.
+
+### Current standing
+
+Below-surface RMSE on val 2020–21, all four scored over the full 731-day split
+on the full grid, from `reports/baseline_comparison.md`:
+
+| Model | Below-surface | Thermocline |
+|---|---:|---:|
+| Climatology | 0.962 | 1.473 |
+| Ridge | 0.829 | 1.252 |
+| Gradient boosting | 0.606 | 0.933 |
+| **U-Net** (Stage A) | **0.599** | **0.896** |
+
+The network leads, and its advantage is confined to 30–200 m — it loses to
+gradient boosting in the top 20 m where SST determines the answer pointwise,
+and ties below 300 m. **This is Stage A and cannot be presented as a result.**
 
 ## What "production research-grade" means here
 
@@ -42,10 +85,18 @@ survive scrutiny. Concretely:
 - **State weaknesses before a reviewer finds them.** The 0 m level is the SST
   input restated; skill below 500 m looks good partly because variance is low.
   Both belong in the write-up, not hidden by an aggregate.
-- **A negative result is a result.** If the network cannot beat gradient
-  boosting on the same inputs, the honest conclusion is that this problem does
-  not need deep learning at this resolution. That is publishable. Quietly
-  tuning until the network wins is not.
+- **A negative result is a result — stated at the width it earns.** If the
+  network cannot beat gradient boosting, the conclusion is that *this*
+  architecture, at *these* inputs and this resolution, did not outperform the
+  baseline on the held-out period. That is publishable. "Deep learning is
+  unnecessary for this problem" is a claim about every architecture and every
+  input formulation, and one run does not license it. Quietly tuning until the
+  network wins is not publishable either.
+- **Compare models on equal information, or say which one you withheld.** The
+  regressors get latitude, longitude and annual harmonics; the Stage A network
+  gets five surface channels and nothing else. Those answer different
+  questions, and both are worth asking — but a single RMSE table placing them
+  side by side implies a fairness that is not there.
 - **Distinguish "engineering works" from "science is valid".** The pipeline can
   be flawless while the experiment is circular. Both need to be true.
 - **Correctness beats speed.** Every bug in the traps list below produced
@@ -94,13 +145,26 @@ be reproduced. Violating any of them invalidates every result downstream.
    the loop is correct.
 6. **Normalisation statistics come from the training split only**, and travel
    with the checkpoint.
+7. **Score the test split exactly once**, from a frozen checkpoint, via
+   `python -m okeanos.score --split test --confirm-final`. It refuses a second
+   scoring. Repeatedly scoring a held-out split and keeping the best answer is
+   how it stops being held out.
 
 ## `grid.py` is the single source of truth
 
 Domain, resolution, the 15 depth levels, channel order and the time splits all
 live in `src/okeanos/grid.py`. **Import them. Never redefine them.** The grid is
-101 × 241 = 24,341 cells; those numbers appear in the pitch deck and the tests
+101 × 241 = 24,341 **nodes** — points on the quarter degree, 5.00…30.00 and
+45.00…105.00 inclusive. Those numbers appear in the pitch deck and the tests
 pin them.
+
+The PS fixes the domain and the resolution but **not** the grid: 100 × 240
+cell-centres would satisfy it equally. Node was chosen deliberately on
+2026-09-01 — GLORYS and OSCAR land on it exactly, and the target gets a
+symmetric coarsening stencil — over a cell grid that would have suited the four
+cell-centred satellite products better. `RESEARCH_LOG.md` §2.9 has the survey of
+all six sources and the reasoning. Do not treat 101 × 241 as something the PS
+mandates.
 
 ## Stage A vs Stage B
 
@@ -111,7 +175,8 @@ download yields inputs and targets together.
   Scientifically circular (model input → model target). **Never present it as a
   result.** It has **5** input channels (`STAGE_A_CHANNELS`), not the 7 in
   `grid.INPUT_VARS`.
-- **Stage B** — real satellite inputs (OISST, DUACS, SMAP, ERA5) with GLORYS as
+- **Stage B** — real satellite inputs (OSTIA, SMOS/SMAP, DUACS, OSCAR, CCMP —
+  recommended by the PS) with GLORYS as
   the training target only. This is the valid configuration and the one that
   gets presented.
 
@@ -154,6 +219,18 @@ Each of these cost real time. They are pinned by tests in
 - **pytest temp hoarding.** The synthetic-year fixture writes ~2 GB per run and
   pytest retains old roots; this reached 15 GB. Fixtures must delete their tree
   on teardown.
+- **Mixed precision is verified, not assumed.** cuDNN 9.10 returns partly-NaN
+  results from fp16 convolutions on the development GTX 1650, at some tensor
+  shapes and not others — finite inputs, finite weights, no overflow possible.
+  `train.amp_is_usable` compares an fp32 and an autocast forward pass on the
+  real batch and falls back to fp32 when they disagree. A probe on a *slice* of
+  the batch passes while the run still produces NaN; probe the exact shape.
+- **A check that cannot fail certifies nothing.** `--overfit-batches` printed
+  `loss nan` two hundred times and exited 0. It now asserts the loss fell below
+  a fifth of its starting value, and a test pins that the assertion can fail.
+- **Cached artefacts carry no provenance.** A `norm_stats.npz` built from one
+  year survived in `checkpoints/` until all ten training years had landed, and
+  would have been reused in silence. Day count is now checked against the split.
 - **Regrid after selecting depths, not before.** GLORYS ships 36 levels in
   0–1100 m and we keep 15; interpolating first does 2.4× the work.
 

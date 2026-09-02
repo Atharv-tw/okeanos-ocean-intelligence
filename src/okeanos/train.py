@@ -28,6 +28,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import json
 import random
 import time
 from pathlib import Path
@@ -45,9 +46,11 @@ from okeanos.dataset import (
     make_loader,
 )
 from okeanos.evaluate import evaluate, report, save_curve
-from okeanos.grid import DEPTHS, N_DEPTH, SPLITS
+from okeanos.grid import DEPTHS, INPUT_VARS, N_DEPTH, SPLITS
+from okeanos.history import record
 from okeanos.log import get, human_time
 from okeanos.models.unet import UNet
+from okeanos.paths import results_dir
 
 log = get("train")
 
@@ -55,7 +58,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "default.yaml"
 DEFAULT_DATA = REPO_ROOT / "data" / "processed"
 DEFAULT_OUT = REPO_ROOT / "checkpoints"
-RESULTS = REPO_ROOT / "results"
+RESULTS = results_dir()
 
 
 # --------------------------------------------------------------------------
@@ -99,6 +102,39 @@ def set_seed(seed: int) -> None:
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
+
+
+def resolve_stage(cfg: dict, in_channels: int) -> str:
+    """Which experiment this is: A (GLORYS inputs) or B (real satellite inputs).
+
+    Stage is a property of *where the inputs came from*, not how many there are,
+    and inferring it from the channel count is wrong the moment a Stage A run
+    gains a derived channel. Adding latitude, longitude and day-of-year to the
+    five GLORYS surface fields gives nine channels of an entirely circular
+    experiment; a count-based rule labels that Stage B - the configuration that
+    is scientifically valid and presentable. That is the precise mistake the
+    label exists to prevent.
+
+    So it comes from the config, which already carried `stage:` and which
+    nothing read. The count is used only to contradict a claim that cannot be
+    true: Stage B means real satellite inputs, and winds are 2 of the 7 the
+    problem statement requires, so fewer than 7 channels cannot be Stage B.
+    """
+    stage = str(cfg.get("stage", "A")).strip().upper()
+    if stage not in {"A", "B"}:
+        raise ValueError(f"config stage must be A or B, got {stage!r}")
+    if stage == "B" and in_channels < len(INPUT_VARS):
+        raise ValueError(
+            f"config says stage B but the data has {in_channels} input channels, "
+            f"and stage B requires the {len(INPUT_VARS)} in grid.INPUT_VARS - "
+            "GLORYS carries no winds, so fewer than that is Stage A by "
+            "definition. Fix the config or point --data-dir at Stage B arrays."
+        )
+    if stage == "A" and in_channels >= len(INPUT_VARS):
+        log.warning("config says stage A but there are %d input channels; "
+                    "if these are real satellite inputs, set stage: B",
+                    in_channels)
+    return stage
 
 
 def resolve_device(name: str | None) -> torch.device:
@@ -230,6 +266,57 @@ def run_epoch(
     return total / count if count else float("nan")
 
 
+def amp_is_usable(model: nn.Module, batch: dict, device: torch.device) -> bool:
+    """Does mixed precision actually compute the right answer on this GPU?
+
+    Normally a rhetorical question. It is not on a GTX 1650 (TU117): cuDNN 9.10
+    returns a partly-NaN result from an ordinary fp16 3x3 convolution there,
+    with finite inputs and finite weights and no possibility of overflow. The
+    network then emits NaN everywhere and the loss is NaN from the first step.
+
+    That failure was loud. The same defect producing *finite* garbage would not
+    be, so this runs one forward pass both ways and refuses to take mixed
+    precision on trust.
+
+    **The probe uses the whole batch, never a slice.** cuDNN selects an
+    algorithm per tensor shape, and only some of them are affected: at this
+    layer's shape the fault appears at batch 4 and 16 but not at 1, 2, 3 or 8.
+    A probe on a two-sample slice therefore passed while the real run produced
+    NaN on every step. Probing anything other than the shape training will
+    actually use tests the wrong kernel.
+
+    Returns True if AMP looks sound, False if it does not.
+    """
+    if device.type != "cuda":
+        return False
+    was_training = model.training
+    model.eval()
+    try:
+        with torch.no_grad():
+            x = batch["x"].to(device)
+            ref = model(x)
+            if not torch.isfinite(ref).all():
+                log.warning("fp32 forward is already non-finite; not blaming AMP")
+                return True
+            with torch.amp.autocast(device.type, enabled=True):
+                got = model(x)
+            if not torch.isfinite(got).all():
+                bad = int((~torch.isfinite(got)).sum())
+                log.error(
+                    "mixed precision is broken on this GPU: %d of %d outputs are "
+                    "non-finite under autocast while fp32 is clean (%s, cuDNN %s). "
+                    "Falling back to fp32 - correct but slower. The T4 this is "
+                    "meant to train on is a different die and is not expected to "
+                    "hit this; re-check there rather than assuming.",
+                    bad, got.numel(), torch.cuda.get_device_name(device),
+                    torch.backends.cudnn.version(),
+                )
+                return False
+    finally:
+        model.train(was_training)
+    return True
+
+
 def _step(model, optimizer, scaler, grad_clip: float) -> None:
     if scaler is not None and scaler.is_enabled():
         if grad_clip > 0:
@@ -330,11 +417,26 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     # on resume so the model never sees a different input scale mid-run.
     if resume_from is not None:
         norm = NormStats.from_dict(load_checkpoint(resume_from)["norm"])
-    elif norm_path.exists():
-        norm = NormStats.load(norm_path)
     else:
-        norm = compute_norm_stats(train_ds)
-        norm.save(norm_path)
+        norm = None
+        if norm_path.exists():
+            cached = NormStats.load(norm_path)
+            # A cached file says nothing about which years produced it. One
+            # written when a single year had been ingested was still sitting in
+            # checkpoints/ after all ten training years landed, and would have
+            # been reused in silence - the model would have trained on a decade
+            # scaled by 2010 alone. Day count is the cheap check that catches it.
+            if cached.split == train_ds.split and cached.n_days == len(train_ds):
+                norm = cached
+            else:
+                log.warning(
+                    "ignoring %s: built from %d %s days, this split has %d - "
+                    "recomputing",
+                    norm_path.name, cached.n_days, cached.split, len(train_ds),
+                )
+        if norm is None:
+            norm = compute_norm_stats(train_ds)
+            norm.save(norm_path)
     train_ds.norm = norm
 
     val_ds = None
@@ -390,6 +492,14 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
         if val_ds is not None else None
     )
 
+    # Mixed precision is verified against fp32 on a real batch rather than
+    # assumed to work. See amp_is_usable.
+    if amp:
+        probe_batch = next(iter(train_loader))
+        if not amp_is_usable(model, probe_batch, device):
+            amp = False
+            scaler = torch.amp.GradScaler(device.type, enabled=False)
+
     # Ground rule 5: prove the loop before spending hours on it.
     if args.overfit_batches:
         cached = []
@@ -398,12 +508,30 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
                 break
             cached.append(b)
         log.info("overfitting %d batch(es) for %d epochs", len(cached), epochs)
+        first = None
         for ep in range(epochs):
             loss = run_epoch(model, cached, device, optimizer, scaler, weights,
                              accum_steps=1, grad_clip=float(tcfg.get("grad_clip", 0.0)))
+            if first is None:
+                first = loss
             if ep % max(1, epochs // 10) == 0 or ep == epochs - 1:
                 log.info("overfit epoch %3d  loss %.6f", ep, loss)
-        return {"train_loss": loss, "overfit": True}
+
+        # The point of this mode is to *fail* when the loop is wrong. It ran
+        # 200 epochs of NaN and exited 0 once; a check that cannot fail proves
+        # nothing. A correct loop drives a handful of batches into the ground.
+        threshold = 0.2 * first if np.isfinite(first) else float("nan")
+        ok = np.isfinite(loss) and np.isfinite(first) and loss < threshold
+        log.info("overfit %s: %.6f -> %.6f (needed < %.6f)",
+                 "PASSED" if ok else "FAILED", first, loss, threshold)
+        if not ok:
+            raise RuntimeError(
+                f"overfitting {len(cached)} batch(es) for {epochs} epochs took the "
+                f"loss from {first} to {loss}, not below {threshold}. The training "
+                "loop, the data or the precision is wrong - fix it before spending "
+                "GPU hours on a real run."
+            )
+        return {"train_loss": loss, "overfit": True, "overfit_start": first}
 
     history = list(prior_history)
     grad_clip = float(tcfg.get("grad_clip", 0.0))
@@ -412,6 +540,14 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
         tr = run_epoch(model, train_loader, device, optimizer, scaler, weights,
                        accum_steps=accum_steps, grad_clip=grad_clip,
                        max_batches=args.limit_train_batches)
+        # A whole epoch of non-finite loss is not a bad epoch, it is a broken
+        # run. Continuing would checkpoint NaN weights over a good `last.pt`
+        # and report a loss curve made of holes.
+        if not np.isfinite(tr):
+            raise RuntimeError(
+                f"training loss is {tr} at epoch {epoch}; refusing to continue. "
+                "Check the inputs for NaN and try --no-amp."
+            )
         va = (
             run_epoch(model, val_loader, device, weights=weights,
                       max_batches=args.limit_val_batches)
@@ -434,6 +570,10 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "scaler_state": scaler.state_dict() if amp else None,
             "config": cfg, "in_channels": in_channels,
             "norm": norm.to_dict(), "history": history,
+            # Which years produced these weights. Without it a checkpoint
+            # scored months later cannot say what it was trained on, and the
+            # history row it generates is uninterpretable.
+            "train_years": train_ds.years,
         }
         save_checkpoint(last_path, **state)
         if improved:
@@ -441,10 +581,26 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
 
     results = {"best_metric": best, "history": history, "checkpoint": str(last_path)}
 
-    # Per-depth skill, on a bounded subsample: the full val split is ~21 GB of
-    # prediction plus truth and will not fit in RAM on any of the target boxes.
+    # Score the BEST checkpoint, not whatever the last epoch happened to leave
+    # in memory. The two diverge exactly when it matters: on the first real run
+    # validation loss bottomed at epoch 5 and drifted upward for the remaining
+    # 54, so the reported metrics came from a model measurably worse than the
+    # one the run had already selected and saved. Checkpoint selection that the
+    # reported number then ignores is not selection.
+    if best_path.exists():
+        ck = load_checkpoint(best_path, map_location=device)
+        model.load_state_dict(ck["model_state"])
+        log.info("scoring best checkpoint (epoch %s, val %.5f), not epoch %d",
+                 ck.get("epoch"), ck.get("best_metric", float("nan")), epochs - 1)
+        results["scored_epoch"] = ck.get("epoch")
+
+    # Prediction and truth are held in RAM. The full validation split is 2.0 GiB
+    # of float32 across both - an earlier comment here claimed ~21 GB and used
+    # that to justify a 60-day cap, which is why the network was scored on a
+    # different evaluation set from the baselines it is compared against.
+    # metric_days: 0 means the whole split.
     if val_ds is not None and ecfg.get("save_figures", True):
-        metric_days = int(ecfg.get("metric_days", 60))
+        metric_days = int(ecfg.get("metric_days", 0)) or None
         sub = OceanDataset(data_dir, ecfg.get("split", "val"), norm=norm,
                            mask=mask, max_days=metric_days)
         pred, true = predict_split(model, sub, device, norm, batch_size)
@@ -453,6 +609,38 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
         RESULTS.mkdir(exist_ok=True)
         save_curve(res, RESULTS / "rmse_by_depth_unet.png", title="U-Net")
         results["metrics"] = res
+
+        # The network has to land in the same places the baselines do, or the
+        # one model the project exists to build is the one model absent from
+        # the comparison. baseline_unet.npz is what report.py reads; the
+        # history row is what makes the run comparable to the ladder later.
+        np.savez(RESULTS / "baseline_unet.npz",
+                 **{k: v for k, v in res.items() if isinstance(v, np.ndarray)})
+        meta = {
+            "model": "unet",
+            "train_years": train_ds.years,
+            "eval_split": sub.split,
+            "eval_years": sub.years,
+            "eval_days": len(sub),
+            "in_channels": in_channels,
+            "stage": resolve_stage(cfg, in_channels),
+            "params": sum(p.numel() for p in model.parameters()),
+            "epochs_completed": epochs,
+            "batch_size": batch_size,
+            "accum_steps": accum_steps,
+            "lr": float(tcfg.get("lr", 3e-4)),
+            "amp": amp,
+            "best_metric": best,
+            "mean_rmse": res["rmse_mean"],
+            "mean_corr": res["corr_mean"],
+        }
+        with (RESULTS / "baseline_unet.json").open("w", encoding="utf-8") as fh:
+            json.dump(meta, fh, indent=2)
+        record({**meta,
+                "rmse_mean_sub": res["rmse_mean_sub"],
+                "corr_mean_sub": res["corr_mean_sub"],
+                "rmse_thermocline": res["rmse_thermocline"],
+                "corr_thermocline": res["corr_thermocline"]})
 
     return results
 

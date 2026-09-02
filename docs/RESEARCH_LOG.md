@@ -33,7 +33,8 @@ mixing, and that a network can learn that mapping.
 profile, so one download yields inputs and targets together. That is *Stage A* —
 scaffolding, and **scientifically circular**, because a model reanalysis is
 predicting itself. *Stage B* replaces the inputs with genuine satellite products
-(OISST, DUACS, SMAP, ERA5), keeping GLORYS only as the target. **Only Stage B is
+(OSTIA, SMAP/SMOS, DUACS, OSCAR, CCMP - named by the PS as revised on
+1 September 2026), keeping GLORYS only as the target. **Only Stage B is
 presentable.** Everything below is Stage A unless stated.
 
 ---
@@ -59,8 +60,8 @@ completeness), **below-surface** (excludes 0 m — use this for comparison), and
 **thermocline** (50–200 m). A regression test asserts a model correct only at
 the surface scores as useless.
 
-**Carries into Stage B.** SST will come from OISST, a separate product, so the
-identity breaks — but OISST and GLORYS SST remain very highly correlated
+**Carries into Stage B.** SST will come from OSTIA, a separate product, so the
+identity breaks — but OSTIA and GLORYS SST remain very highly correlated
 (GLORYS assimilates satellite SST), so the 0 m level stays near-trivial. Report
 it separately there too.
 
@@ -113,35 +114,69 @@ value sits (upper-ocean heat content for cyclone intensification; thermal
 structure driving fish aggregation). Surface levels are near-trivial because SST
 gives them away; deep levels are easy because they barely vary.
 
-### 2.4 Baseline ladder (2026-08-29, train 2010–13 · val 2020–21)
+### 2.4 Baseline ladder (2026-08-29, train 2010–19 · val 2020–21)
+
+Final scoring, on the complete archive. All three models were re-run together
+after the last year landed, so nothing here mixes evaluation sets.
 
 | Model | Below-surface RMSE | r | Thermocline RMSE | r | vs climatology |
 |---|---:|---:|---:|---:|---:|
-| Climatology | 1.042 | 0.841 | 1.590 | 0.736 | — |
-| Ridge | 0.838 | 0.871 | 1.265 | 0.806 | +19.6% |
-| Gradient boosting | **0.637** | **0.929** | **0.984** | **0.890** | **+38.9%** |
+| Climatology | 0.962 | 0.858 | 1.473 | 0.763 | — |
+| Ridge | 0.829 | 0.872 | 1.252 | 0.808 | +13.7% |
+| Gradient boosting | **0.606** | **0.935** | **0.933** | **0.900** | **+37.0%** |
 
 **Why ridge and GBM get lat/lon/day-of-year.** Climatology has location and
 day-of-year for free. Giving the regressors only the surface channels would have
 handicapped them and flattered whatever came next. Both receive the same five
 surface channels *plus* latitude, longitude and annual harmonics.
 
-**The bar for the network is 0.637, not 1.042.** Beating climatology proves
+**The bar for the network is 0.606, not 0.962.** Beating climatology proves
 little — it uses no surface information at all. Beating gradient boosting on
 identical inputs is the claim that matters.
 
-### 2.5 Baselines strengthen as the archive grows
+### 2.5 Baselines strengthen as the archive grows, and ridge stops learning
 
-Climatology, evaluated out-of-sample, as training years accumulate:
+Two things fall out of scoring the whole ladder at every archive size rather
+than only at the end. Every figure below is one line of `results/history.jsonl`,
+all against the same held-out val 2020–21.
 
-| Train years | Below-surface RMSE | Thermocline RMSE |
-|---:|---:|---:|
-| 2 (2010–11) | 1.146 | 1.769 |
-| 4 (2010–13) | 1.042 | 1.590 |
+| Train years | Climatology | Ridge | Gradient boosting | GBM vs climatology |
+|---:|---:|---:|---:|---:|
+| 4 (2010–13) | 1.042 | 0.838 | 0.637 | +38.9% |
+| 5 (2010–14) | 1.019 | 0.834 | 0.626 | +38.5% |
+| 8 (2010–17) | 0.969 | 0.831 | 0.613 | +36.7% |
+| 10 (2010–19) | 0.962 | 0.829 | 0.606 | +37.0% |
 
-A climatology built from more years is a *harder* baseline. Any improvement
-figure quoted against a two-year baseline overstates the model. Re-run all
-models together before quoting anything.
+*(Below-surface RMSE, °C. Thermocline follows the same shape:
+1.590 → 1.550 → 1.480 → 1.473 for climatology, 0.984 → 0.964 → 0.942 → 0.933
+for GBM.)*
+
+**A climatology built from more years is a harder baseline**, so the headline
+improvement *shrank* as the archive grew — +38.9% at four training years,
++37.0% at ten — even though the model itself got better at every step. The
+ten-year figure is the honest one, and it is why every model is re-scored
+together before any number is quoted: a percentage measured against an early
+baseline flatters the model by roughly two points.
+
+**Ridge converged; gradient boosting did not.** Ridge moved 0.838 → 0.834 →
+0.831 → 0.829, a total of 0.009 °C across six additional years. It saturated
+long before the data ran out. Gradient boosting kept improving on *identical*
+inputs (0.637 → 0.606, and still falling at the last step). More data does not
+help a linear map because the residual it leaves is not linear — which locates
+the remaining signal in the non-linearity rather than in sample size.
+
+**What neither baseline can see.** Both predict every cell independently from
+that cell's own surface values. Neither has any access to spatial structure, so
+eddies, fronts and the horizontal shape of a thermocline displacement — the
+mechanisms the problem statement names — are invisible to them by construction.
+That is the specific gap a convolutional model exists to exploit, and it is now
+an empirical argument rather than an assumption: the non-linear per-cell model
+found real signal the linear one could not, and a spatial model has a further
+class of structure available that neither of them could use.
+
+*(An earlier two-year measurement, climatology 1.146 / 1.769, is recorded here
+from before `results/history.jsonl` existed. It is consistent with the trend but
+cannot be regenerated, so nothing is quoted from it.)*
 
 ### 2.6 Sea-level anomaly is the second most informative input
 
@@ -174,6 +209,162 @@ build from *exhausting 7.3 GB of RAM* to **15 seconds**.
 A second reason to prefer indexing emerged while testing: when a source axis
 ends a hair below its target endpoint through accumulated float error,
 `.interp()` emits NaN along the domain edge. Indexing does not.
+
+---
+
+### 2.8 ARGO is on both sides of the experiment (2026-09-01)
+
+Reading the salinity product's methodology to settle the training-window
+question turned up something larger, which has nothing to do with the window.
+
+**The recommended SSS input assimilates in-situ salinity.** Not only before
+2010 — in every year. The optimal interpolation blends SMOS and SMAP retrievals
+with *"in situ salinity measurements"*, which for this era means Argo floats and
+thermosalinographs. So Argo is inside one of our input channels.
+
+**And the training target assimilates Argo too.** GLORYS12V1's own description:
+*"Along track altimeter data (Sea Level Anomaly), Satellite Sea Surface
+Temperature, Sea Ice Concentration and In situ Temperature and Salinity vertical
+Profiles are jointly assimilated."* From 2004 onward, in-situ T/S profiles are
+overwhelmingly Argo.
+
+**Consequence for Gap 2.** The problem statement asks twice for validation
+against *independent ARGO observations*, and names GLORYS as the training
+target. Those two recommendations are in tension with each other: a model
+trained on an Argo-assimilating reanalysis, using an Argo-assimilating salinity
+input, cannot be *fully* independent of Argo when scored against Argo.
+
+**How much does this actually matter?** Less than it first sounds, and the
+honest framing is a gradient rather than a binary:
+
+- Held-out GLORYS years are **not independent at all** — same product, same
+  assimilation, target predicting itself.
+- ARGO validation is **substantially more independent** — a different
+  instrument, different processing, different error structure, and the model
+  never sees a profile directly.
+- It is **not fully independent**, because both the target and one input carry
+  Argo information that has been through an assimilation system.
+
+That is still a large improvement and worth building. What it forbids is the
+sentence "validated against fully independent observations" without
+qualification.
+
+**This is not our error to fix — it is the PS's own recommendation set — but it
+is ours to disclose.** Saying it first is the difference between a submission
+that looks rigorous and one that looks naive when a reviewer asks what GLORYS
+assimilates.
+
+**Worth investigating for Track E:** whether a genuinely independent subset
+exists — Argo profiles outside the reanalysis assimilation window, or delayed-
+mode profiles that post-date the GLORYS production cut-off. If one does, it
+gives a clean number to quote alongside the qualified one.
+
+---
+
+### 2.9 Two grid conventions, and why the target grid is 101 x 241 (2026-09-01)
+
+The problem statement fixes the domain (5-30 N, 45-105 E) and the resolution
+(0.25 deg). **It does not fix the grid.** Two readings satisfy it:
+
+| | points | first latitude | reading |
+|---|---:|---:|---|
+| **Node** | 101 x 241 | 5.000 | the domain bounds, inclusive, every 0.25 deg |
+| **Cell** | 100 x 240 | 5.125 | 0.25 deg *cells* tiling the domain, labelled by centre |
+
+`grid.py` has used the node reading since the beginning, inherited from GLORYS
+without anyone recording that a choice had been made. `CLAUDE.md` even called
+the result "24,341 cells", which is the wrong noun - they are nodes.
+
+#### What the products actually do
+
+Every source was opened and its axes read, rather than inferred from its stated
+resolution. That distinction earned its keep: DUACS is 0.25 deg, the same step
+as our grid, and still does not land on it.
+
+| product | native step | convention | on the node grid |
+|---|---:|---|---|
+| GLORYS (target) | 1/12 deg | **node** | exact, stride 3 |
+| OSCAR (currents) | 0.25 deg | **node** | **exactly 101 x 241** |
+| CCMP (winds) | 0.25 deg | cell | half-cell offset |
+| DUACS (SLA) | 0.25 deg | cell | half-cell offset |
+| OSTIA (SST) | 0.05 deg | cell | half-cell offset |
+| SSS | 0.125 deg | cell | half-cell offset |
+
+**Two node, four cell.** The split is not arbitrary: an L4 satellite analysis
+reports the *mean over a cell*, so labelling it by the cell centre is the honest
+thing to do, while GLORYS and OSCAR carry values at grid points. A global check
+makes the offset concrete - solving `-89.875 + 0.25k = 5.00` gives k = 379.5, so
+the latitude 5.00 does not exist anywhere in the DUACS product.
+
+**Every offset is exactly half a cell**, which matters more than the count. No
+source needs irregular resampling onto either candidate: each is an identity, an
+exact stride, or an equal-weight midpoint average. The gap between the two
+options is therefore much narrower than "two versus four" suggests.
+
+#### The measurement that settled the target question
+
+The standing worry against the cell grid was that GLORYS would have to be
+averaged rather than subsampled, and that smoothing the *target* would remove
+variance and inflate every skill number. Measured on five real days, 1.5 M
+cells, comparing decimation against a 3 x 3 block mean:
+
+| | |
+|---|---:|
+| RMS difference | 0.065 degC |
+| mean absolute difference | 0.028 degC |
+| 99th percentile | 0.266 degC |
+| maximum | 2.55 degC |
+| **variance retained under averaging** | **0.9987** |
+
+**The worry was wrong.** Averaging removes 0.13% of the variance - far too
+little to flatter a model whose below-surface RMSE is 0.599 degC. That argument
+is retired, and it had been the main one carrying the node grid.
+
+#### The decision, and what actually carried it
+
+**Node, 101 x 241.** Two reasons survive scrutiny:
+
+- **OSCAR lands on it exactly.** This was the surprise. Every other satellite
+  input is cell-centred and the assumption was that OSCAR would be too; opening
+  it showed a subset of precisely 101 x 241. Assuming would have got it wrong.
+- **The target gets a symmetric stencil.** On the node grid, GLORYS coarsens by
+  a 3 x 3 block centred on the target point. On the cell grid the block is
+  asymmetric, because 1/12 deg does not divide a 0.25 deg cell into a
+  centre-aligned set. For the field every metric is computed against, symmetry
+  is worth more than it is for an input.
+
+**What the cell grid would have bought**, recorded so the trade is legible
+later: DUACS and CCMP would pass through as *identity* - native values,
+untouched - and SLA is the second most informative feature we have. That is a
+real advantage and this was a close decision, not an obvious one.
+
+**What did not decide it:** that the code already used 101 x 241. Thirteen
+ingested years and a trained model are a cost, not an argument, and the cost was
+explicitly set aside before choosing.
+
+#### A separate decision the measurement forced
+
+The same numbers condemn *decimation*. Taking every third GLORYS point discards
+eight of every nine cells and aliases sub-grid structure - at fronts it picks a
+value that is not representative of the cell, which is where the 2.55 degC
+maximum comes from. A 3 x 3 block mean is the correct coarsening and is cheap;
+the original memory blow-up came from `.interp()` materialising a year, not from
+block means.
+
+**Coarsening moves to block averaging.** This changes the target by 0.065 degC
+RMS, so every model must be re-scored together afterwards - the numbers before
+and after are not comparable, exactly as when a new year of data landed.
+
+#### The general lesson, twice paid for
+
+Both errors corrected today came from reasoning about a dataset instead of
+opening it: asserting DUACS no longer published 0.25 deg (true of a different
+product), and assuming resolution parity implied grid alignment (false for four
+of six sources). A test had even pinned the first error in place by asserting
+the wrong thing about a synthetic axis.
+
+**Open the dataset. Resolve the DOI. Read the axes.** Each check cost under a
+minute and each overturned a conclusion.
 
 ---
 
@@ -244,7 +435,7 @@ Parallel downloads would not help: the connection, not the server, is the limit.
 
 ### 3.7 Why the record starts in 2010, and how the split is drawn
 
-The obvious question a judge asks: GLORYS runs from 1993 and OISST from 1981, so
+The obvious question a judge asks: GLORYS runs from 1993 and OSTIA from 1982, so
 why train on only ten years (2010–2019) when far more history exists?
 
 **Because Stage B — the presentable configuration — can only exist where every
@@ -253,17 +444,37 @@ constraint.** Input-product start dates:
 
 | Input | Product | Record starts |
 |---|---|---:|
-| SST | OISST v2.1 | 1981 |
-| SLA + currents | DUACS altimetry | 1993 |
-| Winds | ERA5 | 1940 |
+| SST | OSTIA | 1982 |
+| SLA | DUACS altimetry | 1993 |
+| Currents | OSCAR L4 v2.0 | 1993 |
+| Winds | CCMP v3.1 | 1993 |
 | **SSS** | **SMOS / SMAP** | **2010 / 2015** |
 
-A complete Stage-B input day requires all five channels. SST reaching back to
-1981 buys nothing without a salinity field to pair with it, so the earliest the
+A complete Stage-B input day requires all five products. SST reaching back to
+1982 buys nothing without a salinity field to pair with it, so the earliest the
 full stack can begin is set by salinity: **SMOS, ~2010**. Starting the record in
 2010 is therefore not a convenience — it is the first year Stage B is even
-constructible. Stage A inherits the same window so the two stages are compared
-on identical spans, even though GLORYS alone could reach 1993.
+constructible.
+
+> **Checked, and the answer closes the question (2026-09-01).** The salinity
+> product the revised PS recommends —
+> `cmems_obs-mob_glo_phy-sss_my_multi_P1D`, from
+> `MULTIOBS_GLO_PHY_S_SURFACE_MYNRT_015_013` — does report 11,672 daily steps
+> from 1993-01-01, seventeen years before SMOS existed. Its own description
+> explains how: a *"multivariate optimal interpolation algorithm that combines
+> sea surface salinity images from ... SMAP and ... SMOS ... **with in situ
+> salinity measurements** and satellite SST information."*
+>
+> So the pre-2010 years contain **no satellite salinity at all** — there was
+> none to contain. They are an in-situ-and-SST reconstruction wearing the name
+> of a satellite product. Feeding them to a model as the "satellite SSS"
+> channel would be precisely the silent compliance loss this project keeps
+> guarding against, and on a far larger scale than ERA5 would have been.
+>
+> **The window stays at 2010.** The original reasoning — SMOS is the binding
+> constraint — turns out to be right, but it was right by luck: it reasoned
+> from instrument launch dates without checking what the product does with the
+> years before them.
 
 Two secondary reasons reinforce the choice rather than drive it:
 
@@ -300,12 +511,67 @@ rather than crashes.
 | 6 | `--resume` discarded loss history | A run across three Colab sessions would keep only the last session's curve |
 | 7 | Overfit test asserted only `isfinite(loss)` | A loop with no gradient flow would have passed the check meant to catch exactly that |
 | 8 | Baselines scored on different eval sets after a year landed | A comparison table that looked clean and compared nothing |
+| 9 | A cached `norm_stats.npz` built from **one** year was still in `checkpoints/` after all ten training years landed, and would have been reused in silence | A decade of data scaled by 2010 alone; no error anywhere |
+| 10 | cuDNN 9.10 returns a partly-NaN result from an fp16 convolution on this GTX 1650 | Every prediction NaN — see §4.1 |
+| 11 | `--overfit-batches` ran 200 epochs of NaN loss and exited **0** | The check that exists to catch a broken loop certified a broken loop |
 
-**Themes.** Two independent libraries silently append file extensions. Progress
+### 4.1 Mixed precision is silently wrong on this GPU (2026-08-30)
+
+Installing CUDA-enabled torch and running the ground-rule-5 check on real data
+produced `loss nan` at epoch 0 and every epoch after. The cause is not in this
+repository. Reduced to five lines:
+
+```python
+x = torch.randn(4, 192, 28, 64, device="cuda", dtype=torch.float16) * 3
+w = torch.randn(192, 192, 3, 3, device="cuda", dtype=torch.float16) * 0.01
+torch.nn.functional.conv2d(x, w, None, 1, 1)   # 344,182 NaN of 1,376,256
+```
+
+Inputs finite, weights finite, largest possible product ~0.5 — six orders of
+magnitude short of the fp16 limit, so overflow cannot explain it. `fp32` is
+clean. `torch.backends.cudnn.enabled = False` is clean. It is a cuDNN kernel
+defect on this die.
+
+**GTX 1650, SM 7.5 (TU117), cuDNN 9.10.2, torch 2.13.0+cu126.**
+
+Two properties make it dangerous rather than merely annoying:
+
+- **It is shape-dependent.** At that layer, batch sizes 1, 2, 3 and 8 are
+  clean; 4 and 16 are corrupt. cuDNN picks an algorithm per shape and only some
+  are affected. A first attempt at a guard probed a two-sample slice, passed,
+  and the real batch-of-four run still produced NaN. **A precision probe must
+  use the exact shape training will use.**
+- **We were lucky it was NaN.** NaN propagates and is loud. The same defect
+  returning finite garbage would have trained a plausible model on corrupt
+  arithmetic and reported a believable RMSE.
+
+`train.amp_is_usable` now runs one forward pass in fp32 and one under autocast
+on the real batch before training, and falls back to fp32 if they disagree.
+Local runs are ~3.7 min/epoch in fp32 at batch 4, which is acceptable for the
+debugging role this GPU has.
+
+**This says nothing about the T4.** The T4 is also SM 7.5 but a different die
+(TU104) with the tensor-core path this card lacks, and fp16 there is heavily
+exercised by everyone. The probe runs on Kaggle too and will say so either way
+— which is the point of having it rather than assuming.
+
+### 4.2 Themes
+
+Two independent libraries silently append file extensions. Progress
 and completion are not the same thing — `copernicusmarine` preallocates output
 at full size, so file size says nothing about progress (this produced a wrong
 timing estimate before it was understood). And a test that asserts something
-weaker than its name implies is worse than no test.
+weaker than its name implies is worse than no test — bug 11 is the same
+lesson arriving a second time, at the level of the CLI rather than the unit
+test: `--overfit-batches` printed NaN two hundred times and exited 0, so the
+tool for proving the loop could not fail. It now asserts the loss fell below a
+fifth of where it started, and `test_overfit_mode_fails_when_the_loss_does_not_move`
+pins that the assertion can fail by running it at `lr=0`.
+
+Bug 9 belongs to the same family as 8: a cached artefact carries no record of
+what produced it, so reuse is indistinguishable from correctness. Both are now
+checked rather than trusted — day count for normalisation statistics, evaluation
+years for scored runs.
 
 ---
 
