@@ -12,20 +12,20 @@ import sys
 import urllib.request
 from pathlib import Path
 
+import gsw
 import numpy as np
 import torch
 import xarray as xr
 
-from okeanos.baselines.climatology import fit as fit_climatology, predict as predict_climatology
-from okeanos.dataset import load_mask
+from okeanos.baselines.climatology import fit as fit_climatology
+from okeanos.baselines.climatology import predict as predict_climatology
 from okeanos.evaluate import evaluate, report, save_curve
-from okeanos.grid import DEPTHS, LAT_MAX, LAT_MIN, LON_MAX, LON_MIN, N_DEPTH, N_LAT, N_LON, SPLITS
+from okeanos.grid import DEPTHS, LAT, LAT_MAX, LAT_MIN, LON, LON_MAX, LON_MIN, SPLITS
 from okeanos.history import record
 from okeanos.paths import REPO_ROOT, results_dir
 from okeanos.train import load_for_inference
 
 ARGO_URL = "https://sio-argo.ucsd.edu/RG_Climatology/RG_ArgoClim_Temperature_2019.nc.gz"
-# Configurable via environment variable
 ARGO_URL = os.environ.get("OKEANOS_ARGO_URL", ARGO_URL)
 
 ARGO_DIR = REPO_ROOT / "data" / "raw" / "argo"
@@ -33,6 +33,7 @@ ARGO_FILE = ARGO_DIR / "RG_ArgoClim_Temperature.nc"
 
 DATA_DIR = REPO_ROOT / "data" / "processed"
 RESULTS = results_dir()
+REPORTS = REPO_ROOT / "reports"
 
 def _download_progress(count, block_size, total_size):
     """Simple download progress hook."""
@@ -44,76 +45,94 @@ def _download_progress(count, block_size, total_size):
 def ensure_argo_dataset(url: str) -> Path:
     """Download ARGO dataset if not present."""
     ARGO_DIR.mkdir(parents=True, exist_ok=True)
-    
+
     if ARGO_FILE.exists():
         print(f"ARGO dataset found at {ARGO_FILE}")
         return ARGO_FILE
 
     print(f"ARGO dataset not found. Downloading from {url}...")
     temp_file = ARGO_FILE.with_suffix(".nc.gz.tmp")
-    
-    try:
-        urllib.request.urlretrieve(url, temp_file, reporthook=_download_progress)
-        print("\nDownload complete. Extracting...")
-        
-        # Extract gz if necessary
-        if url.endswith(".gz"):
-            import gzip
-            import shutil
-            with gzip.open(temp_file, "rb") as f_in:
-                with open(ARGO_FILE, "wb") as f_out:
+
+    import time
+    for attempt in range(1, 4):
+        try:
+            urllib.request.urlretrieve(url, temp_file, reporthook=_download_progress)
+            print("\nDownload complete. Extracting...")
+            if url.endswith(".gz"):
+                import gzip
+                import shutil
+                with gzip.open(temp_file, "rb") as f_in, ARGO_FILE.open("wb") as f_out:
                     shutil.copyfileobj(f_in, f_out)
-            temp_file.unlink()
-        else:
-            temp_file.rename(ARGO_FILE)
-            
-        print(f"ARGO dataset ready at {ARGO_FILE}")
-    except Exception as e:
-        if temp_file.exists():
-            temp_file.unlink()
-        raise RuntimeError(f"Failed to download ARGO dataset: {e}")
+                temp_file.unlink()
+            else:
+                temp_file.rename(ARGO_FILE)
+            print(f"ARGO dataset ready at {ARGO_FILE}")
+            return ARGO_FILE
+        except Exception as e:
+            print(f"\nAttempt {attempt} failed: {e}")
+            if temp_file.exists():
+                temp_file.unlink()
+            if attempt < 3:
+                time.sleep(2 ** attempt)
+    raise RuntimeError("Failed to download ARGO dataset after 3 attempts.")
 
-    return ARGO_FILE
-
-def load_argo(argo_path: Path, eval_years: list[int]) -> np.ndarray:
-    """Load ARGO and interpolate onto the project grid."""
+def load_argo(argo_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Load ARGO dataset, convert pressure to depth using TEOS-10, and return its native spatial grid."""
     print("Loading ARGO dataset...")
     ds = xr.open_dataset(argo_path)
-    
-    if "ARGO_TEMPERATURE_ANOMALY" in ds and "ARGO_TEMPERATURE_MEAN" in ds:
+
+    temp_var = None
+    for var in ds.data_vars:
+        if "TEMP" in var.upper():
+            temp_var = var
+            break
+    if not temp_var:
+        raise ValueError(f"Could not find a temperature variable in {argo_path}. Available: {list(ds.data_vars)}")
+
+    temp = ds[temp_var]
+    if "ARGO_TEMPERATURE_ANOMALY" in ds.data_vars and "ARGO_TEMPERATURE_MEAN" in ds.data_vars:
         temp = ds["ARGO_TEMPERATURE_ANOMALY"] + ds["ARGO_TEMPERATURE_MEAN"]
-    elif "TEMPERATURE" in ds:
-        temp = ds["TEMPERATURE"]
-    else:
-        temp = ds[list(ds.data_vars)[0]]
 
-    # Pressure to Depth conversion (1 db ≈ 1 m)
-    if "PRESSURE" in temp.coords:
-        temp = temp.rename({"PRESSURE": "DEPTH"})
-        
-    # Spatial slice to grid bounds
-    temp = temp.sel(
-        LATITUDE=slice(LAT_MIN, LAT_MAX),
-        LONGITUDE=slice(LON_MIN, LON_MAX)
-    )
+    coords = list(temp.coords.keys())
+    lat_var = next((c for c in coords if "LAT" in c.upper()), None)
+    lon_var = next((c for c in coords if "LON" in c.upper()), None)
+    pres_var = next((c for c in coords if "PRES" in c.upper() or "DEPTH" in c.upper()), None)
+    time_var = next((c for c in coords if "TIME" in c.upper()), None)
 
-    print("Interpolating ARGO to target grid...")
-    from okeanos.grid import LAT, LON, DEPTHS
-    temp_interp = temp.interp(
-        LATITUDE=LAT,
-        LONGITUDE=LON,
-        DEPTH=DEPTHS,
-        method="linear",
-        kwargs={"fill_value": "extrapolate"}
-    )
-    
-    if "TIME" in temp_interp.coords:
-        argo_monthly = temp_interp.groupby("TIME.month").mean("TIME").values
+    if not (lat_var and lon_var and pres_var):
+        raise ValueError(f"Missing essential coordinates in {argo_path}. Found: {coords}")
+
+    if "PRES" in pres_var.upper():
+        print("Converting pressure to depth via TEOS-10 (gsw)...")
+        p = ds[pres_var].values
+        lat = ds[lat_var].values
+        p_2d, lat_2d = np.meshgrid(p, lat, indexing='ij')
+
+        depth_m = -gsw.z_from_p(p_2d, lat_2d)
+        mean_depth_m = np.nanmean(depth_m, axis=1)
+
+        temp = temp.rename({pres_var: "DEPTH"})
+        temp = temp.assign_coords(DEPTH=mean_depth_m)
+
+        print(f"[Sanity Check] p={p[0]:.1f} dbar -> depth={mean_depth_m[0]:.1f} m")
+        print(f"[Sanity Check] p={p[-1]:.1f} dbar -> depth={mean_depth_m[-1]:.1f} m")
     else:
-        argo_monthly = np.repeat(temp_interp.values[np.newaxis, ...], 12, axis=0)
-        
+        temp = temp.rename({pres_var: "DEPTH"})
+
+    temp = temp.sel(**{lat_var: slice(LAT_MIN, LAT_MAX), lon_var: slice(LON_MIN, LON_MAX)})
+
+    argo_lat = temp[lat_var].values
+    argo_lon = temp[lon_var].values
+
+    temp = temp.interp(DEPTH=DEPTHS, method="linear")
+
+    if time_var:
+        argo_monthly = temp.groupby(f"{time_var}.month").mean(time_var).values
+    else:
+        argo_monthly = np.repeat(temp.values[np.newaxis, ...], 12, axis=0)
+
     ds.close()
-    return argo_monthly
+    return argo_monthly, argo_lat, argo_lon
 
 def load_data(years: list[int]):
     """Concatenate Y and X across years."""
@@ -126,7 +145,7 @@ def load_data(years: list[int]):
             Ys.append(np.load(yp))
             Xs.append(np.load(xp, mmap_mode="r"))
             ts.append(np.load(tp))
-            
+
     if not Ys:
         return None, None, None
     return np.concatenate(Xs), np.concatenate(Ys), np.concatenate(ts)
@@ -141,53 +160,82 @@ def to_monthly(arr: np.ndarray, times: np.ndarray) -> np.ndarray:
             monthly[m-1] = np.nanmean(arr[sel], axis=0)
     return monthly
 
+def aggregate_to_argo(pred_monthly: np.ndarray, argo_lat: np.ndarray, argo_lon: np.ndarray) -> np.ndarray:
+    """Downsample (block-mean) 0.25 deg predictions to ARGO's sparse grid.
+    
+    This avoids inventing spatial resolution that the ARGO floats don't have.
+    """
+    out = np.full(
+        (pred_monthly.shape[0], pred_monthly.shape[1], len(argo_lat), len(argo_lon)),
+        np.nan, dtype=np.float32
+    )
+
+    dlat = np.abs(np.diff(argo_lat)).mean() if len(argo_lat) > 1 else 1.0
+    dlon = np.abs(np.diff(argo_lon)).mean() if len(argo_lon) > 1 else 1.0
+
+    for i, a_lat in enumerate(argo_lat):
+        lat_mask = np.abs(LAT - a_lat) <= (dlat / 2.0)
+        if not lat_mask.any():
+            continue
+        for j, a_lon in enumerate(argo_lon):
+            lon_mask = np.abs(LON - a_lon) <= (dlon / 2.0)
+            if not lon_mask.any():
+                continue
+
+            block = pred_monthly[:, :, lat_mask, :][:, :, :, lon_mask]
+
+            with np.errstate(invalid='ignore'):
+                out[:, :, i, j] = np.nanmean(block, axis=(2, 3))
+
+    return out
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--eval-split", default="val", choices=list(SPLITS))
+    parser.add_argument("--eval-split", default="val", choices=["train", "val"])
     parser.add_argument("--argo-url", default=ARGO_URL, help="URL to download ARGO dataset")
     args = parser.parse_args()
-    
+
     argo_path = ensure_argo_dataset(args.argo_url)
-    
-    mask_p = DATA_DIR / "mask.npy"
-    mask = np.load(mask_p) if mask_p.exists() else None
-    
+
     def _years(split: str) -> list[int]:
         a, b = SPLITS[split]
         return list(range(int(a[:4]), int(b[:4]) + 1))
-        
+
     train_years = _years("train")
     eval_years = _years(args.eval_split)
-    
-    def ensure_processed_data(years: list[int]):
-        from okeanos.data.build_dataset import processed_ok, build_year
-        from okeanos.data.download_glorys import download_year
-        for y in years:
-            if not processed_ok(y):
-                print(f"Data for year {y} missing. Triggering ingest pipeline...")
-                if not download_year(y):
-                    raise RuntimeError(f"Failed to download raw data for year {y}.")
-                if not build_year(y):
-                    raise RuntimeError(f"Failed to build processed arrays for year {y}.")
-
-    ensure_processed_data(train_years)
-    ensure_processed_data(eval_years)
 
     Xtr, Ytr, ttr = load_data(train_years)
     Xev, Yev, tev = load_data(eval_years)
-    
-    if Yev is None or Ytr is None:
-        print("Error: Could not load required datasets even after generation.")
-        return
 
-    argo_monthly = load_argo(argo_path, eval_years)
+    if Yev is None or Ytr is None:
+        missing_split = "train" if Ytr is None else args.eval_split
+        raise RuntimeError(
+            f"Validation data missing for split '{missing_split}'.\n"
+            f"Please run the preprocessing pipeline first:\n"
+            f"    python -m okeanos.data.build_dataset --split {missing_split}"
+        )
+
+    argo_monthly, argo_lat, argo_lon = load_argo(argo_path)
+
+    mask_p = DATA_DIR / "mask.npy"
+    if mask_p.exists():
+        raw_mask = np.load(mask_p).astype(np.float32)
+        raw_mask_4d = raw_mask[np.newaxis, np.newaxis, :, :]
+        argo_mask_4d = aggregate_to_argo(raw_mask_4d, argo_lat, argo_lon)
+        mask = (argo_mask_4d[0, 0] > 0.5)
+    else:
+        mask = None
+
+    REPORTS.mkdir(parents=True, exist_ok=True)
 
     # 1. GLORYS vs ARGO
     print("\n--- Evaluating GLORYS vs ARGO ---")
     glorys_monthly = to_monthly(Yev, tev)
-    res_glorys = evaluate(glorys_monthly, argo_monthly, mask)
+    glorys_argo_grid = aggregate_to_argo(glorys_monthly, argo_lat, argo_lon)
+
+    res_glorys = evaluate(glorys_argo_grid, argo_monthly, mask)
     print(report(res_glorys, name=f"GLORYS vs ARGO [{args.eval_split}]"))
-    
+
     record({
         "model": "glorys_vs_argo",
         "train_years": train_years,
@@ -198,16 +246,18 @@ def main():
         "rmse_thermocline": res_glorys.get("rmse_thermocline", float("nan")),
         "corr_thermocline": res_glorys.get("corr_thermocline", float("nan")),
     })
+    save_curve(res_glorys, REPORTS / "rmse_by_depth_glorys_argo.png", title="GLORYS vs ARGO")
 
     # 2. Climatology vs ARGO
     print("\n--- Evaluating Climatology vs ARGO ---")
     clim = fit_climatology(Ytr, ttr)
     pred_clim_daily = predict_climatology(clim, tev)
     pred_clim_monthly = to_monthly(pred_clim_daily, tev)
-    
-    res_clim = evaluate(pred_clim_monthly, argo_monthly, mask)
+    clim_argo_grid = aggregate_to_argo(pred_clim_monthly, argo_lat, argo_lon)
+
+    res_clim = evaluate(clim_argo_grid, argo_monthly, mask)
     print(report(res_clim, name=f"Climatology vs ARGO [{args.eval_split}]"))
-    
+
     record({
         "model": "climatology_vs_argo",
         "train_years": train_years,
@@ -218,18 +268,19 @@ def main():
         "rmse_thermocline": res_clim.get("rmse_thermocline", float("nan")),
         "corr_thermocline": res_clim.get("corr_thermocline", float("nan")),
     })
+    save_curve(res_clim, REPORTS / "rmse_by_depth_climatology_argo.png", title="Climatology vs ARGO")
 
     # 3. U-Net vs ARGO
     print("\n--- Evaluating U-Net vs ARGO ---")
     best_pt = REPO_ROOT / "checkpoints" / "best.pt"
-    
+
     if not best_pt.exists():
-        runs = sorted(list(RESULTS.glob("*/best.pt")), key=os.path.getmtime)
+        runs = sorted(RESULTS.glob("*/best.pt"), key=os.path.getmtime)
         if runs:
             best_pt = runs[-1]
-            
+
     if not best_pt.exists():
-        print(f"\nNo checkpoint found. Please train the model first.")
+        print("\nNo checkpoint found. Please train the model first.")
         print(f"Looked in: {REPO_ROOT}/checkpoints/best.pt and {RESULTS}/*/best.pt")
         return
 
@@ -237,10 +288,10 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, norm, _ = load_for_inference(best_pt, map_location=device)
     model.eval()
-    
+
     batch_size = 16
     preds = []
-    
+
     print("Running U-Net inference on validation split...")
     with torch.no_grad():
         for i in range(0, len(Xev), batch_size):
@@ -249,13 +300,14 @@ def main():
             out_norm = model(x_norm)
             out_degc = norm.denormalize_y(out_norm.cpu()).numpy()
             preds.append(out_degc)
-            
+
     pred_unet_daily = np.concatenate(preds, axis=0)
     pred_unet_monthly = to_monthly(pred_unet_daily, tev)
-    
-    res_unet = evaluate(pred_unet_monthly, argo_monthly, mask)
+    unet_argo_grid = aggregate_to_argo(pred_unet_monthly, argo_lat, argo_lon)
+
+    res_unet = evaluate(unet_argo_grid, argo_monthly, mask)
     print(report(res_unet, name=f"U-Net vs ARGO [{args.eval_split}]", baseline=res_clim))
-    
+
     record({
         "model": "unet_vs_argo",
         "train_years": train_years,
@@ -266,8 +318,8 @@ def main():
         "rmse_thermocline": res_unet.get("rmse_thermocline", float("nan")),
         "corr_thermocline": res_unet.get("corr_thermocline", float("nan")),
     })
-    
-    save_curve(res_unet, RESULTS / "rmse_by_depth_argo_validation.png",
+
+    save_curve(res_unet, REPORTS / "rmse_by_depth_unet_argo.png",
                baseline=res_clim, title="U-Net vs ARGO")
 
 if __name__ == "__main__":
