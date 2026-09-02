@@ -134,9 +134,16 @@ node-registered exactly as GLORYS is and needs no interpolation at all;
 `RESEARCH_LOG.md` §3.9 records the measurement and the dimension-order trap
 that made the first version silently return the wrong ocean.
 
-What remains for Gap 1 is **harmonisation, not fetching**: putting five products
-on the grid and writing a seven-channel `X_<year>.npy` that `train.py` reads
-unmodified. Track B in `TEAM_TASKS.md`, no longer blocked on any account.
+**The harmoniser is written too** - `src/okeanos/data/harmonise.py`, one
+conservative area-weighted rule for all five products, which reduces to direct
+indexing for OSCAR, the four-point mean for CCMP/DUACS/SSS and a 36-cell mean
+for OSTIA, and matches what `build_dataset` already does to GLORYS. It is
+tested over synthetic files on the real product axes and **has not yet seen a
+real product file**, because none are downloaded.
+
+So Gap 1 is no longer blocked on code or on an account. What is left is to run
+it: download five products (~5 GB for the two PODAAC ones, plus the CMEMS
+three), harmonise, and retrain. Track B in `TEAM_TASKS.md`.
 
 ### Gap 2 — Independent ARGO validation
 

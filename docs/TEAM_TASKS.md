@@ -128,9 +128,23 @@ winds" imply a pure scatterometer product.
    lands on our grid exactly. Read `RESEARCH_LOG.md` §3.9 before touching it -
    especially the dimension-order trap, which returns the right shape over the
    wrong ocean.
-3. A harmonisation step putting all five products on the exact `grid.py` axes
-   and daily cadence, writing the same `X_<year>.npy` contract Stage A uses so
-   `train.py` needs no changes at all.
+3. ~~A harmonisation step~~ - **written** as `src/okeanos/data/harmonise.py`,
+   and **not yet run against a real product file**, because none are downloaded
+   yet. It is tested over synthetic files on each product's real axes, the way
+   the GLORYS build path is.
+
+   It uses **one rule rather than five**: every source is treated as cells of
+   its own size, our target as 0.25 deg cells centred on our nodes, and a
+   target value is the area-weighted mean of the source cells overlapping it.
+   That reduces exactly to direct indexing for OSCAR, the four-point mean for
+   CCMP/DUACS/SSS, and a 36-cell mean for OSTIA - and it is the same operation
+   `build_dataset` already applies to GLORYS, so the whole pipeline coarsens by
+   one definition a reviewer can check. Interpolation would have been wrong for
+   OSTIA specifically: bilinear reads 4 of its 36 cells and aliases the rest.
+
+   Output goes to `data/processed_b/` with the target, dates and mask hard-linked
+   from the Stage A build, so `train.py --data-dir data/processed_b` is the
+   whole change.
 
 **Traps, already paid for once each:** `copernicusmarine` appends `.nc` to any
 filename lacking it and preallocates output at full size, so file size tells you
