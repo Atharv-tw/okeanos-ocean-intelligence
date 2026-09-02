@@ -89,12 +89,19 @@ class Up(nn.Module):
 
     def __init__(self, in_ch: int, skip_ch: int, out_ch: int, dropout: float = 0.0) -> None:
         super().__init__()
+        self.skip_ch = skip_ch
         self.reduce = nn.Conv2d(in_ch, out_ch, 1)
         self.conv = DoubleConv(out_ch + skip_ch, out_ch, dropout)
 
     def forward(self, x: torch.Tensor, skip: torch.Tensor) -> torch.Tensor:
+        # `skip` is always supplied, because its spatial size is what the
+        # upsample targets. With skip_ch == 0 its *values* are discarded and
+        # only that size is used - which is what makes the no-skip arm a
+        # genuine information bottleneck rather than a resizing change.
         x = F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
         x = self.reduce(x)
+        if self.skip_ch == 0:
+            return self.conv(x)
         return self.conv(torch.cat([x, skip], dim=1))
 
 
@@ -119,17 +126,23 @@ class UNet(nn.Module):
         base_channels: int = 48,
         depth: int = 4,
         dropout: float = 0.1,
+        latent_channels: int | None = None,
+        use_skips: bool = True,
     ) -> None:
         super().__init__()
         if in_channels < 1:
             raise ValueError(f"in_channels must be >= 1, got {in_channels}")
         if depth < 1:
             raise ValueError(f"depth must be >= 1, got {depth}")
+        if latent_channels is not None and latent_channels < 1:
+            raise ValueError(f"latent_channels must be >= 1, got {latent_channels}")
 
         self.in_channels = in_channels
         self.out_channels = out_channels
         self.depth = depth
         self.divisor = 2 ** depth
+        self.latent_channels = latent_channels
+        self.use_skips = use_skips
 
         chs = [base_channels * 2 ** i for i in range(depth + 1)]
 
@@ -139,8 +152,26 @@ class UNet(nn.Module):
             # resolution throws away the fine detail the skips exist to carry.
             [Down(chs[i], chs[i + 1], dropout) for i in range(depth)]
         )
+
+        # The embedding, when one is asked for. A 1x1 convolution is a per-cell
+        # linear projection, so `latent_channels` is literally the width of the
+        # representation at each of the bottleneck's grid positions - which is
+        # what makes the compression ratio a statement about information rather
+        # than about parameter count.
+        if latent_channels is None:
+            self.to_latent = nn.Identity()
+            self.from_latent = nn.Identity()
+        else:
+            self.to_latent = nn.Conv2d(chs[-1], latent_channels, 1)
+            self.from_latent = nn.Sequential(
+                nn.Conv2d(latent_channels, chs[-1], 1, bias=False),
+                nn.GroupNorm(_groups(chs[-1]), chs[-1]),
+                nn.SiLU(inplace=True),
+            )
+
+        skip_chs = chs if use_skips else [0] * len(chs)
         self.ups = nn.ModuleList(
-            [Up(chs[i + 1], chs[i], chs[i], dropout) for i in reversed(range(depth))]
+            [Up(chs[i + 1], skip_chs[i], chs[i], dropout) for i in reversed(range(depth))]
         )
         self.outc = nn.Conv2d(chs[0], out_channels, 1)
 
@@ -168,7 +199,7 @@ class UNet(nn.Module):
         for down in self.downs:
             skips.append(down(skips[-1]))
 
-        out = skips[-1]
+        out = self.from_latent(self.to_latent(skips[-1]))
         # strict: ups and skips[:-1] are equal by construction, so a mismatch
         # means the encoder and decoder were built with different depths -
         # better as an error here than as a silently truncated decoder.
@@ -177,11 +208,48 @@ class UNet(nn.Module):
 
         return self.outc(out)[..., :h, :w]
 
+    @torch.no_grad()
+    def encode(self, x: torch.Tensor) -> torch.Tensor:
+        """The satellite embedding: surface fields -> latent representation.
+
+        This is the component the problem statement is named for, and exposing
+        it is the point - `forward` computed exactly this tensor and consumed it
+        in the same expression, so nothing outside the model could ever look at
+        it.
+
+        Returns (batch, C, H/2**depth, W/2**depth), where C is
+        `latent_channels` if one was requested and the bottleneck width
+        otherwise. The spatial axes are the padded grid divided down, so they do
+        not correspond cell-for-cell to `grid.LAT`/`LON`; treat a position as a
+        neighbourhood, not a coordinate.
+
+        **It is not a complete description of the input unless `use_skips` is
+        False.** With skips on, the decoder also sees full-resolution encoder
+        features, so the field cannot be reconstructed from this tensor alone
+        and no claim resting on that is supportable. That is exactly what the
+        skip-free arm measures.
+        """
+        x, _, _ = self._pad(x)
+        h = self.inc(x)
+        for down in self.downs:
+            h = down(h)
+        return self.to_latent(h)
+
+    def embedding_dim(self) -> int:
+        """Channels in the embedding `encode` returns."""
+        if self.latent_channels is not None:
+            return self.latent_channels
+        return self.inc.block[0].out_channels * 2 ** self.depth
+
     def num_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters() if p.requires_grad)
 
     def describe(self) -> str:
+        latent = ("bottleneck" if self.latent_channels is None
+                  else f"{self.latent_channels}ch")
         return (
             f"UNet  in={self.in_channels}  out={self.out_channels}  "
-            f"depth={self.depth}  params={self.num_parameters():,}"
+            f"depth={self.depth}  latent={latent}  "
+            f"skips={'on' if self.use_skips else 'OFF'}  "
+            f"params={self.num_parameters():,}"
         )

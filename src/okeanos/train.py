@@ -193,17 +193,34 @@ def masked_mse_loss(
 # --------------------------------------------------------------------------
 # model
 # --------------------------------------------------------------------------
+def describe_variant(model: nn.Module) -> str:
+    """Short label separating the architecture arms in the run history.
+
+    "unet" alone stopped being a sufficient identifier once the bottleneck
+    became something we vary: a full-width run, a 32-channel embedding run and
+    a skip-free run all record as the same model otherwise.
+    """
+    latent = getattr(model, "latent_channels", None)
+    if latent is None:
+        return "unet-full"
+    return f"unet-latent{latent}" + ("" if getattr(model, "use_skips", True)
+                                     else "-noskip")
+
+
 def build_model(cfg: dict, in_channels: int) -> nn.Module:
     m = cfg.get("model", {})
     arch = m.get("arch", "unet")
     if arch != "unet":
         raise ValueError(f"unknown model arch {arch!r}")
+    latent = m.get("latent_channels")
     return UNet(
         in_channels=in_channels,
         out_channels=N_DEPTH,
         base_channels=int(m.get("base_channels", 48)),
         depth=int(m.get("depth", 4)),
         dropout=float(m.get("dropout", 0.1)),
+        latent_channels=None if latent in (None, "", "none") else int(latent),
+        use_skips=bool(m.get("use_skips", True)),
     )
 
 
@@ -625,6 +642,18 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "in_channels": in_channels,
             "stage": resolve_stage(cfg, in_channels),
             "params": sum(p.numel() for p in model.parameters()),
+            # Architecture variant. Three runs of "unet" that differ only in
+            # their bottleneck are indistinguishable in history.jsonl without
+            # this, and telling comparable rows apart after the fact is the
+            # whole point of keeping the file.
+            "latent_channels": getattr(model, "latent_channels", None),
+            "use_skips": getattr(model, "use_skips", True),
+            "variant": describe_variant(model),
+            # Which epoch the reported numbers came from. The scored checkpoint
+            # is the best one, not the last, and on the 2026-09-02 run that was
+            # epoch 8 of 60 - a fact worth having in the record rather than
+            # only in a log line.
+            "scored_epoch": results.get("scored_epoch"),
             "epochs_completed": epochs,
             "batch_size": batch_size,
             "accum_steps": accum_steps,
