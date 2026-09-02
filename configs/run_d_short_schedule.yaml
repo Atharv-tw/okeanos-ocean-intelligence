@@ -1,0 +1,87 @@
+# Schedule experiment - is the cosine annealed over the wrong horizon?
+#
+# Every run so far bottoms early and then spends the rest of its budget getting
+# worse:
+#
+#     Stage A, 768 ch, skips      best epoch  8 of 60
+#     arm B,    32 ch, skips      best epoch  5 of 60
+#     arm C,    32 ch, no skips   best epoch 24 of 60
+#     Stage B,  7 channels        best epoch  5 of 60
+#
+# Three architectures and two input sets, all turning between 5 and 8 except
+# the one with a load-bearing information bottleneck. That is a property of the
+# setup rather than a quirk of a run.
+#
+# The hypothesis this tests: `epochs` is also T_max for CosineAnnealingLR, so a
+# 60-epoch schedule is still at ~2.8e-4 when validation bottoms at epoch 5 - the
+# model reaches its best point while the learning rate is essentially untouched,
+# and never gets an annealed phase anywhere near it. Annealing over 20 epochs
+# puts the low-rate phase where the useful window actually is.
+#
+# This is NOT the same as early stopping. Early stopping keeps the same
+# trajectory and truncates it; this changes the trajectory. Both are worth
+# knowing and they are different experiments - do not conflate them when
+# reporting.
+#
+# Nothing else moves. Same data, dropout, weight decay, batch, seed and split.
+
+# Okeanos run configuration.
+# The grid itself is NOT configurable - it is fixed by the problem statement
+# and lives in src/okeanos/grid.py.
+
+stage: A          # A = GLORYS-derived inputs (bootstrap), B = real satellite inputs
+
+data:
+  # Which years are used is NOT set here. Training reads whatever years of a
+  # split are present in processed_dir, and the splits themselves are fixed in
+  # grid.SPLITS. A `years:` key here would be read by nothing and would quietly
+  # contradict the run - it used to say [2010, 2012] long after all thirteen
+  # years had been ingested.
+  raw_dir: data/raw
+  processed_dir: data/processed
+
+model:
+  arch: unet
+  # Run A deliberately leaves capacity alone. The first real run overfit hard -
+  # train loss 0.0258 against val 0.132, with val best at epoch 5 of 60 - and
+  # dropout plus weight decay attack that directly. Cutting base_channels at
+  # the same time would make it impossible to say which change was responsible.
+  base_channels: 48
+  depth: 4
+  dropout: 0.2          # was 0.1
+
+
+train:
+  # Held at 60 on purpose. `epochs` is also T_max for the cosine schedule, so
+  # shortening it changes the entire learning-rate trajectory rather than just
+  # the budget - and a run with a different LR path cannot attribute its result
+  # to dropout and weight decay. Since the reported metrics now come from
+  # best.pt, the extra epochs cost wall-clock and nothing else, and the full
+  # validation curve is the diagnostic worth having.
+  epochs: 20
+  # Sized for the 4 GB laptop GPU, which is the machine that has to be able to
+  # reproduce a run. Accumulation keeps the effective batch at 16, so the T4
+  # only needs batch_size: 16 / accum_steps: 1 to train identically but faster.
+  batch_size: 4
+  accum_steps: 4
+  lr: 3.0e-4
+  weight_decay: 1.0e-3   # was 1.0e-5, which was near enough to none
+  grad_clip: 1.0
+  amp: true
+  num_workers: 2
+  seed: 42
+  # Weight deeper levels up so the easy near-surface signal does not dominate.
+  # alpha is the extra weight at 1000 m relative to the surface, before the
+  # weights are renormalised to mean 1.
+  depth_weighting: true
+  depth_weight_alpha: 1.0
+
+eval:
+  split: val
+  save_figures: true
+  # Per-depth metrics hold prediction and truth in RAM. The full validation
+  # split is 2.0 GiB across both, which fits everywhere this runs - an earlier
+  # note here said ~21 GB and used it to justify a 60-day subsample, which
+  # scored the network on a different evaluation set from the baselines.
+  # 0 means the whole split; set a day count only to make a run quicker.
+  metric_days: 0

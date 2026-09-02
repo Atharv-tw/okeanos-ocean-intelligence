@@ -368,10 +368,31 @@ architecture. If skill improves, ConvLSTM or temporal attention is justified;
 if not, it is not.
 
 ### 6.4 The schedule is mismatched to the useful window
-Validation bottoms at epoch 5–8 of 60. **46 of 53 minutes make the model
-worse.** Shortening the run is not free — `epochs` is `T_max` for the cosine
-schedule, so a shorter run has a different LR trajectory and is not comparable
-to what exists. It needs its own controlled experiment.
+*config written, not yet run: `configs/run_d_short_schedule.yaml`*
+
+Every run bottoms early and spends the rest of its budget getting worse:
+
+| run | best epoch of 60 |
+|---|---:|
+| Stage A, 768 ch, skips | 8 |
+| arm B, 32 ch, skips | 5 |
+| arm C, 32 ch, **no skips** | **24** |
+| Stage B, 7 channels | 5 |
+
+Three architectures and two input sets, all turning between 5 and 8 — except
+the one with a load-bearing information bottleneck. That is a property of the
+setup, not a quirk of a run, and roughly 90% of every run is spent making the
+model worse.
+
+The hypothesis: `epochs` is also `T_max` for `CosineAnnealingLR`, so a
+60-epoch schedule is still at ~2.8e-4 when validation bottoms at epoch 5. The
+model reaches its best point while the learning rate is essentially untouched
+and never gets an annealed phase anywhere near it. Annealing over 20 epochs
+puts the low-rate phase where the useful window is.
+
+**This is not early stopping.** Early stopping keeps the trajectory and
+truncates it; this changes the trajectory. Both are worth knowing, and
+conflating them in a write-up would misattribute whatever is found.
 
 ### 6.5 Winds cannot be cross-checked
 GLORYS carries no winds, so `uwnd`/`vwnd` are the only Stage B channels with no
