@@ -79,6 +79,15 @@ def stage(splits: list[str], staging: Path) -> tuple[list[int], int]:
     if not mask.exists():
         sys.exit(f"missing {mask} - the loss cannot be masked without it")
 
+    # BUILD.json travels with the arrays. Without it the uploaded dataset says
+    # nothing about how it was coarsened, and a training run on Kaggle cannot
+    # tell a current dataset from one built by an older method - the arrays
+    # look identical and differ by 0.065 degC.
+    stamp = PROCESSED / "BUILD.json"
+    if not stamp.exists():
+        sys.exit(f"missing {stamp} - these arrays predate build provenance; "
+                 "re-run the ingest before uploading them")
+
     total, copied = 0, 0
     for year in years:
         for prefix in ("X", "Y", "t"):
@@ -86,9 +95,9 @@ def stage(splits: list[str], staging: Path) -> tuple[list[int], int]:
             how = link_or_copy(src, staging / src.name)
             copied += how == "copy"
             total += src.stat().st_size
-    how = link_or_copy(mask, staging / "mask.npy")
-    copied += how == "copy"
-    total += mask.stat().st_size
+    for extra in (mask, stamp):
+        copied += link_or_copy(extra, staging / extra.name) == "copy"
+        total += extra.stat().st_size
 
     if copied:
         print(f"  note: {copied} file(s) had to be copied rather than linked "

@@ -203,7 +203,7 @@ class OceanDataset(Dataset):
 
         from okeanos.data.build_dataset import check_build_stamp
 
-        stale = check_build_stamp()
+        stale = check_build_stamp(self.data_dir)
         if stale:
             log.warning("STALE PROCESSED DATA: %s", stale)
 

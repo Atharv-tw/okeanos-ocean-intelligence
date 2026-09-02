@@ -79,8 +79,8 @@ def mask_path() -> Path:
     return OUT_DIR / "mask.npy"
 
 
-def build_stamp_path() -> Path:
-    return OUT_DIR / "BUILD.json"
+def build_stamp_path(data_dir: Path | None = None) -> Path:
+    return (Path(data_dir) if data_dir else OUT_DIR) / "BUILD.json"
 
 
 # Bumped whenever a change makes previously built arrays incomparable with new
@@ -99,24 +99,30 @@ def write_build_stamp() -> None:
                    "min_block_coverage": MIN_BLOCK_COVERAGE}, fh, indent=2)
 
 
-def check_build_stamp() -> str | None:
+def check_build_stamp(data_dir: Path | None = None) -> str | None:
     """None if the arrays on disk were built by this code, else why not.
 
     Version 1 decimated - it took the middle cell of each 3 x 3 block. Version 2
     averages. The two differ by 0.065 degC RMS, which is small enough to look
     like noise in a results table and large enough to make numbers from the two
     incomparable. Nothing in the array files themselves records which they are.
+
+    Takes the directory being read rather than assuming the repository's own
+    data/processed. Training on Kaggle passes --data-dir at a mounted dataset,
+    and a guard that checks the wrong directory reports "no BUILD.json" for
+    arrays that are perfectly current - a false alarm that teaches people to
+    ignore it, which is worse than having no guard.
     """
     import json
-    p = build_stamp_path()
+    p = build_stamp_path(data_dir)
     if not p.exists():
-        return ("data/processed has no BUILD.json, so it predates build "
+        return (f"{p.parent} has no BUILD.json, so it predates build "
                 f"version {BUILD_VERSION} ({BUILD_METHOD}) and was almost "
                 "certainly built by decimation. Re-run the ingest.")
     with p.open(encoding="utf-8") as fh:
         got = json.load(fh)
     if int(got.get("version", 0)) != BUILD_VERSION:
-        return (f"data/processed was built by version {got.get('version')} "
+        return (f"{p.parent} was built by version {got.get('version')} "
                 f"({got.get('regrid')}); this code is version {BUILD_VERSION} "
                 f"({BUILD_METHOD}). Re-run the ingest.")
     return None
