@@ -32,3 +32,6 @@ logs/
 
 # --- superseded artefacts, kept locally for comparison ---
 /archive/
+
+# generated notebooks for kaggle
+/build/
