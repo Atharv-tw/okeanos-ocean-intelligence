@@ -654,6 +654,15 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             # epoch 8 of 60 - a fact worth having in the record rather than
             # only in a log line.
             "scored_epoch": results.get("scored_epoch"),
+            # Which machine produced this. Runs now exist from three devices -
+            # CPU for the regression baselines, a GTX 1650 locally, a Kaggle
+            # T4 - and at margins of half a percent the device is part of the
+            # provenance rather than a footnote.
+            "device": str(device),
+            "gpu": (torch.cuda.get_device_name(0)
+                    if torch.cuda.is_available() and str(device).startswith("cuda")
+                    else None),
+            "torch": torch.__version__,
             "epochs_completed": epochs,
             "batch_size": batch_size,
             "accum_steps": accum_steps,
