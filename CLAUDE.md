@@ -11,6 +11,7 @@ Read `README.md` for what the project is. This file is for how to work in it.
 
 | | |
 |---|---|
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | **Every consequential choice, why, and where the detail lives.** Start here. |
 | [`docs/PROBLEM_STATEMENT.md`](docs/PROBLEM_STATEMENT.md) | The PS verbatim. **The source of truth for what we must build.** When a design decision and the PS disagree, the PS wins or the deviation gets written down. |
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
@@ -37,37 +38,36 @@ Each is a PS phrase that a plausible-looking implementation violates without
 ever raising an error:
 
 1. **"using only surface satellite observations"** — a reanalysis is not a
-   satellite observation, and Stage A is GLORYS predicting GLORYS. The revision
-   helped here: it replaced ERA5 with scatterometer winds, so the one input we
-   would have had to defend as a deviation is gone. Track B, **unstaffed**;
-   blocked only on a NASA Earthdata account now that ECMWF CDS is not needed.
+   satellite observation, and Stage A is GLORYS predicting GLORYS. **Data now
+   exists**: all five products, all 13 years, harmonised and verified against
+   GLORYS (`RESEARCH_LOG.md` §3.10). Nothing has been *trained* on it yet, so
+   every number in `reports/` is still Stage A and still unsubmittable.
 2. **"validation framework using independent ARGO observations"** — held-out
    years of the training target are not independent observations. The PS asks
-   for this twice. No `validate_argo.py` exists. Track E, **unstaffed**, and
+   for this twice. No `validate_argo.py` exists. Track E, **owned by Yash**,
    blocked on nothing at all.
-3. **"satellite embeddings" / "embedding engine"** — the PS is named for this.
-   The word appears nowhere in `src/`. A U-Net bottleneck is one in substance,
-   but it has to be a component with a contract. **Unowned.**
+3. **"satellite embeddings" / "embedding engine"** — `UNet.encode()` now exposes
+   it and three arms measured what it carries. See `PS_COMPLIANCE.md` Gap 3;
+   the structure analysis is `okeanos.embedding`.
 
-Until Gaps 1 and 2 close, nothing measured here is a scientific result: the
-system predicts a reanalysis from itself and has never been compared against an
-observation.
+Until Gap 1 is trained on and Gap 2 exists, nothing measured here is a
+scientific result: the system predicts a reanalysis from itself and has never
+been compared against an observation.
 
 ### Current standing
 
-Below-surface RMSE on val 2020–21, all four scored over the full 731-day split
-on the full grid, from `reports/baseline_comparison.md`:
+**Numbers change; this file does not track them.** `reports/baseline_comparison.md`
+is authoritative and regenerates from `python -m okeanos.report`. Two things
+about the current state that are worth carrying in your head:
 
-| Model | Below-surface | Thermocline |
-|---|---:|---:|
-| Climatology | 0.962 | 1.473 |
-| Ridge | 0.829 | 1.252 |
-| Gradient boosting | 0.606 | 0.933 |
-| **U-Net** (Stage A) | **0.599** | **0.896** |
+- **The network and gradient boosting are tied below the surface.** The margin
+  is ~0.5% and the validation curve moves more than that between adjacent
+  epochs. The network's real advantage is in the **thermocline**, ~3.5%, seen
+  independently on two different builds of the targets.
+- **Everything is Stage A** — five channels, GLORYS predicting GLORYS — and
+  cannot be presented as a result.
 
-The network leads, and its advantage is confined to 30–200 m — it loses to
-gradient boosting in the top 20 m where SST determines the answer pointwise,
-and ties below 300 m. **This is Stage A and cannot be presented as a result.**
+`docs/DECISIONS.md` §3.3 has the three embedding arms and what they measured.
 
 ## What "production research-grade" means here
 
