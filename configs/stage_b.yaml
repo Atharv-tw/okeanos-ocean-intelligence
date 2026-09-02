@@ -1,0 +1,75 @@
+# Stage B - the configuration that can actually be submitted.
+#
+# Seven channels from five satellite products, with GLORYS kept only as the
+# training target. Everything measured before this is Stage A: GLORYS surface
+# fields predicting GLORYS at depth, which is circular and cannot be presented
+# as a result however good the numbers look.
+#
+# stage: B is checked, not decorative. resolve_stage() raises if the data on
+# disk has fewer than len(grid.INPUT_VARS) channels, so a run that silently
+# picked up the Stage A directory fails instead of recording itself as Stage B.
+#
+# Hyperparameters are deliberately identical to configs/default.yaml. The
+# Stage A -> Stage B change alters the inputs, and changing anything else at
+# the same time would make the difference unattributable.
+
+# Okeanos run configuration.
+# The grid itself is NOT configurable - it is fixed by the problem statement
+# and lives in src/okeanos/grid.py.
+
+stage: B          # real satellite inputs; GLORYS is the target only
+
+data:
+  # Which years are used is NOT set here. Training reads whatever years of a
+  # split are present in processed_dir, and the splits themselves are fixed in
+  # grid.SPLITS. A `years:` key here would be read by nothing and would quietly
+  # contradict the run - it used to say [2010, 2012] long after all thirteen
+  # years had been ingested.
+  raw_dir: data/raw
+  processed_dir: data/processed_b
+
+model:
+  arch: unet
+  # Run A deliberately leaves capacity alone. The first real run overfit hard -
+  # train loss 0.0258 against val 0.132, with val best at epoch 5 of 60 - and
+  # dropout plus weight decay attack that directly. Cutting base_channels at
+  # the same time would make it impossible to say which change was responsible.
+  base_channels: 48
+  depth: 4
+  dropout: 0.2          # was 0.1
+
+
+train:
+  # Held at 60 on purpose. `epochs` is also T_max for the cosine schedule, so
+  # shortening it changes the entire learning-rate trajectory rather than just
+  # the budget - and a run with a different LR path cannot attribute its result
+  # to dropout and weight decay. Since the reported metrics now come from
+  # best.pt, the extra epochs cost wall-clock and nothing else, and the full
+  # validation curve is the diagnostic worth having.
+  epochs: 60
+  # Sized for the 4 GB laptop GPU, which is the machine that has to be able to
+  # reproduce a run. Accumulation keeps the effective batch at 16, so the T4
+  # only needs batch_size: 16 / accum_steps: 1 to train identically but faster.
+  batch_size: 4
+  accum_steps: 4
+  lr: 3.0e-4
+  weight_decay: 1.0e-3   # was 1.0e-5, which was near enough to none
+  grad_clip: 1.0
+  amp: true
+  num_workers: 2
+  seed: 42
+  # Weight deeper levels up so the easy near-surface signal does not dominate.
+  # alpha is the extra weight at 1000 m relative to the surface, before the
+  # weights are renormalised to mean 1.
+  depth_weighting: true
+  depth_weight_alpha: 1.0
+
+eval:
+  split: val
+  save_figures: true
+  # Per-depth metrics hold prediction and truth in RAM. The full validation
+  # split is 2.0 GiB across both, which fits everywhere this runs - an earlier
+  # note here said ~21 GB and used it to justify a 60-day subsample, which
+  # scored the network on a different evaluation set from the baselines.
+  # 0 means the whole split; set a day count only to make a run quicker.
+  metric_days: 0

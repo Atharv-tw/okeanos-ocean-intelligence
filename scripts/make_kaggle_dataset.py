@@ -133,6 +133,11 @@ def main() -> None:
     ap.add_argument("--username", default=os.environ.get("KAGGLE_USERNAME"),
                     help="Kaggle username; also read from $KAGGLE_USERNAME")
     ap.add_argument("--staging", type=Path, default=STAGING)
+    ap.add_argument("--processed", type=Path, default=None,
+                    help="source directory; default data/processed. Use "
+                         "data/processed_b to stage the Stage B inputs.")
+    ap.add_argument("--slug", default=None,
+                    help="dataset slug; default okeanos-processed")
     ap.add_argument("--include-test", action="store_true",
                     help="also upload the 2022 test split (final scoring only)")
     ap.add_argument("--upload", action="store_true",
@@ -140,6 +145,14 @@ def main() -> None:
     ap.add_argument("--message", default="rebuild from data/processed",
                     help="version note when the dataset already exists")
     args = ap.parse_args()
+
+    global PROCESSED, SLUG, TITLE
+    if args.processed:
+        PROCESSED = args.processed
+    if args.slug:
+        SLUG = args.slug
+    if PROCESSED.name.endswith("_b"):
+        TITLE = "Okeanos Stage B satellite inputs (SIH26066)"
 
     splits = ["train", "val"]
     if args.include_test:
@@ -160,7 +173,7 @@ def main() -> None:
         return
 
     meta = write_metadata(args.staging, args.username, years)
-    print(f"  wrote {meta.relative_to(REPO_ROOT)}")
+    print(f"  wrote {meta}")
 
     # No --dir-mode: it governs how *subdirectories* are packed, and the
     # staging tree is deliberately flat. Passing --dir-mode zip here would
