@@ -1,12 +1,14 @@
 import numpy as np
 import pytest
 
+pytest.importorskip("gsw")
+pytest.importorskip("torch")
+
 from okeanos.grid import LAT, LON
 from okeanos.validate_argo import aggregate_to_argo, to_monthly
 
 # Mock import gsw, or skip if not available, but gsw should be available since the script uses it.
 # To be completely safe offline:
-pytest.importorskip("gsw")
 import gsw
 
 

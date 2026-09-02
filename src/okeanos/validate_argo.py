@@ -162,7 +162,7 @@ def to_monthly(arr: np.ndarray, times: np.ndarray) -> np.ndarray:
 
 def aggregate_to_argo(pred_monthly: np.ndarray, argo_lat: np.ndarray, argo_lon: np.ndarray) -> np.ndarray:
     """Downsample (block-mean) 0.25 deg predictions to ARGO's sparse grid.
-    
+
     This avoids inventing spatial resolution that the ARGO floats don't have.
     """
     out = np.full(
