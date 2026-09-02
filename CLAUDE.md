@@ -121,8 +121,24 @@ Hardware this runs on, and what it constrains:
 |---|---|---|
 | RAM | **7.3 GB** (~1.5 GB free during ingest) | Never load a year into memory. Use `mmap_mode="r"` and block processing. |
 | GPU | GTX 1650, **4 GB VRAM** | Local runs are for debugging only. Batch sizes must fit 4 GB; target deploy is a 16 GB T4. |
-| Link | **~1.3 MB/s (~10 Mbps)** | The download is bandwidth-bound. Parallelism will not speed it up. |
+| Link | **≥11 MB/s measured**; CMEMS delivers 1.6–2.5 MB/s | Downloads are **provider**-limited, not link-limited. Parallelism across granules can help — see below. |
 | Disk | ~75 GB free | Ingest streams: build a year, then free its raw NetCDF. |
+
+**On that link figure.** This file used to say ~1.3 MB/s and that the ingest was
+bandwidth-bound, so parallelism could not help. That was wrong, and it shaped
+planning for days. Measured 2026-09-02: the Kaggle upload sustained **11.3 MB/s**
+across twelve 508 MB files, while CMEMS was delivering GLORYS at 1.6–2.5 MB/s
+in the same period. The connection was never the constraint — the provider was.
+
+Two consequences. Estimates built on 1.3 MB/s are roughly 8× pessimistic; the
+7.9 GB dataset upload was predicted at 1.5–2 hours and took **12 minutes**. And
+concurrency is worth trying where a provider serves many small objects, which
+is exactly the Stage B OPeNDAP path (`download_satellite.DAP_WORKERS`, currently
+a deliberately conservative 4).
+
+What is still unmeasured is raw *download* capacity against a fast server, so
+the honest claim is "the link does at least 11 MB/s in one direction and CMEMS
+is slower than that", not a specific download ceiling.
 
 ## Non-negotiable correctness rules
 

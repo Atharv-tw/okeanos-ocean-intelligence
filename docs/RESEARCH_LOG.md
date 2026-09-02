@@ -475,12 +475,37 @@ instead of a day.
 
 | | |
 |---|---|
-| Link capacity | ~1.3 MB/s (~10 Mbps), saturated |
-| Per year | ~1 h 50 m (profile ~1 h 30 m + surface ~10 m + build ~20 s) |
+| Per year | ~45 m (profile ~37 m + surface ~7 m + build ~3 m) |
 | Raw per year | 5.9 GB (5.3 GB profile + 0.6 GB surface) |
 | Processed per year | 678 MB |
+| CMEMS delivery | 1.6-2.5 MB/s |
+| Link capacity | **>= 11.3 MB/s** |
 
-Parallel downloads would not help: the connection, not the server, is the limit.
+**Correction, 2026-09-02.** This section previously recorded the link as
+~1.3 MB/s and concluded: *"Parallel downloads would not help: the connection,
+not the server, is the limit."* That was wrong, and it shaped planning for
+several days - it is why the ingest was run strictly serially and why the
+PODAAC fetcher (SS3.9) was given a deliberately timid four workers.
+
+The measurement that settled it was incidental. Uploading the 7.9 GB Kaggle
+dataset sustained **11.3 MB/s** across twelve 508 MB files, in the same session
+in which Copernicus was delivering GLORYS at 1.6-2.5 MB/s. The connection was
+never saturated; the provider was simply slower than it.
+
+The cost of the error was mostly in estimates. The upload was predicted at
+1.5-2 hours from the 1.3 MB/s figure and took **12 minutes** - an 8x
+overestimate. The 300 GB PODAAC figure in SS3.9 was likewise quoted at ~64
+hours; at true link speed it would be nearer 8, which weakens the *timing*
+argument for OPeNDAP while leaving the real one untouched: 300 GB transferred
+to keep 150 MB is wasteful however fast the pipe is, and the domain is 2.3% of
+each granule.
+
+What is still unmeasured is raw download capacity against a fast server, so the
+defensible claim is "the link does at least 11.3 MB/s in one direction and
+CMEMS is slower than that", not a download ceiling. The practical consequence
+is that **concurrency is worth testing** wherever a provider serves many small
+objects - which is exactly the Stage B OPeNDAP path, 4,749 requests of a few
+hundred KB each.
 
 ### 3.7 Why the record starts in 2010, and how the split is drawn
 

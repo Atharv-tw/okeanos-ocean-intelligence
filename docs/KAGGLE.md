@@ -25,9 +25,12 @@ Verify the phone number first. Everything below silently degrades without it.
 ## 1. Upload the data
 
 The processed arrays are 8.7 GB across thirteen years, and the training and
-validation splits alone are 7.9 GB. That is well under Kaggle's private-dataset
-limit, but on a ~1.3 MB/s uplink the upload takes hours. **Start it before you
-need it.**
+validation splits alone are 7.9 GB - well under Kaggle's private-dataset limit.
+
+**It is quick.** Measured 2026-09-02: the whole 7.9 GB went up in about 12
+minutes, sustaining 11.3 MB/s. An earlier version of this file predicted 1.5-2
+hours from a ~1.3 MB/s link figure that turned out to describe how fast
+Copernicus serves GLORYS, not what the connection can do.
 
 ```bash
 .venv/Scripts/python.exe -m pip install kaggle
@@ -51,19 +54,36 @@ single final evaluation and warns when you use it.
 
 Re-uploading after new data lands is `kaggle datasets version`, not `create`.
 
-**The dataset on Kaggle right now is stale and must be replaced.** Everything
-uploaded before 2 September 2026 was coarsened by taking the centre cell of
-each 3 x 3 block; the archive was rebuilt to average the block instead, which
-changes every target value by ~0.065 degC RMS and up to 2.55 degC at fronts.
-A model trained on the old arrays cannot be compared with a baseline scored on
-the new ones. Push a new version:
-
 ```bash
-kaggle datasets version -p data/kaggle -m "block-mean 3x3 rebuild (BUILD v2), 13-year ingest"
+.venv\Scripts\kaggle.exe datasets version -p data\kaggle -m "what changed"
 ```
 
-Uploading 7.9 GB at ~1.3 MB/s is roughly 1.5-2 hours, and uplinks are usually
-slower than downlinks. Start it and leave it.
+Expect roughly 12 minutes, not hours.
+
+**Two Windows traps, both paid for on 2026-09-02.**
+
+The CLI is installed in the venv, so `kaggle` alone is not on PATH unless the
+venv is activated. Use `.venv\Scripts\kaggle.exe`.
+
+And **pass the path with backslashes.** `-p data/kaggle` fails on the first
+file with
+
+    [Errno 2] No such file or directory:
+    ...Temp\.kaggle/uploads\data/kaggle_BUILD.json.json
+
+which looks like a permissions or temp-directory problem and is neither. In
+`kaggle_api_extended.py`, the resumable-upload bookkeeping builds a temp
+filename as `path.replace(os.path.sep, '_')` - on Windows `os.path.sep` is
+`\`, so a forward slash in the path survives into the temp name and becomes a
+subdirectory that was never created. Kaggle 1.7.4.5; a POSIX-style path is
+fine everywhere else in the project, which is what makes this one surprising.
+
+**The 2 September 2026 upload replaced a stale dataset**, and the pattern will
+recur: everything uploaded before that date was coarsened by taking the centre
+cell of each 3 x 3 block, and the archive was rebuilt to average the block
+instead - ~0.065 degC RMS on every target value, up to 2.55 degC at fronts. A
+model trained on one build cannot be compared with a baseline scored on the
+other, which is why the version check in section 3 exists.
 
 ---
 
