@@ -233,6 +233,16 @@ Each of these cost real time. They are pinned by tests in
   would have been reused in silence. Day count is now checked against the split.
 - **Regrid after selecting depths, not before.** GLORYS ships 36 levels in
   0–1100 m and we keep 15; interpolating first does 2.4× the work.
+- **A variable's dimension order is not (time, lat, lon).** OSCAR stores
+  currents as `(time, longitude, latitude)`; CCMP stores winds as
+  `(time, latitude, longitude)`. Our window is 103 × 243, so indexing the wrong
+  way round returns an array of exactly the right shape holding a different
+  part of the world. Verifying the *axes* does not catch it — the axes were
+  fetched, checked against `grid.LAT`/`LON`, and correct — because an axis says
+  nothing about which axis a variable's index refers to. Read the order from
+  the DMR, and cross-check against a field already on the target grid: this
+  scored r = −0.05 against GLORYS surface currents, where correct scores +0.84.
+  `RESEARCH_LOG.md` §3.9.
 
 ## Conventions
 

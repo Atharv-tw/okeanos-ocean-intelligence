@@ -590,6 +590,103 @@ was already downloaded and renamed, so the retry costs ~0.9 GB rather than
 
 ---
 
+### 3.9 PODAAC has no subsetting, so Stage B goes through OPeNDAP (2026-09-02)
+
+The three Copernicus products subset server-side: `copernicusmarine.subset`
+takes a bounding box and sends back only the North Indian Ocean. **PODAAC does
+not.** OSCAR and CCMP are published as global daily granules and the only
+advertised download is the whole file.
+
+Measured on 2026-09-02, one granule of each:
+
+| | per granule | 13 years | at ~1.3 MB/s |
+|---|---:|---:|---:|
+| OSCAR L4 v2.0 | 31.71 MB | ~150 GB | ~32 h |
+| CCMP v3.1 | 31.91 MB | ~151 GB | ~32 h |
+| **both** | | **~300 GB** | **~64 h** |
+
+The domain is 24,341 cells of a 1,036,800-cell global grid — **2.3%** — so that
+is 300 GB transferred to keep about 150 MB, and longer than the entire GLORYS
+ingest for two of seven channels.
+
+Both collections advertise an **OPeNDAP** endpoint, and Hyrax applies an index
+constraint before sending anything:
+
+| | whole granule | constrained | ratio |
+|---|---:|---:|---:|
+| OSCAR, `u` + `v`, our box | 31.71 MB | 332 KB | **96×** |
+
+That puts the PODAAC half of Stage B at roughly **5 GB rather than 300 GB**.
+The transfer is then no longer bandwidth-bound — each request is a few hundred
+KB and the link sits idle between round trips — so the fetcher uses a small
+thread pool rather than more bandwidth.
+
+**Three properties of the endpoint**, recorded because each cost time:
+
+- The response form is `.dap.nc4` with a `dap4.ce` parameter. DAP2 (`.nc`,
+  `.dods`) returns 400 — these collections are served DAP4-only.
+- Naming a coordinate array beside the variable it indexes returns **500**.
+  `/u[0][379:479][180:420]` is fine; adding `;/lat[379:479]` is not.
+- Consequently **the response carries no coordinates at all**. The axes are
+  fetched once per product in a separate request, and the index window is
+  computed from them and checked.
+
+#### The grids
+
+| product | latitude | longitude | on our grid? |
+|---|---|---|---|
+| OSCAR | −89.75 … 89.75, step 0.25 | 0 … 359.75, step 0.25 | **yes — 101/101 and 241/241** |
+| CCMP | −89.875 … 89.875, step 0.25 | 0.125 … 359.875, step 0.25 | no — half-cell offset |
+
+OSCAR is node-registered exactly as GLORYS is, and is **the only satellite
+input that needs no interpolation**. That makes it the natural place to catch a
+harmonisation bug: if OSCAR comes out shifted, the fault is in the code and not
+in a regridding choice.
+
+CCMP repeats the half-cell story of OSTIA, SSS and DUACS (§2.9), with a useful
+corollary: every node of our grid sits on the corner shared by four CCMP cells,
+so bilinear interpolation **degenerates to the mean of those four** — exact
+rather than approximate, and the same kind of operation as the 3×3 block mean
+that coarsens GLORYS. One cell of margin is fetched on each side so the mean
+exists along the domain edge.
+
+#### The trap: dimension order is not (time, lat, lon)
+
+The first version of the fetcher assumed it. It is wrong for OSCAR:
+
+```
+OSCAR   u, v        -> (time, longitude, latitude)
+CCMP    uwnd, vwnd  -> (time, latitude, longitude)
+```
+
+Our window is 103 × 243. Indexing the wrong way round returns an array of
+**exactly the expected shape**, holding a different part of the world, with no
+error raised — the same failure class as every other trap in `CLAUDE.md`.
+
+It was caught by correlating against GLORYS surface currents for the same day,
+which are already on the exact target grid:
+
+| | OSCAR `u` vs GLORYS `uo` | OSCAR `v` vs GLORYS `vo` |
+|---|---:|---:|
+| assumed order | **−0.048** | +0.012 |
+| order read from the DMR | **+0.837** | **+0.743** |
+| control: latitude flipped | −0.078 | |
+| control: longitude flipped | −0.071 | |
+
+Land agreement is the second, independent confirmation: with the order read
+correctly, **OSCAR reports a finite current in zero of our land cells**, and its
+ocean coverage matches our mask on 98.1% of the domain. The 469 disagreeing
+cells are all coastal, where an altimetry-derived product masks more
+aggressively than GLORYS.
+
+Note what did *not* catch it. The axes were fetched and verified against
+`grid.LAT`/`grid.LON`; the interior was asserted to land on our grid exactly;
+the array shape was right. All three passed while the data was from the wrong
+ocean. **Verifying an axis says nothing about which axis a variable's index
+refers to.** The fetcher now reads each variable's dimension order from the
+DMR, orders the constraint spans accordingly, transposes when needed, and
+asserts the resulting shape.
+
 ## 4. Bugs found, and what they teach
 
 Recorded because several are the kind that produce *plausible wrong numbers*

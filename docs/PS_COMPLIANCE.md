@@ -86,8 +86,8 @@ would have had to defend is gone:
 | sst | OSTIA 0.05° daily | Copernicus Marine | **written** |
 | sss | SMOS/SMAP multi-obs, daily | Copernicus Marine | **written** |
 | sla | DUACS C3S two-satellite, 0.25° daily | Copernicus Marine | **written** |
-| ucur, vcur | OSCAR L4 OC FINAL v2.0 | PODAAC | needs NASA Earthdata |
-| uwnd, vwnd | CCMP v3.1 (ASCAT-C is the alternative) | PODAAC | needs NASA Earthdata |
+| ucur, vcur | OSCAR L4 OC FINAL v2.0 | PODAAC | **written** |
+| uwnd, vwnd | CCMP v3.1 (ASCAT-C is the alternative) | PODAAC | **written** |
 
 **ERA5 is no longer in scope.** It was a reanalysis being used to satisfy a
 satellite-observation requirement — the largest declared deviation this project
@@ -127,7 +127,16 @@ the better choice anyway: a stable constellation avoids the instrumental trend
 that "allsat" carries as satellites are added across a decade. **Resolve the
 DOI; do not infer the product from its name.**
 
-Track B in `TEAM_TASKS.md`. Blocked only on a NASA Earthdata account.
+**All five downloaders now exist.** PODAAC publishes only whole global
+granules, so the two products there are fetched through OPeNDAP with an index
+constraint - 300 GB of transfer reduced to about 5 GB. OSCAR turns out to be
+node-registered exactly as GLORYS is and needs no interpolation at all;
+`RESEARCH_LOG.md` §3.9 records the measurement and the dimension-order trap
+that made the first version silently return the wrong ocean.
+
+What remains for Gap 1 is **harmonisation, not fetching**: putting five products
+on the grid and writing a seven-channel `X_<year>.npy` that `train.py` reads
+unmodified. Track B in `TEAM_TASKS.md`, no longer blocked on any account.
 
 ### Gap 2 — Independent ARGO validation
 

@@ -97,9 +97,8 @@ the live catalogue, which is not the same as guessing from the product name:
 templates with retries, atomic `.part.nc` writes, verification and
 resumability. Copy that pattern rather than inventing one.
 
-**Do this first, today:** create the **NASA Earthdata** account
-(<https://urs.earthdata.nasa.gov>). It is the only account still missing, and
-the two PODAAC products cannot start without it. ECMWF CDS is **no longer
+**Every account now exists**, Earthdata included, and all five downloaders are
+written. The remaining work on this track is harmonisation. ECMWF CDS is **no longer
 needed** - the revision replaced ERA5 with scatterometer winds, so do not
 create it and do not write `download_era5.py`.
 
@@ -122,7 +121,13 @@ winds" imply a pure scatterometer product.
 1. ~~`fetch_ostia`~~ and ~~`fetch_sss`~~ - **done**, both CMEMS, both sharing
    the `_fetch_cmems` helper that the DUACS path proved. Three of the five
    channels are now downloadable with the account we already have.
-2. `fetch_oscar` and `fetch_ccmp` - PODAAC, once Earthdata exists.
+2. ~~`fetch_oscar` and `fetch_ccmp`~~ - **done**, and not the way this list
+   assumed. PODAAC does no server-side subsetting, so a naive port of the CMEMS
+   pattern would have transferred ~300 GB of global granules to keep ~150 MB.
+   Both go through OPeNDAP with an index constraint instead: ~5 GB, and OSCAR
+   lands on our grid exactly. Read `RESEARCH_LOG.md` §3.9 before touching it -
+   especially the dimension-order trap, which returns the right shape over the
+   wrong ocean.
 3. A harmonisation step putting all five products on the exact `grid.py` axes
    and daily cadence, writing the same `X_<year>.npy` contract Stage A uses so
    `train.py` needs no changes at all.

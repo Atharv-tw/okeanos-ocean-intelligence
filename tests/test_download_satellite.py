@@ -95,11 +95,15 @@ def test_verify_rejects_missing_and_tiny_files(tmp_path):
     assert not ok and "small" in reason
 
 
-def test_pending_products_are_declared_not_silently_missing():
-    """A half-built Stage B must announce what it cannot do yet."""
-    assert set(ds.PENDING) == {"oscar", "ccmp"}
-    for _name, (account, url, _note) in ds.PENDING.items():
-        assert account and url.startswith("https://")
+def test_nothing_is_left_pending():
+    """PENDING announced what Stage B could not yet do. It is now empty.
+
+    Both PODAAC products landed once the OPeNDAP route replaced bulk granule
+    download, so the remaining Stage B work is harmonisation, not fetching.
+    The dict stays rather than being deleted: the next unfetchable product
+    should be announced the same way instead of silently missing.
+    """
+    assert ds.PENDING == {}
 
 
 def test_era5_is_gone_and_stays_gone():
@@ -123,6 +127,95 @@ def test_only_recommended_products_are_implemented():
     GLORYS surface temperature, already on disk on the exact target grid. Code
     that works is not thereby code worth keeping.
     """
-    assert set(ds.FETCHERS) == {"ostia", "sss", "duacs"}
+    assert set(ds.FETCHERS) == {"ostia", "sss", "duacs", "oscar", "ccmp"}
     assert not hasattr(ds, "OISST_URL")
     assert not hasattr(ds, "fetch_oisst")
+
+
+# --------------------------------------------------------------------------
+# PODAAC / OPeNDAP: the parts where a mistake returns plausible numbers
+# --------------------------------------------------------------------------
+
+OSCAR_LAT = -89.75 + 0.25 * np.arange(719)
+OSCAR_LON = 0.25 * np.arange(1440)
+CCMP_LAT = -89.875 + 0.25 * np.arange(720)
+CCMP_LON = 0.125 + 0.25 * np.arange(1440)
+
+
+def test_oscar_is_the_one_satellite_product_on_our_grid():
+    """OSCAR is node-registered exactly as GLORYS is - 101/101 and 241/241.
+
+    It is the only Stage B input needing no interpolation, which makes it the
+    natural place to catch a harmonisation bug: if OSCAR comes out shifted, the
+    fault is in the code rather than in a regridding choice.
+    """
+    assert _exact_indices(OSCAR_LAT, LAT) is not None
+    assert _exact_indices(OSCAR_LON, LON) is not None
+
+
+def test_ccmp_is_offset_by_exactly_half_a_cell():
+    """Same half-cell story as OSTIA, SSS and DUACS - with a useful corollary.
+
+    Each of our nodes sits on the corner shared by four CCMP cells, so bilinear
+    interpolation degenerates to the mean of those four. That is exact, not
+    approximate.
+    """
+    assert _exact_indices(CCMP_LAT, LAT) is None
+    assert _exact_indices(CCMP_LON, LON) is None
+    assert abs((CCMP_LAT[0] - (-90.0)) - 0.125) < 1e-9
+
+
+def test_window_covers_the_domain_with_margin():
+    i0, i1 = ds._window(OSCAR_LAT, 5.0 - 0.25, 30.0 + 0.25, "lat")
+    j0, j1 = ds._window(OSCAR_LON, 45.0 - 0.25, 105.0 + 0.25, "lon")
+    assert OSCAR_LAT[i0] <= 4.75 and OSCAR_LAT[i1] >= 30.25
+    assert OSCAR_LON[j0] <= 44.75 and OSCAR_LON[j1] >= 105.25
+    # the interior is exactly our grid, with one cell of margin each side
+    assert i1 - i0 + 1 == len(LAT) + 2
+    assert j1 - j0 + 1 == len(LON) + 2
+
+
+def test_window_raises_rather_than_clipping_outside_the_product():
+    """Silently clipping would return the wrong ocean at full expected shape."""
+    with pytest.raises(RuntimeError):
+        ds._window(OSCAR_LAT, -100.0, 30.0, "lat")
+    with pytest.raises(RuntimeError):
+        ds._window(OSCAR_LAT[::-1], 5.0, 30.0, "lat")
+
+
+def test_dimension_order_is_read_not_assumed():
+    """The trap that cost this module its first correct-looking result.
+
+    OSCAR stores currents as (time, longitude, latitude); CCMP stores winds as
+    (time, latitude, longitude). Our window is 103 x 243, so indexing the wrong
+    way round yields an array of exactly the right shape covering a different
+    part of the world. It scored r = -0.05 against GLORYS surface currents for
+    the same day, where the corrected version scores +0.84.
+    """
+    assert ds._dim_names(["time", "longitude", "latitude"], "oscar") == (
+        "latitude", "longitude")
+    assert ds._dim_names(["time", "latitude", "longitude"], "ccmp") == (
+        "latitude", "longitude")
+    with pytest.raises(RuntimeError):
+        ds._dim_names(["time", "x", "y"], "nonsense")
+
+
+def test_constraint_puts_the_spans_in_declared_order():
+    """A constraint is built from the DMR order, never from a fixed template."""
+    oscar = ds._ce_for(["u", "v"], ["", "179:421", "378:480"])
+    assert oscar == "/u[][179:421][378:480];/v[][179:421][378:480]"
+    ccmp = ds._ce_for(["uwnd"], ["", "379:480", "179:420"])
+    assert ccmp == "/uwnd[][379:480][179:420]"
+
+
+def test_granule_date_ignores_the_concept_id():
+    """The URL carries ten consecutive digits before the date does.
+
+    `C2098858642-POCLOUD` matches an eight-digit date pattern, so a naive
+    search over the whole URL gave every granule of the collection the same
+    nonsense date and no day could be found.
+    """
+    url = ("https://opendap.earthdata.nasa.gov/collections/C2098858642-POCLOUD"
+           "/granules/oscar_currents_final_20160615")
+    granule = {"umm": {"RelatedUrls": [{"Subtype": "OPENDAP DATA", "URL": url}]}}
+    assert ds._granule_date(granule) == "2016-06-15"
