@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { OrbitControls, Html, Stars } from "@react-three/drei";
+import { useMemo, useRef, useState, useEffect } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { OrbitControls, Html, Stars, Line } from "@react-three/drei";
 import { EffectComposer, Bloom, Vignette, ChromaticAberration } from "@react-three/postprocessing";
 import { BlendFunction } from "postprocessing";
 import * as THREE from "three";
@@ -163,7 +163,7 @@ function ThermVolume({ ramp, activeDepth, depths }) {
   });
 }
 
-/* ---------------- Mesoscale eddies ---------------- */
+/* ---------------- Mesoscale eddies (warm=CW, cold=CCW) ---------------- */
 function Eddy({ pos, size, color, speed, dir }) {
   const ref = useRef();
   useFrame((s) => {
@@ -180,18 +180,40 @@ function Eddy({ pos, size, color, speed, dir }) {
     </mesh>
   );
 }
-function Eddies({ ramp }) {
-  const eddies = useMemo(() => {
-    const specs = [
-      [-18, -6, -8, 12], [16, -10, 6, 15], [-4, -14, 10, 10],
-      [22, -4, -10, 9], [-24, -8, 8, 11], [6, -18, -6, 13],
-    ];
-    return specs.map((e, i) => {
-      const [r, g, b] = sampleRamp(0.35 + (i % 3) * 0.2, ramp);
-      return { pos: [e[0], e[1], e[2]], size: e[3], color: `rgb(${r},${g},${b})`, speed: 0.15 + (i % 3) * 0.08, dir: i % 2 ? 1 : -1 };
-    });
-  }, [ramp]);
-  return eddies.map((e, i) => <Eddy key={i} {...e} />);
+function Eddies() {
+  // [x, y, z, size, core]  warm-core spins clockwise, cold-core anti-clockwise
+  const specs = [
+    [-18, -6, -8, 12, "warm"], [16, -10, 6, 15, "cold"], [-4, -14, 10, 10, "warm"],
+    [22, -4, -10, 9, "cold"], [-24, -8, 8, 11, "cold"], [6, -18, -6, 13, "warm"],
+  ];
+  return specs.map((e, i) => {
+    const warm = e[4] === "warm";
+    return (
+      <Eddy key={i} pos={[e[0], e[1], e[2]]} size={e[3]}
+        color={warm ? "#ff8a3d" : "#3fd8ff"}
+        speed={0.18 + (i % 3) * 0.06}
+        dir={warm ? 1 : -1} />
+    );
+  });
+}
+
+/* ---------------- ARGO drift trajectory trails ---------------- */
+function TrailLine({ f }) {
+  const points = useMemo(() => {
+    const bx = lonToX(f.lon), bz = latToZ(f.lat);
+    const arr = [];
+    for (let i = 0; i < 9; i++) {
+      const a = i / 8;
+      const hx = Math.sin(i * 1.3 + f.lon) * 3.2 * (1 - a);
+      const hz = Math.cos(i * 1.7 + f.lat) * 3.2 * (1 - a);
+      arr.push([bx + hx, 0.5 - i * 0.06, bz + hz]);
+    }
+    return arr;
+  }, [f.id]);
+  return <Line points={points} color="#5eead4" lineWidth={1.6} transparent opacity={0.55} dashed dashScale={2} />;
+}
+function Trails({ floats }) {
+  return floats.map((f) => <TrailLine key={f.id} f={f} />);
 }
 
 /* ---------------- Active depth plane ---------------- */
@@ -271,15 +293,44 @@ function ArgoOrb({ f, ramp, selected, onSelect }) {
   );
 }
 
-function CameraDrift() {
-  useFrame((s) => {
+function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+function Rig({ diveSignal, depths, onDepthChange, controlsRef }) {
+  const { camera } = useThree();
+  const dive = useRef({ active: false, t: 0, lastIdx: -1 });
+  useEffect(() => {
+    if (diveSignal > 0) {
+      dive.current = { active: true, t: 0, lastIdx: -1 };
+      if (controlsRef.current) controlsRef.current.enabled = false;
+    }
+  }, [diveSignal, controlsRef]);
+  useFrame((s, dt) => {
+    if (dive.current.active) {
+      dive.current.t += dt / 4.5;
+      const raw = dive.current.t;
+      // down then back up
+      const p = raw <= 1 ? raw : Math.max(0, 2 - raw);
+      const e = easeInOut(Math.min(1, raw <= 1 ? raw : 1));
+      const y = THREE.MathUtils.lerp(11, -21, p);
+      camera.position.set(camera.position.x * 0.96, y, THREE.MathUtils.lerp(52, 34, p));
+      camera.lookAt(0, y - 5, 0);
+      const idx = Math.round(easeInOut(Math.min(1, p)) * (depths.length - 1));
+      if (idx !== dive.current.lastIdx) { dive.current.lastIdx = idx; onDepthChange(idx); }
+      if (raw >= 2) {
+        dive.current.active = false;
+        if (controlsRef.current) controlsRef.current.enabled = true;
+      }
+      return;
+    }
+    // idle cinematic drift
     const t = s.clock.elapsedTime * 0.04;
-    s.camera.position.x += (Math.sin(t) * 6 - s.camera.position.x) * 0.008;
+    camera.position.x += (Math.sin(t) * 6 - camera.position.x) * 0.006;
   });
   return null;
 }
 
-export default function OceanScene({ floats, depths, activeDepth, ramp, bias, phase, freq, selectedId, onSelect }) {
+export default function OceanScene({ floats, depths, activeDepth, ramp, bias, phase, freq, selectedId, onSelect, diveSignal = 0, onDepthChange = () => {}, showTrails = true, showEddies = true }) {
+  const controlsRef = useRef();
   return (
     <Canvas camera={{ position: [0, 9, 50], fov: 50 }} dpr={[1, 1.7]} data-testid="explorer-3d-canvas" gl={{ antialias: true }}>
       <color attach="background" args={["#03060f"]} />
@@ -290,15 +341,16 @@ export default function OceanScene({ floats, depths, activeDepth, ramp, bias, ph
       <pointLight position={[-26, FLOOR + 6, -14]} intensity={180} color="#ff7a2f" distance={140} />
       <pointLight position={[24, FLOOR + 6, 14]} intensity={150} color="#ffb347" distance={140} />
       <Stars radius={150} depth={70} count={1500} factor={3.5} fade speed={0.4} />
-      <CameraDrift />
+      <Rig diveSignal={diveSignal} depths={depths} onDepthChange={onDepthChange} controlsRef={controlsRef} />
       <OceanSurface ramp={ramp} bias={bias} phase={phase} freq={freq} />
       <ThermVolume ramp={ramp} activeDepth={activeDepth} depths={depths} />
-      <Eddies ramp={ramp} />
+      {showEddies && <Eddies />}
+      {showTrails && <Trails floats={floats} />}
       <DepthPlane activeDepth={activeDepth} />
       <Seabed />
       <Plankton />
       {floats.map((f) => <ArgoOrb key={f.id} f={f} ramp={ramp} selected={selectedId === f.id} onSelect={onSelect} />)}
-      <OrbitControls enablePan={false} minDistance={24} maxDistance={120} maxPolarAngle={Math.PI / 1.85} target={[0, -8, 0]} />
+      <OrbitControls ref={controlsRef} enablePan={false} minDistance={24} maxDistance={120} maxPolarAngle={Math.PI / 1.85} target={[0, -8, 0]} />
       <EffectComposer>
         <Bloom intensity={1.15} luminanceThreshold={0.18} luminanceSmoothing={0.9} mipmapBlur radius={0.7} />
         <ChromaticAberration blendFunction={BlendFunction.NORMAL} offset={[0.0006, 0.0009]} />

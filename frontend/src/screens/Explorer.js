@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { ChevronLeft, ChevronUp, ChevronDown, Database, Layers as LayersIcon, Radio, ArrowUpRight, Sun, Camera, MousePointerClick, Waves, Play, Pause } from "lucide-react";
+import { ChevronLeft, ChevronUp, ChevronDown, Database, Layers as LayersIcon, Radio, ArrowUpRight, Sun, Camera, MousePointerClick, Waves, Play, Pause, ChevronsDown, Columns2, Rewind } from "lucide-react";
 import { toast } from "sonner";
 import OceanScene from "@/three/OceanScene";
 import Legend from "@/components/Legend";
@@ -10,8 +10,10 @@ const VAR_FREQ = { sst: 6, sss: 10, ssh: 4, ucur: 14, uwind: 8 };
 
 export default function Explorer({ config, floats, dataset, setDataset, variable, setVariable, depthIndex, setDepthIndex, zone, setZone, obsDate, setObsDate, onBack, onSelectFloat }) {
   const [tab, setTab] = useState("explorer");
-  const [layers, setLayers] = useState({ isotherms: true, seabed: true, uncertainty: false });
+  const [layers, setLayers] = useState({ isotherms: true, eddies: true, trails: true });
   const [playing, setPlaying] = useState(false);
+  const [diveSignal, setDiveSignal] = useState(0);
+  const [compare, setCompare] = useState(false);
   const depths = config.depthLayers;
   const dates = config.observationDates;
   const varObj = config.variables.find((v) => v.key === variable);
@@ -34,11 +36,11 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
     return () => clearInterval(timer.current);
   }, [playing, dates, setObsDate]);
 
-  const bias = useMemo(() => {
-    const dBias = { ai: 0.14, glorys: 0.22, satellite: 0.08 }[dataset] ?? 0.14;
-    const vBias = { sst: 0, sss: -0.05, ssh: 0.05, ucur: -0.1, uwind: 0.1 }[variable] ?? 0;
-    return dBias + vBias;
-  }, [dataset, variable]);
+  const vBias = { sst: 0, sss: -0.05, ssh: 0.05, ucur: -0.1, uwind: 0.1 }[variable] ?? 0;
+  const aiBias = 0.14 + vBias;
+  const glorysBias = 0.22 + vBias;
+  const satBias = 0.08 + vBias;
+  const bias = ({ ai: aiBias, glorys: glorysBias, satellite: satBias })[dataset] ?? aiBias;
 
   const dive = (dir) => setDepthIndex((i) => Math.max(0, Math.min(depths.length - 1, i + dir)));
 
@@ -50,9 +52,23 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
       data-testid="explorer-screen"
     >
       <div className={`absolute inset-0 bg-gradient-to-b ${ZONE_TINT[zone]} to-transparent pointer-events-none z-[1]`} />
-      <div className="absolute inset-0 z-0">
-        <OceanScene floats={floats} depths={depths} activeDepth={activeDepth} ramp={fieldRamp} bias={bias} phase={phase} freq={freq} selectedId={null} onSelect={onSelectFloat} />
-      </div>
+      {compare ? (
+        <div className="absolute inset-0 z-0 flex" data-testid="compare-view">
+          <div className="relative w-1/2 h-full border-r border-cyan-400/40" data-testid="compare-view-ai">
+            <OceanScene floats={floats} depths={depths} activeDepth={activeDepth} ramp={fieldRamp} bias={aiBias} phase={phase} freq={freq} selectedId={null} onSelect={onSelectFloat} showEddies={layers.eddies} showTrails={layers.trails} />
+            <span className="absolute top-16 left-1/2 -translate-x-1/2 hud-panel rounded-sm px-3 py-1 font-mono text-[10px] text-cyan-300 uppercase tracking-widest">AI Reconstruction</span>
+          </div>
+          <div className="relative w-1/2 h-full" data-testid="compare-view-glorys">
+            <OceanScene floats={floats} depths={depths} activeDepth={activeDepth} ramp={fieldRamp} bias={glorysBias} phase={phase} freq={freq} selectedId={null} onSelect={onSelectFloat} showEddies={layers.eddies} showTrails={layers.trails} />
+            <span className="absolute top-16 left-1/2 -translate-x-1/2 hud-panel rounded-sm px-3 py-1 font-mono text-[10px] text-indigo-300 uppercase tracking-widest">GLORYS Reference</span>
+          </div>
+        </div>
+      ) : (
+        <div className="absolute inset-0 z-0">
+          <OceanScene floats={floats} depths={depths} activeDepth={activeDepth} ramp={fieldRamp} bias={bias} phase={phase} freq={freq} selectedId={null} onSelect={onSelectFloat}
+            diveSignal={diveSignal} onDepthChange={setDepthIndex} showEddies={layers.eddies} showTrails={layers.trails} />
+        </div>
+      )}
 
       {/* Top bar */}
       <div className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-5 py-3">
@@ -75,6 +91,10 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
           ))}
         </div>
         <div className="flex items-center gap-2">
+          <button data-testid="btn-dive" onClick={() => setDiveSignal((n) => n + 1)} disabled={compare}
+            className="hud-panel glass-hover rounded-sm px-3 py-2 flex items-center gap-1.5 text-xs font-mono text-cyan-300 disabled:opacity-40"><ChevronsDown size={13} /> Fly-Through</button>
+          <button data-testid="btn-compare" onClick={() => setCompare((c) => !c)}
+            className={`hud-panel glass-hover rounded-sm px-3 py-2 flex items-center gap-1.5 text-xs font-mono ${compare ? "text-slate-900 bg-cyan-500 border-cyan-400" : "text-cyan-300"}`}><Columns2 size={13} /> Compare</button>
           <div className="hud-panel rounded-sm px-3 py-2 flex items-center gap-2 font-mono text-[11px] text-amber-300"><Sun size={13} /> {obsDate}</div>
           <button data-testid="btn-capture" onClick={() => toast.success("Frame captured to workspace")} className="hud-panel glass-hover rounded-sm px-3 py-2 flex items-center gap-1.5 text-xs font-mono text-cyan-300"><Camera size={13} /> Capture</button>
         </div>
@@ -111,7 +131,7 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
         </div>
         <div className="hud-panel rounded-sm p-3">
           <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400 mb-2 flex items-center gap-1.5"><LayersIcon size={12} className="text-cyan-400" /> Layers</p>
-          {[["isotherms", "Isotherm Volume"], ["seabed", "Bathymetry Mesh"], ["uncertainty", "Uncertainty Bounds"]].map(([k, l]) => (
+          {[["isotherms", "Isotherm Volume"], ["eddies", "Mesoscale Eddies"], ["trails", "ARGO Trajectories"]].map(([k, l]) => (
             <label key={k} data-testid={`layer-toggle-${k}`} onClick={() => setLayers((s) => ({ ...s, [k]: !s[k] }))}
               className="flex items-center justify-between py-1.5 cursor-pointer glass-hover">
               <span className="text-xs text-slate-300">{l}</span>
@@ -120,6 +140,10 @@ export default function Explorer({ config, floats, dataset, setDataset, variable
               </span>
             </label>
           ))}
+          <div className="mt-2 pt-2 border-t border-slate-700/60 space-y-1">
+            <div className="flex items-center gap-2 text-[9px] font-mono text-slate-400"><span className="w-2 h-2 rounded-full bg-[#ff8a3d]" /> Warm-core eddy · clockwise ↻</div>
+            <div className="flex items-center gap-2 text-[9px] font-mono text-slate-400"><span className="w-2 h-2 rounded-full bg-[#3fd8ff]" /> Cold-core eddy · anti-clockwise ↺</div>
+          </div>
         </div>
         <div className="hud-panel rounded-sm p-3">
           <div className="flex items-center justify-between mb-2">
