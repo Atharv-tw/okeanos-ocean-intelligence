@@ -1,6 +1,9 @@
 import { useEffect, useState, useCallback } from "react";
 import "@/App.css";
 import { AnimatePresence } from "framer-motion";
+import { StoreProvider } from "@/state/store";
+import Splash from "@/components/Splash";
+import OceanExperience from "@/components/OceanExperience";
 import { Toaster } from "sonner";
 import { fetchConfig, fetchFloats } from "@/lib/api";
 import LandingMap from "@/screens/LandingMap";
@@ -16,6 +19,14 @@ export default function App() {
   const [entry, setEntry] = useState(null);
   const [selectedFloatId, setSelectedFloatId] = useState(null);
   const [showOnboarding, setShowOnboarding] = useState(true);
+
+  const [booted, setBooted] = useState(false);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setReady(true), 2200);
+    return () => clearTimeout(t);
+  }, []);
 
   // Shared visualization state
   const [dataset, setDataset] = useState("ai");
@@ -64,31 +75,45 @@ export default function App() {
   };
 
   return (
-    <div className="App bg-[#030712]">
-      <Toaster theme="dark" position="bottom-right" richColors />
-      <AnimatePresence mode="wait">
-        {screen === "landing" && (
-          <LandingMap key="landing" {...shared} onEnter={goExplorer} />
+    <StoreProvider>
+      <div className="App bg-[#030712] w-screen h-screen relative overflow-hidden">
+        {!booted ? (
+          <Splash ready={ready} onEnter={() => { setBooted(true); setScreen("ocean"); }} />
+        ) : (
+          <>
+            <Toaster theme="dark" position="bottom-right" richColors />
+            <AnimatePresence mode="wait">
+              {screen === "ocean" && (
+                <div key="ocean" className="w-full h-full relative">
+                   <OceanExperience active={booted} />
+                   <button onClick={() => setScreen("landing")} className="absolute top-4 left-4 z-50 bg-white/10 text-white px-4 py-2 rounded text-xs">Old UI</button>
+                </div>
+              )}
+              {screen === "landing" && (
+                <LandingMap key="landing" {...shared} onEnter={goExplorer} />
+              )}
+              {screen === "explorer" && (
+                <Explorer
+                  key="explorer"
+                  {...shared}
+                  entry={entry}
+                  onBack={() => setScreen("landing")}
+                  onSelectFloat={goCuboid}
+                />
+              )}
+              {screen === "cuboid" && (
+                <CuboidAnalyzer
+                  key="cuboid"
+                  {...shared}
+                  floatId={selectedFloatId}
+                  onBack={() => setScreen("explorer")}
+                />
+              )}
+            </AnimatePresence>
+            {showOnboarding && <Onboarding onClose={() => setShowOnboarding(false)} />}
+          </>
         )}
-        {screen === "explorer" && (
-          <Explorer
-            key="explorer"
-            {...shared}
-            entry={entry}
-            onBack={() => setScreen("landing")}
-            onSelectFloat={goCuboid}
-          />
-        )}
-        {screen === "cuboid" && (
-          <CuboidAnalyzer
-            key="cuboid"
-            {...shared}
-            floatId={selectedFloatId}
-            onBack={() => setScreen("explorer")}
-          />
-        )}
-      </AnimatePresence>
-      {showOnboarding && <Onboarding onClose={() => setShowOnboarding(false)} />}
-    </div>
+      </div>
+    </StoreProvider>
   );
 }
