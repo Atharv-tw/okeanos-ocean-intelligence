@@ -173,18 +173,27 @@ GLORYS at depth, which is circular however good the numbers look.
 Hyperparameters are identical to the Stage A run on purpose. The inputs change;
 nothing else does, so the difference is attributable.
 
-What it has to clear, on the same targets and the same 731-day split:
+What it has to clear - **baselines re-fitted on these same seven channels**,
+val 2020-21, full 731-day split:
 
 | model | below-surface | thermocline |
 |---|---:|---:|
 | climatology | 0.951 | 1.463 |
-| ridge | 0.819 | 1.240 |
-| gradient boosting | 0.592 | 0.916 |
-| U-Net, Stage A | 0.589 | 0.884 |
+| ridge | 0.871 | 1.245 |
+| gradient boosting | 0.689 | 1.009 |
+| U-Net (GTX 1650, fp32) | 0.688 | 0.988 |
 
-**Stage B is not expected to beat Stage A.** Stage A's inputs come from the same
-model as its targets, so it has an unfair advantage that is precisely the reason
-it cannot be submitted. A Stage B number close to it is a good result.""",
+**Do not compare against the Stage A baselines** - ridge 0.819, gradient
+boosting 0.592. Those were fitted on GLORYS surface fields, which contain the
+target's own surface level, so 0 m is a pointwise copy that no satellite
+product offers. Scoring a Stage B model against them compares models on
+unequal information.
+
+**What this run is for.** Stage B has only trained on a GTX 1650 in fp32, since
+the cuDNN fp16 defect on that card forces the fallback, while every other
+trained model in this project came off a T4 in fp16. This removes that confound
+from the Stage A / Stage B comparison. It is not expected to move the number
+much - AMP against fp32 is usually well under 1%.""",
     "runs": [
         ("Prove the loop on seven channels. Passes locally at 1.316 -> 0.125.",
          ["--config", "configs/stage_b.yaml", "--out-dir",
