@@ -394,16 +394,38 @@ puts the low-rate phase where the useful window is.
 truncates it; this changes the trajectory. Both are worth knowing, and
 conflating them in a write-up would misattribute whatever is found.
 
-### 6.5 Winds cannot be cross-checked
+### 6.5 The Stage A → Stage B gap has a device confound
+*open · a T4 Stage B run closes it*
+
+Stage B costs about 17% against Stage A on every model, and the natural reading
+is that this is the price of inputs that do not come from the target's own
+model. That is very probably right, but it is not the only thing that changed:
+
+| | device | precision |
+|---|---|---|
+| Stage A U-Net, arms B and C | Kaggle T4 | fp16 (AMP usable) |
+| **Stage B U-Net** | **GTX 1650** | **fp32** (AMP fell back) |
+| every baseline, both stages | CPU | — |
+
+AMP against fp32 typically moves a final metric by well under 1%, so a 17%
+effect is overwhelmingly the inputs. But the attribution is not airtight and
+should not be stated as though it were.
+
+**The Stage B table itself is unaffected** — all four models ran on this
+machine, and the three baselines are scikit-learn, where precision is not in
+question. The comparison that matters for the submission is internally clean;
+it is only the cross-stage number that carries the confound.
+
+### 6.6 Winds cannot be cross-checked
 GLORYS carries no winds, so `uwnd`/`vwnd` are the only Stage B channels with no
 counterpart already on the target grid. They are verified for coverage and
 plausibility only.
 
-### 6.6 Gap 2 — ARGO validation — has not started
+### 6.7 Gap 2 — ARGO validation — has not started
 Owned by Yash. The PS asks for it twice. Until it exists, the model has never
 been compared against a real measurement. `TRACK_E_ARGO.md`.
 
-### 6.7 `docs/NEW PS.md` is a raw paste
+### 6.8 `docs/NEW PS.md` is a raw paste
 Superseded by `PROBLEM_STATEMENT.md`. Harmless, but it is a second copy of the
 PS and copies drift.
 
