@@ -53,7 +53,7 @@ def argo_all():
     return keys, arr, alat, alon
 
 
-def monthly(arr_of_year, data_dir: Path, years: list[int], loader):
+def monthly(data_dir: Path, years: list[int], loader):
     """Monthly means for `years`, one year at a time to bound memory."""
     keys, blocks = [], []
     for y in years:
@@ -88,7 +88,7 @@ def main() -> int:
     mask = aggregate_to_argo(raw[None, None], alat, alon)[0, 0] > 0.5
 
     # --- GLORYS, the ceiling -------------------------------------------
-    gkeys, garr = monthly(None, data, years,
+    gkeys, garr = monthly(data, years,
                           lambda y: np.load(data / f"Y_{y}.npy", mmap_mode="r"))
     common = np.intersect1d(akeys, gkeys)
     if not len(common):
@@ -109,7 +109,7 @@ def main() -> int:
     clim = fit(np.concatenate([np.asarray(y[::4]) for y in Ys]),
                np.concatenate([t[::4] for t in ts]))
     del Ys, ts
-    ckeys, carr = monthly(None, data, years,
+    ckeys, carr = monthly(data, years,
                           lambda y: predict(clim, np.load(data / f"t_{y}.npy")))
     c = aggregate_to_argo(carr[np.searchsorted(ckeys, common)], alat, alon)
     rows["Climatology (floor)"] = evaluate(c, a, mask)
@@ -127,14 +127,16 @@ def main() -> int:
         out = []
         with torch.no_grad():
             for i in range(0, len(X), 16):
-                # Land is NaN and NaN spreads through every convolution it
-                # touches; the dataset fills it with zeros for that reason.
-                raw_x = np.nan_to_num(np.asarray(X[i:i + 16], dtype="float32"))
-                xn = norm.normalize_x(torch.from_numpy(raw_x)).to(dev)
+                # prepare_x, not nan_to_num-then-normalise. Filling before
+                # normalising puts raw 0 degC into land, which lands about
+                # fourteen standard deviations out for SST, where training
+                # showed the model the channel mean.
+                raw_x = np.asarray(X[i:i + 16], dtype="float32")
+                xn = torch.as_tensor(norm.prepare_x(raw_x)).to(dev)
                 out.append(norm.denormalize_y(model(xn).cpu()).numpy())
         return np.concatenate(out)
 
-    ukeys, uarr = monthly(None, data, years, predict_year)
+    ukeys, uarr = monthly(data, years, predict_year)
     u = aggregate_to_argo(uarr[np.searchsorted(ukeys, common)], alat, alon)
     rows["U-Net (Stage B)"] = evaluate(u, a, mask)
 
@@ -144,6 +146,7 @@ def main() -> int:
             "model": f"{name.split()[0].lower()}_vs_argo",
             "stage": "B",
             "variant": f"{name.split()[0].lower()}-vs-argo-contemporaneous",
+            "train_years": list(range(2010, 2020)),
             "eval_split": "val",
             "eval_years": years,
             "matched_months": int(len(common)),
