@@ -75,30 +75,6 @@ function TimeOfDayLights({ day }) {
   );
 }
 
-/** Underwater god-rays: additive translucent cones from the sun through the surface. */
-function GodRays({ day, visible }) {
-  const ref = useRef();
-  const sun = sunHeight(day);
-  useFrame(({ clock }) => {
-    if (!ref.current) return;
-    ref.current.material.opacity = 0.14 * sun * (0.7 + 0.3 * Math.sin(clock.elapsedTime * 0.6));
-    ref.current.rotation.z = Math.sin(clock.elapsedTime * 0.3) * 0.05;
-  });
-  if (!visible || sun < 0.15) return null;
-  return (
-    <mesh ref={ref} position={[30, -8, -12]}>
-      <coneGeometry args={[18, 60, 24, 1, true]} />
-      <meshBasicMaterial
-        color="#e8f6ff"
-        transparent
-        opacity={0.1}
-        blending={THREE.AdditiveBlending}
-        depthWrite={false}
-        side={THREE.DoubleSide}
-      />
-    </mesh>
-  );
-}
 
 function DiveCameraRig() {
   const { state } = useStore();
@@ -160,7 +136,6 @@ export default function OceanScene({ meta }) {
       <SkyDome day={state.day} />
 
       <TimeOfDayLights day={state.day} />
-      <GodRays day={state.day} visible={state.showGodRays} />
 
       {sunHeight(state.day) < 0.3 && (
         <Stars radius={200} depth={80} count={1400} factor={3} fade speed={0.5} />
