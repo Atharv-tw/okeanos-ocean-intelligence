@@ -5,14 +5,11 @@ import { toast } from "sonner";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend as RLegend, ScatterChart, Scatter, ReferenceLine, BarChart, Bar, Cell } from "recharts";
 import DepthCuboid from "@/three/DepthCuboid";
 import { fetchFloat } from "@/lib/api";
-import { sampleColor, normalize, PALETTES } from "@/lib/palette";
-import { useStore } from "@/state/store";
+import { rampColor, tempToNorm } from "@/lib/colormap";
 
 const AXIS = { fontSize: 10, fontFamily: "JetBrains Mono", fill: "#64748b" };
 
-export default function CuboidAnalyzer({ floatId, onBack }) {
-  const { state } = useStore();
-  const ramp = state.paletteName || "thermal";
+export default function CuboidAnalyzer({ floatId, ramp, onBack }) {
   const [data, setData] = useState(null);
   const [active, setActive] = useState(0);
 
@@ -98,7 +95,7 @@ export default function CuboidAnalyzer({ floatId, onBack }) {
           <div className="hud-panel rounded-sm p-3" data-testid="active-layer-panel">
             <div className="flex items-center justify-between mb-2">
               <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400 flex items-center gap-1.5"><Thermometer size={12} className="text-cyan-400" /> Active Layer</p>
-              <span className="font-mono text-xs px-2 py-0.5 rounded-sm" style={{ background: `rgb(${sampleColor(normalize(layer.ai, 0, 32), PALETTES[ramp] || PALETTES.thermal).join(",")})`, color: "#04121f" }}>{layer.depth} m band</span>
+              <span className="font-mono text-xs px-2 py-0.5 rounded-sm" style={{ background: rampColor(tempToNorm(layer.ai), ramp), color: "#04121f" }}>{layer.depth} m band</span>
             </div>
             <div className="grid grid-cols-4 gap-2">
               <Stat label="AI Recon" value={`${layer.ai.toFixed(2)}°`} tone="text-cyan-300" />
