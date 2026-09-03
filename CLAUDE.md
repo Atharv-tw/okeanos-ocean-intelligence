@@ -37,11 +37,11 @@ See the end of `PROBLEM_STATEMENT.md`.
 Each is a PS phrase that a plausible-looking implementation violates without
 ever raising an error:
 
-1. **"using only surface satellite observations"** — a reanalysis is not a
-   satellite observation, and Stage A is GLORYS predicting GLORYS. **Data now
-   exists**: all five products, all 13 years, harmonised and verified against
-   GLORYS (`RESEARCH_LOG.md` §3.10). Nothing has been *trained* on it yet, so
-   every number in `reports/` is still Stage A and still unsubmittable.
+1. **"using only surface satellite observations"** — **closed.** All five
+   products, all 13 years, harmonised and verified against the GLORYS channels
+   already on the grid (`RESEARCH_LOG.md` §3.10), and the network plus all
+   three baselines have been trained and scored on them. `reports/` is now a
+   Stage B table and says so at the top.
 2. **"validation framework using independent ARGO observations"** — held-out
    years of the training target are not independent observations. The PS asks
    for this twice. No `validate_argo.py` exists. Track E, **owned by Yash**,
@@ -60,12 +60,15 @@ been compared against an observation.
 is authoritative and regenerates from `python -m okeanos.report`. Two things
 about the current state that are worth carrying in your head:
 
-- **The network and gradient boosting are tied below the surface.** The margin
-  is ~0.5% and the validation curve moves more than that between adjacent
-  epochs. The network's real advantage is in the **thermocline**, ~3.5%, seen
-  independently on two different builds of the targets.
-- **Everything is Stage A** — five channels, GLORYS predicting GLORYS — and
-  cannot be presented as a result.
+- **The network and gradient boosting are tied below the surface**, on both
+  stages: 0.589 vs 0.592 on Stage A, 0.688 vs 0.689 on Stage B. Both margins
+  are smaller than the validation curve's movement between adjacent epochs. The
+  network's real advantage is in the **thermocline** — 3.5% then, 2.1% now.
+  Two independent input sets agreeing is what makes it a finding rather than an
+  anecdote.
+- **Quote Stage B, never Stage A.** Stage A's inputs come from the target's own
+  model, so 0 m is a pointwise copy and every per-cell model gets an unearned
+  advantage. Stage B costs ~17% and is the honest number.
 
 `docs/DECISIONS.md` §3.3 has the three embedding arms and what they measured.
 
