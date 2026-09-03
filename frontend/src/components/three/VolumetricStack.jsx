@@ -128,8 +128,74 @@ export default function VolumetricStack({ volume, state }) {
         );
       })}
 
+      <VerticalWall volume={volume} state={state} face="north" />
+      <VerticalWall volume={volume} state={state} face="east" />
     </group>
   );
 }
 
+function buildWallTexture(volume, palette, min, max, log, face) {
+  const { slices, nx, ny } = volume;
+  const across = face === "north" ? nx : ny;
+  const nDepth = slices.length;
+  // Interpolate to 60 rows for smooth vertical gradient
+  const outRows = 80;
+  const buf = new Uint8Array(across * outRows * 4);
+  const range = max - min || 1;
+  for (let r = 0; r < outRows; r++) {
+    const dF = (r / (outRows - 1)) * (nDepth - 1);
+    const d0 = Math.floor(dF);
+    const d1 = Math.min(nDepth - 1, d0 + 1);
+    const f = dF - d0;
+    for (let i = 0; i < across; i++) {
+      let v0, v1;
+      if (face === "north") {
+        v0 = slices[d0].data[ny - 1][i];
+        v1 = slices[d1].data[ny - 1][i];
+      } else {
+        v0 = slices[d0].data[i][nx - 1];
+        v1 = slices[d1].data[i][nx - 1];
+      }
+      const v = v0 * (1 - f) + v1 * f;
+      let t = (v - min) / range;
+      if (log) t = Math.log10(Math.max(1e-3, t * 9 + 1));
+      const [rr, gg, bb] = sampleColor(t, palette);
+      const idx = (r * across + i) * 4;
+      buf[idx] = rr;
+      buf[idx + 1] = gg;
+      buf[idx + 2] = bb;
+      buf[idx + 3] = 220;
+    }
+  }
+  const tex = new THREE.DataTexture(buf, across, outRows, THREE.RGBAFormat);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
 
+function VerticalWall({ volume, state, face }) {
+  const palette = PALETTES[state.paletteName] || PALETTES.thermal;
+  const tex = useMemo(
+    () => buildWallTexture(volume, palette, state.colorMin, state.colorMax, state.logScale, face),
+    [volume, palette, state.colorMin, state.colorMax, state.logScale, face],
+  );
+
+  const width = WORLD.x1 - WORLD.x0;
+  const depthSpan = 1000 * (state.verticalExaggeration / 1000) * 8;
+
+  if (face === "north") {
+    return (
+      <mesh position={[WORLD.x1 / 2, -depthSpan / 2, WORLD.z1]}>
+        <planeGeometry args={[width, depthSpan, 1, 1]} />
+        <meshBasicMaterial map={tex} transparent opacity={0.2} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
+      </mesh>
+    );
+  }
+  return (
+    <mesh position={[WORLD.x1, -depthSpan / 2, WORLD.z1 / 2]} rotation={[0, -Math.PI / 2, 0]}>
+      <planeGeometry args={[Math.abs(WORLD.z1), depthSpan, 1, 1]} />
+      <meshBasicMaterial map={tex} transparent opacity={0.2} depthWrite={false} toneMapped={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
+    </mesh>
+  );
+}
