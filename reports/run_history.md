@@ -35,3 +35,4 @@ are indistinguishable here.
 | 2026-09-03T01:48:40Z | gbm | B | gbm-stageB | 10 | 2020-2021 | 0.689 | 1.009 |
 | 2026-09-03T01:52:52Z | climatology | - | - | 10 | 2020-2021 | 0.951 | 1.463 |
 | 2026-09-03T01:57:42Z | climatology | B | climatology-stageB | 10 | 2020-2021 | 0.951 | 1.463 |
+| 2026-09-03T07:52:33Z | unet | B | unet-full | 10 | 2020-2021 | 0.688 | 0.976 |

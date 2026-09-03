@@ -207,7 +207,11 @@ much - AMP against fp32 is usually well under 1%.""",
 }
 
 SCHEDULE = {
-    "slug": "atharvtw/okeanos-schedule",
+    # Slug and title must agree: Kaggle derives the slug from the title and
+    # warns, then publishes at the title-derived URL - so a mismatched pair
+    # creates a kernel at an id the metadata does not name, and every later
+    # status or output call against the declared id returns 403.
+    "slug": "atharvtw/okeanos-schedule-experiment",
     "title": "okeanos schedule experiment",
     "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
     "channels": 7,
