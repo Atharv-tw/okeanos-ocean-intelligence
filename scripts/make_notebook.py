@@ -206,7 +206,56 @@ much - AMP against fp32 is usually well under 1%.""",
     ],
 }
 
-SPECS = {"arms": ARMS, "stage_b": STAGE_B}
+SCHEDULE = {
+    "slug": "atharvtw/okeanos-schedule",
+    "title": "okeanos schedule experiment",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - schedule experiment
+
+Five runs now bottom early and spend the rest of the budget getting worse:
+
+| run | best epoch of 60 |
+|---|---:|
+| Stage A, 768 ch, skips | 8 |
+| arm B, 32 ch, skips | 5 |
+| arm C, 32 ch, **no skips** | **24** |
+| Stage B, GTX 1650 fp32 | 5 |
+| Stage B, T4 fp16 | 6 |
+
+Three architectures, two input sets, two devices - all turning between 5 and 8
+except the one whose information bottleneck is load-bearing.
+
+**The hypothesis.** `epochs` is also `T_max` for `CosineAnnealingLR`, so a
+60-epoch schedule is still at 2.90e-4 of an initial 3.0e-4 when validation
+bottoms at epoch 6. The model reaches its best point before annealing has done
+anything, and never sees a low learning rate anywhere near the useful window.
+Annealing over 20 epochs puts that phase where the window is.
+
+**This is not early stopping.** Early stopping keeps the trajectory and
+truncates it; this changes the trajectory. They answer different questions.
+
+**Control:** the Stage B 60-epoch run on this same T4 - below-surface 0.688,
+thermocline 0.988, best epoch 6. Nothing moves here except `epochs`.
+
+**How to read the result.** Better than 0.688 means the schedule was costing us
+skill. The same means the budget was merely wasted, which is worth knowing but
+is a wall-clock finding rather than a modelling one. Worse means the long tail
+was doing something after all.""",
+    "runs": [
+        ("Prove the loop. Same seven channels, so this should pass as before.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/overfit_d", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("The run. 20 epochs, so about 18 minutes rather than 55.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_schedule", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20"]),
+    ],
+}
+
+SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE}
 
 
 def build(kind: str) -> Path:

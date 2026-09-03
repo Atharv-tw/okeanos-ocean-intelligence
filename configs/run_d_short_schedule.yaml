@@ -1,35 +1,51 @@
-# Schedule experiment - is the cosine annealed over the wrong horizon?
+# Schedule experiment, on Stage B - is the cosine annealed over the wrong
+# horizon?
 #
-# Every run so far bottoms early and then spends the rest of its budget getting
-# worse:
+# Five runs now bottom early and spend the rest of the budget getting worse:
 #
 #     Stage A, 768 ch, skips      best epoch  8 of 60
 #     arm B,    32 ch, skips      best epoch  5 of 60
 #     arm C,    32 ch, no skips   best epoch 24 of 60
-#     Stage B,  7 channels        best epoch  5 of 60
+#     Stage B, GTX 1650 fp32      best epoch  5 of 60
+#     Stage B, T4 fp16            best epoch  6 of 60
 #
-# Three architectures and two input sets, all turning between 5 and 8 except
-# the one with a load-bearing information bottleneck. That is a property of the
-# setup rather than a quirk of a run.
+# Three architectures, two input sets, two devices - all turning between 5 and 8
+# except the one whose information bottleneck is load-bearing. That is a
+# property of the setup, not a quirk of a run.
 #
-# The hypothesis this tests: `epochs` is also T_max for CosineAnnealingLR, so a
-# 60-epoch schedule is still at ~2.8e-4 when validation bottoms at epoch 5 - the
-# model reaches its best point while the learning rate is essentially untouched,
-# and never gets an annealed phase anywhere near it. Annealing over 20 epochs
-# puts the low-rate phase where the useful window actually is.
+# The hypothesis: `epochs` is also T_max for CosineAnnealingLR, so a 60-epoch
+# schedule is still at 2.90e-4 of an initial 3.0e-4 when validation bottoms at
+# epoch 6. The model reaches its best point before annealing has done anything,
+# and never sees a low learning rate anywhere near the useful window. Annealing
+# over 20 epochs puts that phase where the window actually is.
 #
-# This is NOT the same as early stopping. Early stopping keeps the same
-# trajectory and truncates it; this changes the trajectory. Both are worth
-# knowing and they are different experiments - do not conflate them when
-# reporting.
+# **This is not early stopping.** Early stopping keeps this trajectory and
+# truncates it; this changes the trajectory. Both are worth knowing and they
+# answer different questions - do not conflate them when reporting.
 #
-# Nothing else moves. Same data, dropout, weight decay, batch, seed and split.
+# The control is the Stage B 60-epoch run on the same T4. Nothing else moves:
+# same data, dropout, weight decay, batch, accumulation, seed and split.
+
+# Stage B - the configuration that can actually be submitted.
+#
+# Seven channels from five satellite products, with GLORYS kept only as the
+# training target. Everything measured before this is Stage A: GLORYS surface
+# fields predicting GLORYS at depth, which is circular and cannot be presented
+# as a result however good the numbers look.
+#
+# stage: B is checked, not decorative. resolve_stage() raises if the data on
+# disk has fewer than len(grid.INPUT_VARS) channels, so a run that silently
+# picked up the Stage A directory fails instead of recording itself as Stage B.
+#
+# Hyperparameters are deliberately identical to configs/default.yaml. The
+# Stage A -> Stage B change alters the inputs, and changing anything else at
+# the same time would make the difference unattributable.
 
 # Okeanos run configuration.
 # The grid itself is NOT configurable - it is fixed by the problem statement
 # and lives in src/okeanos/grid.py.
 
-stage: A          # A = GLORYS-derived inputs (bootstrap), B = real satellite inputs
+stage: B          # real satellite inputs; GLORYS is the target only
 
 data:
   # Which years are used is NOT set here. Training reads whatever years of a
@@ -38,7 +54,7 @@ data:
   # contradict the run - it used to say [2010, 2012] long after all thirteen
   # years had been ingested.
   raw_dir: data/raw
-  processed_dir: data/processed
+  processed_dir: data/processed_b
 
 model:
   arch: unet
