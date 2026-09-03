@@ -31,7 +31,7 @@ export default function OceanExperience({ active, onSelectFloat }) {
       {/* HUD overlays */}
       <HUDTopBar meta={meta} />
       {!state.simpleMode && <HUDLeftPanel meta={meta} />}
-      {!state.simpleMode && <HUDRightPanel meta={meta} />}
+      {!state.simpleMode && <HUDRightPanel meta={meta} onSelectFloat={onSelectFloat} />}
       <HUDDepthRail />
       <DepthReadout />
       <HUDTimeline meta={meta} />

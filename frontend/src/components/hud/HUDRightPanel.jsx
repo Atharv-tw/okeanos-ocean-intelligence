@@ -169,7 +169,7 @@ function AIAnalysisView() {
   );
 }
 
-export default function HUDRightPanel() {
+export default function HUDRightPanel({ meta, onSelectFloat }) {
   const { state, dispatch } = useStore();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -190,9 +190,9 @@ export default function HUDRightPanel() {
   return (
     <div
       data-testid="hud-right"
-      className="fixed right-5 top-24 bottom-28 w-[360px] z-40 flex flex-col gap-4 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="fixed right-5 top-24 bottom-28 w-[360px] z-40 flex flex-col gap-4 pointer-events-none overflow-y-auto hidden-scrollbar"
     >
-      <div className="hud-panel p-5">
+      <div className="hud-panel pointer-events-auto p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
             <div className="label-caps text-cyan-300/80">
@@ -243,20 +243,35 @@ export default function HUDRightPanel() {
               </div>
             </div>
 
-            <button
-              data-testid="btn-follow-argo"
-              onClick={() => {
-                if (state.followingObs) {
-                  dispatch({ type: "STOP_FOLLOW" });
-                } else {
-                  dispatch({ type: "START_FOLLOW", trajectory: profile.trajectory });
-                }
-              }}
-              className={`hud-btn w-full px-3 py-2.5 rounded-md text-[11px] uppercase tracking-widest font-bold flex items-center justify-center gap-2 ${state.followingObs ? "active" : ""}`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full" style={{ background: state.followingObs ? "#00f0ff" : "#94a3b8" }} />
-              {state.followingObs ? "Stop Following" : "Follow The Argo"}
-            </button>
+            <div className="flex gap-2">
+              <button
+                data-testid="btn-follow-argo"
+                onClick={() => {
+                  if (state.followingObs) {
+                    dispatch({ type: "STOP_FOLLOW" });
+                  } else {
+                    dispatch({ type: "START_FOLLOW", trajectory: profile.trajectory });
+                  }
+                }}
+                className={`hud-btn flex-1 px-3 py-2.5 rounded-md text-[11px] uppercase tracking-widest font-bold flex items-center justify-center gap-2 ${state.followingObs ? "active" : ""}`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ background: state.followingObs ? "#00f0ff" : "#94a3b8" }} />
+                {state.followingObs ? "Stop" : "Follow"}
+              </button>
+              <button
+                data-testid="btn-deep-analyze"
+                onClick={() => {
+                  if (onSelectFloat) {
+                    onSelectFloat(state.selectedObsId);
+                    dispatch({ type: "SET", payload: { selectedObsId: null } });
+                  }
+                }}
+                className="hud-btn flex-1 px-3 py-2.5 rounded-md text-[11px] uppercase tracking-widest font-bold flex items-center justify-center gap-2"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Analyze 3D
+              </button>
+            </div>
 
             <div className="pt-2">
               <div className="label-caps mb-2">Depth Profile · Temperature (°C)</div>
