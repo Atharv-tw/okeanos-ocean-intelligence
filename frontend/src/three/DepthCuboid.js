@@ -45,7 +45,7 @@ function Slab({ layer, i, active, onSelect, ramp }) {
 
 export default function DepthCuboid({ profile, activeIndex, onSelect, ramp }) {
   return (
-    <Canvas camera={{ position: [11, 2, 12], fov: 42 }} dpr={[1, 1.75]} data-testid="depth-cuboid-canvas">
+    <Canvas camera={{ position: [18, 3, 20], fov: 42 }} dpr={[1, 1.75]} data-testid="depth-cuboid-canvas">
       <color attach="background" args={["#050a17"]} />
       <ambientLight intensity={0.6} />
       <pointLight position={[10, 12, 10]} intensity={120} color="#00f2fe" distance={80} />
