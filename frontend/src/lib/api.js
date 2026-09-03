@@ -69,6 +69,12 @@ export async function fetchObservations({ day }) {
 }
 
 export async function fetchObservationProfile({ id, day }) {
+  const isGlider = id && id.includes("glider");
+  const type = isGlider ? "glider" : "argo";
+  const label = isGlider ? `Glider #${id.replace(/\\D/g, '') || '001'}` : `Argo Float #${id.replace(/\\D/g, '') || '001'}`;
+  const lat = isGlider ? 12.0 : 15.0;
+  const lon = isGlider ? 85.0 : 65.0;
+
   const profile = DEPTH_LEVELS.map(d => ({
     depth: d,
     observed: 25 - d/100 + Math.random(),
@@ -76,9 +82,9 @@ export async function fetchObservationProfile({ id, day }) {
     glorys: 25 - d/100 + 0.5
   }));
   return {
-    id, type: "argo", label: "Mock Obs", wmo: "12345", day,
-    position: { t: day, lat: 15.0, lon: 65.0 },
-    trajectory: [{ t: day, lat: 15.0, lon: 65.0 }],
+    id, type, label, wmo: "12345", day,
+    position: { t: day, lat, lon },
+    trajectory: [{ t: day, lat, lon }],
     profile
   };
 }
@@ -91,13 +97,17 @@ export async function fetchValidation({ day }) {
 }
 
 export async function fetchFloat(id) {
+  const isGlider = id && id.includes("glider");
+  const prefix = isGlider ? "GLIDER" : "ARGO";
+  const num = String(id).replace(/\\D/g, '') || '5900411';
+
   // Return dummy data since no backend is connected
   return {
     id,
-    name: `ARGO ${String(id).replace(/\D/g, '') || '5900411'}`,
-      sea: "Arabian Sea",
-      lat: 13.637,
-      lon: 57.144,
+    name: `${prefix} ${num}`,
+      sea: isGlider ? "Bay of Bengal" : "Arabian Sea",
+      lat: isGlider ? 12.0 : 13.637,
+      lon: isGlider ? 85.0 : 57.144,
       cycle: 64,
       deepestProfile: "1000m",
       overallRmse: 0.266,
