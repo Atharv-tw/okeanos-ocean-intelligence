@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from okeanos.evaluate import evaluate, report, save_curve
-from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, SPLITS
+from okeanos.grid import DEPTHS, INPUT_VARS, LAT, LON, N_DEPTH, SPLITS
 from okeanos.history import record
 from okeanos.log import get, human_time
 from okeanos.paths import results_dir
@@ -40,10 +40,22 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DATA = REPO_ROOT / "data" / "processed"
 RESULTS = results_dir()
 
-FEATURE_NAMES = [
-    "sst", "sss", "sla", "ucur", "vcur",
-    "lat", "lon", "sin_doy", "cos_doy",
-]
+EXTRA_FEATURES = ["lat", "lon", "sin_doy", "cos_doy"]
+
+
+def feature_names(n_channels: int) -> list[str]:
+    """Channel names plus the appended coordinates and harmonics.
+
+    Derived from the channel count rather than fixed, because the count is not
+    fixed: Stage A has 5 and Stage B has 7. A hardcoded list sized for Stage A
+    made `zip(..., strict=True)` raise on the first Stage B run - after every
+    metric had been computed and printed, but before any of them were written.
+    The strictness was right; the constant was not.
+    """
+    names = list(INPUT_VARS[:n_channels])
+    if n_channels > len(INPUT_VARS):
+        names += [f"ch{i}" for i in range(len(INPUT_VARS), n_channels)]
+    return names + EXTRA_FEATURES
 
 
 # --------------------------------------------------------------------------
@@ -185,7 +197,20 @@ def main() -> None:
     ap.add_argument("--alpha", type=float, default=1.0)
     ap.add_argument("--n-estimators", type=int, default=200)
     ap.add_argument("--max-depth", type=int, default=6)
+    ap.add_argument("--data-dir", type=Path, default=None,
+                    help="processed directory; default data/processed. "
+                         "Point at data/processed_b for the Stage B inputs.")
     args = ap.parse_args()
+
+    # Stage A and Stage B baselines are the same code over different
+    # inputs, and a row that does not say which is worse than no row:
+    # a Stage B network compared against Stage A baselines is exactly
+    # the unequal-information comparison CLAUDE.md forbids.
+    global DATA
+    if args.data_dir:
+        DATA = args.data_dir
+    stage = "B" if DATA.name.endswith("_b") else "A"
+    log.info("%s | data %s | stage %s", "baseline", DATA, stage)
 
     mask_p = DATA / "mask.npy"
     if not mask_p.exists():
@@ -204,7 +229,11 @@ def main() -> None:
              args.samples_per_day)
 
     t0 = time.time()
+    # The feature matrix is channels + lat + lon + two harmonics, so the
+    # channel count is recoverable from its width - and it differs by stage,
+    # which is exactly what a fixed FEATURE_NAMES list got wrong.
     F, T = sample_training_set(train_years, mask, args.samples_per_day)
+    n_channels = F.shape[1] - len(EXTRA_FEATURES)
     log.info("training matrix %s, targets %s (%.0f MB)",
              F.shape, T.shape, (F.nbytes + T.nbytes) / 1e6)
 
@@ -227,19 +256,27 @@ def main() -> None:
 
     meta = {
         "model": args.model,
+        # Which inputs these are. Computed since the beginning of main and, for
+        # one run, not actually recorded - which made a Stage B baseline
+        # indistinguishable from a Stage A one in history.jsonl, defeating the
+        # reason for adding --data-dir at all.
+        "stage": stage,
+        "variant": f"{args.model}-stage{stage}",
+        "data_dir": str(DATA),
         "train_years": train_years,
         "eval_split": args.eval_split,
         "eval_years": eval_years,
         "samples_per_day": args.samples_per_day,
         "n_training_rows": int(F.shape[0]),
-        "features": FEATURE_NAMES,
+        "features": feature_names(n_channels),
         "mean_rmse": res["rmse_mean"],
         "mean_corr": res["corr_mean"],
     }
     if args.model == "gbm":
         imp = np.mean([m.feature_importances_ for m in models], axis=0)
         meta["feature_importance"] = dict(
-            zip(FEATURE_NAMES, [float(v) for v in imp], strict=True))
+            zip(feature_names(n_channels), [float(v) for v in imp],
+                strict=True))
     with (RESULTS / f"baseline_{args.model}.json").open("w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
 

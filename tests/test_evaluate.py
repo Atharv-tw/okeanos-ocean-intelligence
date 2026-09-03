@@ -109,3 +109,25 @@ def test_thermocline_aggregate_covers_50_to_200m(truth):
     r = evaluate.evaluate(pred, truth)
     assert np.isclose(r["rmse_thermocline"], 2.0, atol=1e-4)
     assert r["rmse_mean_sub"] < r["rmse_thermocline"]
+
+
+def test_regression_feature_names_follow_the_channel_count():
+    """A fixed list sized for Stage A killed the first Stage B run.
+
+    zip(..., strict=True) raised after every metric had been computed and
+    printed but before any was written, so the run appeared to succeed in the
+    log and left no record at all. The strictness was correct; the constant was
+    not.
+    """
+    from okeanos.baselines.regression import EXTRA_FEATURES, feature_names
+    from okeanos.grid import INPUT_VARS
+
+    five = feature_names(5)
+    seven = feature_names(7)
+    assert len(five) == 5 + len(EXTRA_FEATURES)
+    assert len(seven) == len(INPUT_VARS) + len(EXTRA_FEATURES)
+    assert seven[:len(INPUT_VARS)] == list(INPUT_VARS)
+    assert "uwnd" in seven and "uwnd" not in five
+    # a count beyond the known channels must still produce matching lengths,
+    # rather than raising somewhere far from the cause
+    assert len(feature_names(9)) == 9 + len(EXTRA_FEATURES)

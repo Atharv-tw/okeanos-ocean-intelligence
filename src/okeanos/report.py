@@ -250,11 +250,36 @@ def write_baseline_report() -> bool:
     bias_figure(found, REPORTS / "bias_by_depth.png")
 
     stem_of = dict(MODELS)
+
+    # Which stage produced this table. A Stage A number and a Stage B number
+    # differ by roughly 17% and are not comparable, so a table that does not
+    # say which it is invites exactly the wrong reading - and both stages write
+    # to the same results/ files, so the answer is not inferable from the
+    # filenames.
+    stages = {(_meta(stem_of[lab]) or {}).get("stage") for lab, _ in found}
+    stages.discard(None)
+    if stages == {"B"}:
+        provenance = ("**Stage B** - seven channels from five satellite products, "
+                      "with GLORYS as the training target only. This is the "
+                      "configuration the problem statement asks for.")
+    elif stages == {"A"}:
+        provenance = ("**Stage A** - GLORYS surface fields predicting GLORYS at "
+                      "depth. Circular, and **not presentable as a result**; it "
+                      "exists to prove the pipeline.")
+    elif stages:
+        provenance = ("**MIXED STAGES - do not quote this table.** It contains "
+                      f"{', '.join(sorted(stages))}, which differ by roughly 17% "
+                      "and are not comparable. Re-run every model on one stage.")
+    else:
+        provenance = "Stage not recorded - re-run the models to label them."
+
     lines = [
         "# Baseline comparison",
         "",
         "Subsurface temperature reconstruction for the North Indian Ocean",
         "(5-30 N, 45-105 E, 0.25 deg, daily), scored out-of-sample.",
+        "",
+        provenance,
         "",
         "## How to read these numbers",
         "",
@@ -480,15 +505,15 @@ def write_progression_report() -> bool:
         "The **variant** column matters as much as the model name: three runs",
         "recorded as `unet` can differ in their bottleneck, and without it they",
         "are indistinguishable here.", "",
-        "| Recorded (UTC) | Model | Variant | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
-        "|---|---|---|---:|---|---:|---:|",
+        "| Recorded (UTC) | Model | Stage | Variant | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
+        "|---|---|---|---|---:|---|---:|---:|",
     ]
     for r in rows:
         ev = r.get("eval_years") or []
         span = f"{ev[0]}-{ev[-1]}" if ev else "?"
         lines.append(
             f"| {r.get('recorded_at', '?')} | {r['model']} | "
-            f"{r.get('variant', '-')} | "
+            f"{r.get('stage') or '-'} | {r.get('variant') or '-'} | "
             f"{r.get('n_train_years', 0)} | {span} | "
             f"{r.get('rmse_mean_sub', float('nan')):.3f} | "
             f"{r.get('rmse_thermocline', float('nan')):.3f} |")
