@@ -1,11 +1,15 @@
-"""The ceiling: how far the training target itself is from ARGO floats.
+"""How far the training target itself is from ARGO floats.
 
-This is the most valuable single number in the project, and it needs no model.
-Our network is trained to reproduce GLORYS. If GLORYS is X from what floats
-actually measured at 100 m, then no model trained on GLORYS is closer than X at
-100 m, however good it gets. It converts a free-floating "0.688 degC" into
-"0.688 against a target that is itself X from reality", which is what a
-scientific claim looks like.
+A reference point, and it needs no model. It converts a free-floating
+"0.688 degC" into "0.688 against a target that is itself X from reality",
+which is what a scientific claim looks like.
+
+**It is not a ceiling, though this file used to say so.** The argument was that
+a model trained on GLORYS cannot be closer to ARGO than GLORYS is. That is
+false, and measurably: on 2020-21 the Stage B network scores 0.784 where GLORYS
+scores 0.843. A model does not merely approach its target - it learns the part
+of GLORYS predictable from surface fields and discards the rest, and the
+discarded part is disproportionately GLORYS's own disagreement with the floats.
 
 **Contemporaneous, not climatological.** `okeanos.validate_argo` collapses both
 sides to a 12-month climatology, and the RG file covers 2004-2018 while the
@@ -182,8 +186,18 @@ def main() -> int:
     res = evaluate(g_on_argo, a, mask)
     print(report(res, name=f"GLORYS vs ARGO, {len(common)} matched months"))
 
-    print("\nthis is the ceiling: no model trained on GLORYS can be closer to")
-    print("ARGO than GLORYS itself is, at any depth.")
+    print("\nGLORYS's own distance from the floats.")
+    print()
+    print("This was called a *ceiling* - no model trained on GLORYS could be")
+    print("closer to ARGO than GLORYS is. That reasoning is wrong. Measured")
+    print("contemporaneously on 2020-21 (scripts/argo_validate.py), the Stage B")
+    print("network scores 0.784 against GLORYS's 0.843.")
+    print()
+    print("A model does not merely approach its target. It learns the part of")
+    print("GLORYS predictable from the surface and discards the rest, and the")
+    print("discarded part is disproportionately GLORYS's own disagreement with")
+    print("the floats. Smoothing toward a 1 deg monthly reference pushes the")
+    print("same way. The number is a reference point, not a bound.")
     return 0
 
 
