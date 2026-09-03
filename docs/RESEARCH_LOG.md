@@ -999,3 +999,9 @@ Artifacts land in `reports/`: `baseline_comparison.{png,md,csv}`,
 `dataset_characterisation.{png,md,csv}`, `run_history.md`,
 `skill_progression.png`. Raw per-run arrays and the append-only run history are
 in `results/`.
+
+## Track E Validation Decisions
+
+1. Why pressure must be converted using `gsw.z_from_p()` instead of renaming PRESSURE→DEPTH.
+2. Why model predictions are aggregated down to the native ARGO grid instead of interpolating ARGO upward.
+3. Why extrapolation beyond observed ARGO depths is disabled.
