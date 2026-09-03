@@ -193,10 +193,32 @@ def write_training_curve() -> bool:
     import matplotlib.pyplot as plt
     import torch
 
-    ckpt = REPO_ROOT / "checkpoints" / "last.pt"
-    if not ckpt.exists():
-        log.info("no checkpoint yet; skipping the training curve")
+    # Find the checkpoint that produced the *reported* run, not whatever is in
+    # checkpoints/. Several runs now coexist - Stage A, two embedding arms,
+    # Stage B on two devices - each in its own directory, and the reported
+    # numbers come from results/baseline_unet.json. Drawing checkpoints/last.pt
+    # regardless put a Stage A curve inside a report labelled Stage B, which is
+    # the mixed-provenance failure this report is otherwise careful about.
+    #
+    # best_metric is the identity key: it is a float written by the same run
+    # that wrote the json, so a match is not a coincidence.
+    meta = _meta("unet")
+    want = meta.get("best_metric")
+    ckpt = None
+    for cand in sorted(REPO_ROOT.glob("checkpoints*/last.pt")):
+        try:
+            with cand.open("rb") as fh:
+                probe = torch.load(fh, map_location="cpu", weights_only=False)
+        except Exception:
+            continue
+        if want is None or abs(float(probe.get("best_metric", -1)) - want) < 1e-9:
+            ckpt = cand
+            break
+    if ckpt is None:
+        log.info("no checkpoint matching the reported run (best_metric=%s); "
+                 "skipping the training curve", want)
         return False
+    log.info("training curve from %s", ckpt.parent.name)
     with ckpt.open("rb") as fh:
         state = torch.load(fh, map_location="cpu", weights_only=False)
     history = state.get("history") or []
