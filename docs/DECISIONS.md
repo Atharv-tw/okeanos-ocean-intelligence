@@ -371,32 +371,54 @@ previous *k* days as extra input channels** — a dataset change, no new
 architecture. If skill improves, ConvLSTM or temporal attention is justified;
 if not, it is not.
 
-### 6.4 The schedule is mismatched to the useful window
-*config written, not yet run: `configs/run_d_short_schedule.yaml`*
+### 6.4 The schedule was *not* the limitation — hypothesis rejected
+*resolved 3 September 2026 · `configs/run_d_short_schedule.yaml`*
 
-Every run bottoms early and spends the rest of its budget getting worse:
+Every run bottoms at epoch 5–8 of 60, so the hypothesis was that `epochs` is
+also `T_max` for the cosine schedule and the model reaches its best point
+before annealing has done anything. Tested on Stage B, T4, everything frozen
+but `epochs`:
 
-| run | best epoch of 60 |
-|---|---:|
-| Stage A, 768 ch, skips | 8 |
-| arm B, 32 ch, skips | 5 |
-| arm C, 32 ch, **no skips** | **24** |
-| Stage B, 7 channels | 5 |
+| | epochs | best epoch | LR there | below-surface | thermocline |
+|---|---:|---:|---:|---:|---:|
+| control | 60 | 6 | 2.90e-4 (97%) | 0.688 | 0.976 |
+| short | 20 | 5 | 2.38e-4 (79%) | **0.686** | 0.987 |
 
-Three architectures and two input sets, all turning between 5 and 8 — except
-the one with a load-bearing information bottleneck. That is a property of the
-setup, not a quirk of a run, and roughly 90% of every run is spent making the
-model worse.
+A 3× shorter schedule puts the learning rate 18 points lower at the minimum and
+reaches the same answer — 0.3% apart, inside the noise, thermocline moving the
+other way. **The premise was right and the fix does not work:** the model does
+reach its best point before annealing matters, but moving the annealing earlier
+does not move the minimum.
 
-The hypothesis: `epochs` is also `T_max` for `CosineAnnealingLR`, so a
-60-epoch schedule is still at ~2.8e-4 when validation bottoms at epoch 5. The
-model reaches its best point while the learning rate is essentially untouched
-and never gets an annealed phase anywhere near it. Annealing over 20 epochs
-puts the low-rate phase where the useful window is.
+**The useful finding is negative and practical.** This trains in ~6 epochs
+rather than 60 at no cost in skill — 5 minutes instead of 55. Use the short
+schedule for iteration; there is no reason to pay for 60.
 
-**This is not early stopping.** Early stopping keeps the trajectory and
-truncates it; this changes the trajectory. Both are worth knowing, and
-conflating them in a write-up would misattribute whatever is found.
+### 6.4b Capacity and information flow are still confounded
+*open · the decomposing experiment is designed but not run*
+
+It is tempting to conclude from arm C that information flow is the remaining
+lever. **Arm C does not establish that**, because removing the skips also
+removes 1.76M parameters (11%) — the decoder convolutions stop taking a
+concatenated input:
+
+| | params | bottleneck | skips | below-surface |
+|---|---:|---|---|---:|
+| A | 16,288,767 | 768 ch | yes | 0.589 |
+| B | 16,338,623 | 32 ch | yes | 0.593 |
+| C | 14,576,063 | 32 ch | **no** | 0.709 |
+
+One argument narrows it: this model overfits hard (train 0.037 against val
+0.15), so removing 11% of parameters should *help* validation. Arm C was 20%
+worse, so the capacity change and the observed effect have opposite signs,
+making information loss the likelier explanation. That is an argument, not a
+measurement.
+
+**The clean experiment:** keep arm A's architecture exactly — same parameter
+count, same concatenation — and feed **zeros** into the skip tensors.
+Information flow changes; capacity cannot, by construction. A vs A-zeroed
+isolates information at fixed capacity; C vs A-zeroed isolates capacity at
+fixed information. At 6 epochs each, this is minutes.
 
 ### 6.5 The Stage A → Stage B gap had a device confound — now closed
 *resolved 3 September 2026 · measured at zero*
