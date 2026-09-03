@@ -15,14 +15,6 @@ export default function OceanExperience({ active, onSelectFloat }) {
   const [err, setErr] = useState(null);
 
   useEffect(() => {
-    if (state.selectedObsId && onSelectFloat) {
-      onSelectFloat(state.selectedObsId);
-      // Clear the selection so it can be triggered again later
-      dispatch({ type: "SET", payload: { selectedObsId: null } });
-    }
-  }, [state.selectedObsId, onSelectFloat, dispatch]);
-
-  useEffect(() => {
     if (!active) return;
     fetchMeta()
       .then(setMeta)
