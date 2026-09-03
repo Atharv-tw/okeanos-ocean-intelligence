@@ -6,6 +6,7 @@ plausible floats. So these tests check the numbers, not the shapes.
 """
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -309,3 +310,40 @@ def test_a_genuinely_irregular_axis_still_raises():
     bad = np.concatenate([np.arange(45.0, 60.0, 0.05), np.arange(60.0, 105.5, 0.10)])
     with pytest.raises(ValueError, match="not uniform"):
         hm.axis_weights(bad, LON)
+
+
+def test_stage_b_stamp_satisfies_the_build_checker(tmp_path, monkeypatch):
+    """A Stage B directory must not report itself as stale.
+
+    The Stage B stamp records `stage` and `build_version`; check_build_stamp
+    reads `version` and `regrid`. Writing only our own keys made every Stage B
+    run open with
+
+        STALE PROCESSED DATA: ... was built by version None (None)
+
+    which is false - Y, t and mask there are hard links to the Stage A build and
+    are exactly the version it claims. A guard that cries wolf is worse than no
+    guard, which is what that function's own docstring says.
+    """
+    from okeanos.data.build_dataset import BUILD_METHOD, BUILD_VERSION, check_build_stamp
+
+    out = tmp_path / "processed_b"
+    out.mkdir()
+    (out / "BUILD.json").write_text(json.dumps({
+        "version": BUILD_VERSION, "regrid": BUILD_METHOD,
+        "stage": "B", "build_version": hm.BUILD_VERSION,
+    }), encoding="utf-8")
+    assert check_build_stamp(out) is None
+
+
+def test_a_stamp_missing_the_target_version_is_still_caught():
+    """The relaxation must not blind the check to a genuinely old build."""
+    import tempfile
+
+    from okeanos.data.build_dataset import check_build_stamp
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d)
+        (p / "BUILD.json").write_text(json.dumps({"version": 1,
+                                                  "regrid": "decimate"}),
+                                      encoding="utf-8")
+        assert check_build_stamp(p) is not None

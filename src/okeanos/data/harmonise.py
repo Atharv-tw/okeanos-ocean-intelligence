@@ -354,6 +354,21 @@ def _write_stamp(out_dir: Path, year: int) -> None:
     stamp = {}
     if path.exists():
         stamp = json.loads(path.read_text(encoding="utf-8"))
+    # Carry the target build's fields forward. Y, t and mask in this directory
+    # are hard links to the Stage A build, so they genuinely *are* whatever
+    # version that was - and check_build_stamp reads `version`/`regrid`. Writing
+    # only our own keys made every Stage B run open with
+    #
+    #     STALE PROCESSED DATA: ... was built by version None (None)
+    #
+    # which is false, and is the exact failure that function's docstring warns
+    # about: a guard that cries wolf teaches people to ignore it.
+    from okeanos.data.build_dataset import build_stamp_path
+    src_stamp = build_stamp_path(Path(__file__).resolve().parents[3]
+                                 / "data" / "processed")
+    if src_stamp.exists():
+        stamp.update(json.loads(src_stamp.read_text(encoding="utf-8")))
+
     stamp.update({
         "stage": STAGE,
         "build_version": BUILD_VERSION,
