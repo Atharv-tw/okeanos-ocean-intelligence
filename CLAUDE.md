@@ -230,8 +230,15 @@ Each of these cost real time. They are pinned by tests in
 - **`copernicusmarine` preallocates the output file at full size**, then fills
   it in place. File size tells you **nothing** about progress. Read the progress
   bar, not `ls`.
-- **Unanchored `.gitignore` patterns.** `data/` matched `src/okeanos/data/` and
-  silently excluded source files from a commit. Anchor as `/data/`.
+- **`.gitignore` patterns that do not mean what they look like.** Twice now,
+  in opposite directions. `data/` matched `src/okeanos/data/` and silently
+  excluded source files from a commit - anchor as `/data/`. Then `checkpoints/`
+  matched only that exact directory, so `checkpoints_b/`, `checkpoints_c/` and
+  `checkpoints_stage_b/` were tracked: **1.3 GB of weights across eleven
+  commits**, with nothing complaining until GitHub's pre-receive hook rejected
+  the push for exceeding 100 MB per file. Now `checkpoints*/`. Before adding an
+  output directory, check `git status` actually ignores it - `git check-ignore
+  -v <path>` says which rule applies, or that none does.
 - **pytest temp hoarding.** The synthetic-year fixture writes ~2 GB per run and
   pytest retains old roots; this reached 15 GB. Fixtures must delete their tree
   on teardown.
