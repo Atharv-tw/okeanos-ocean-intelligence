@@ -41,3 +41,8 @@ logs/
 
 # generated notebooks for kaggle
 /build/
+
+# A stray zero-byte file named for a Windows reserved device, created by a
+# redirect that meant /dev/null. Git refuses to index it ("invalid path"), so
+# it blocks every `git add -A` until ignored or removed.
+nul
