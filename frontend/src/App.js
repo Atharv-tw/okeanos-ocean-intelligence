@@ -6,8 +6,6 @@ import Splash from "@/components/Splash";
 import OceanExperience from "@/components/OceanExperience";
 import { Toaster } from "sonner";
 import { fetchConfig, fetchFloats } from "@/lib/api";
-import LandingMap from "@/screens/LandingMap";
-import Explorer from "@/screens/Explorer";
 import CuboidAnalyzer from "@/screens/CuboidAnalyzer";
 import Onboarding from "@/components/Onboarding";
 import BootLoader from "@/components/BootLoader";
@@ -15,8 +13,8 @@ import BootLoader from "@/components/BootLoader";
 export default function App() {
   const [config, setConfig] = useState(null);
   const [floats, setFloats] = useState([]);
-  const [screen, setScreen] = useState("landing");
-  const [entry, setEntry] = useState(null);
+  const [screen, setScreen] = useState("ocean");
+  const [prevScreen, setPrevScreen] = useState("ocean");
   const [selectedFloatId, setSelectedFloatId] = useState(null);
   const [showOnboarding, setShowOnboarding] = useState(true);
 
@@ -45,13 +43,13 @@ export default function App() {
       .catch((e) => console.error("Failed loading data", e));
   }, []);
 
-  const goExplorer = useCallback((point) => {
-    if (point) setEntry(point);
-    setScreen("explorer");
-  }, []);
-
   const goCuboid = useCallback((id) => {
     setSelectedFloatId(id);
+    setPrevScreen(screen => {
+      // Don't overwrite prevScreen if we are somehow already in cuboid, 
+      // but typically we come from 'ocean' or 'explorer'
+      return screen;
+    });
     setScreen("cuboid");
   }, []);
 
@@ -85,28 +83,15 @@ export default function App() {
             <AnimatePresence mode="wait">
               {screen === "ocean" && (
                 <div key="ocean" className="w-full h-full relative">
-                   <OceanExperience active={booted} />
-                   <button onClick={() => setScreen("landing")} className="absolute top-4 left-4 z-50 bg-white/10 text-white px-4 py-2 rounded text-xs">Old UI</button>
+                   <OceanExperience active={booted} onSelectFloat={goCuboid} />
                 </div>
-              )}
-              {screen === "landing" && (
-                <LandingMap key="landing" {...shared} onEnter={goExplorer} />
-              )}
-              {screen === "explorer" && (
-                <Explorer
-                  key="explorer"
-                  {...shared}
-                  entry={entry}
-                  onBack={() => setScreen("landing")}
-                  onSelectFloat={goCuboid}
-                />
               )}
               {screen === "cuboid" && (
                 <CuboidAnalyzer
                   key="cuboid"
                   {...shared}
                   floatId={selectedFloatId}
-                  onBack={() => setScreen("explorer")}
+                  onBack={() => setScreen("ocean")}
                 />
               )}
             </AnimatePresence>
