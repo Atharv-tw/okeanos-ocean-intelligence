@@ -53,7 +53,19 @@ export default function DepthCuboid({ profile, activeIndex, onSelect, ramp }) {
       {profile.map((layer, i) => (
         <Slab key={layer.depth} layer={layer} i={i} active={i === activeIndex} onSelect={onSelect} ramp={ramp} />
       ))}
-      <OrbitControls enablePan={false} minDistance={10} maxDistance={30} target={[0, 0, 0]} autoRotate autoRotateSpeed={0.4} />
+      <OrbitControls 
+        enablePan={false} 
+        enableDamping={true} 
+        dampingFactor={0.05} 
+        rotateSpeed={0.7} 
+        zoomSpeed={0.8}
+        makeDefault
+        minDistance={10} 
+        maxDistance={30} 
+        target={[0, 0, 0]} 
+        autoRotate 
+        autoRotateSpeed={0.4} 
+      />
     </Canvas>
   );
 }
