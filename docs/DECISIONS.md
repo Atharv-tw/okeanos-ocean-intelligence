@@ -394,6 +394,36 @@ does not move the minimum.
 rather than 60 at no cost in skill — 5 minutes instead of 55. Use the short
 schedule for iteration; there is no reason to pay for 60.
 
+### 6.9 Average pooling beats max pooling, and more so against ARGO
+*3 September 2026 · measured, one seed*
+
+Max pooling keeps the warmest cell of each 2x2 and discards three, at every one
+of four downsampling steps. That is the classification question — *is the
+feature present anywhere here* — and the wrong one when the answer being
+regressed is a smooth field whose mean is the quantity of interest.
+
+**Parameter count is identical, 16,288,767 either way**, so unlike arm C this
+isolates the operation.
+
+| | vs GLORYS | vs ARGO |
+|---|---|---|
+| max (control) | 0.686 / 0.987 | 0.784 / 1.200 |
+| **avg** | **0.683 / 0.975** | **0.771 / 1.187** |
+
+The near-surface warm bias roughly halves: **+0.177 to +0.095 degC at 0 m**,
+exactly the direction the mechanism predicts. The cold bias in the thermocline
+deepens in exchange (-0.189 to -0.295 at 125 m), which is why the first reading
+of this was "do not switch".
+
+**The ARGO comparison changed that judgement.** Against the reference that is
+not the training target, avg is better on both aggregates, and the gain is
+*larger* there (1.7%) than against GLORYS (0.4%). A change that helps more
+against independent observations than against the target it was trained on is
+behaving like a correction, not a better fit.
+
+One seed, and 1-2% sits near the noise floor. Suggestive, not settled — seeds
+would settle it (SS6.2).
+
 ### 6.4b Capacity and information flow are still confounded
 *open · the decomposing experiment is designed but not run*
 

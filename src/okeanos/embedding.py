@@ -100,8 +100,12 @@ def encode_year(model, X: np.ndarray, norm, device, batch: int = 16) -> np.ndarr
     model.eval()
     for start in range(0, len(X), batch):
         chunk = np.asarray(X[start:start + batch], dtype="float32")
-        chunk = np.nan_to_num(chunk, nan=0.0)
-        x = torch.from_numpy(norm.normalize_x(chunk) if norm is not None else chunk)
+        # prepare_x, not nan_to_num-then-normalise. Filling first puts raw
+        # 0 degC into land, about fourteen standard deviations out for SST,
+        # where training showed the model the channel mean. The embedding
+        # figures published before this fix were computed on inputs the model
+        # had never been trained on.
+        x = torch.as_tensor(norm.prepare_x(chunk) if norm is not None else chunk)
         with torch.no_grad():
             z = model.encode(x.to(device))
         out.append(z.cpu().numpy())
