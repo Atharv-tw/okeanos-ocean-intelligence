@@ -201,12 +201,20 @@ def describe_variant(model: nn.Module) -> str:
     a skip-free run all record as the same model otherwise.
     """
     latent = getattr(model, "latent_channels", None)
+    parts = ["unet-full" if latent is None else f"unet-latent{latent}"]
+
+    # Every knob that changes the architecture has to appear, and "-noskip"
+    # used to be emitted only on the latent branch - so a full-width skip-free
+    # run recorded as plain "unet-full", identical to the control it was meant
+    # to be compared against. A label that silently collides is worse than none.
+    if not getattr(model, "use_skips", True):
+        parts.append("noskip")
+    if getattr(model, "zero_skips", False):
+        parts.append("zeroskip")
     pool = getattr(model, "pool", "max")
-    suffix = "" if pool == "max" else f"-{pool}pool"
-    if latent is None:
-        return "unet-full" + suffix
-    return (f"unet-latent{latent}"
-            + ("" if getattr(model, "use_skips", True) else "-noskip") + suffix)
+    if pool != "max":
+        parts.append(f"{pool}pool")
+    return "-".join(parts)
 
 
 def build_model(cfg: dict, in_channels: int) -> nn.Module:
@@ -223,6 +231,7 @@ def build_model(cfg: dict, in_channels: int) -> nn.Module:
         dropout=float(m.get("dropout", 0.1)),
         latent_channels=None if latent in (None, "", "none") else int(latent),
         use_skips=bool(m.get("use_skips", True)),
+        zero_skips=bool(m.get("zero_skips", False)),
         pool=str(m.get("pool", "max")),
     )
 
@@ -652,6 +661,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "latent_channels": getattr(model, "latent_channels", None),
             "use_skips": getattr(model, "use_skips", True),
             "pool": getattr(model, "pool", "max"),
+            "zero_skips": getattr(model, "zero_skips", False),
             "variant": describe_variant(model),
             # Which epoch the reported numbers came from. The scored checkpoint
             # is the best one, not the last, and on the 2026-09-02 run that was

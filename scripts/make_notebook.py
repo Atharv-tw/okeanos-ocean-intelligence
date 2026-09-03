@@ -299,8 +299,57 @@ bias structure even if RMSE barely moves.""",
     ],
 }
 
+ZEROSKIP = {
+    "slug": "atharvtw/okeanos-zeroskip",
+    "title": "okeanos zeroskip",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - information flow vs capacity
+
+Arm C removed the skips and got 20% worse, and it is tempting to read that as
+information flow being the remaining lever. **It does not show that.** Dropping
+the concatenation also drops 1.76M parameters (11%), because the decoder
+convolutions stop taking a wider input. Two things moved at once.
+
+Here the architecture is untouched - the concatenation still happens, the
+decoder convolutions are the same width, the parameter count is **identical**
+- and the skip tensors are filled with zeros. Only the information changes.
+
+| | skips | params |
+|---|---|---:|
+| control | carry information | 16,288,767 |
+| **this run** | **carry zeros** | **16,288,767** |
+| use_skips=off | absent | 14,526,207 |
+
+* control vs this - **information at fixed capacity**
+* this vs no-skips - **capacity at fixed information**
+
+**Control:** short-schedule Stage B, below-surface **0.686**, thermocline
+**0.987**, same 20 epochs.
+
+One argument already narrows it: the model overfits hard, so removing 11% of
+parameters should *help* validation, and arm C got worse - making information
+loss the likelier explanation. This measures it rather than arguing it.
+
+Expect the overfit gate to be tight or to fail, as arm C's did: with the skips
+carrying nothing, every output float must come through the bottleneck.""",
+    "runs": [
+        ("Overfit gate. It may legitimately fail, as arm C's did - a genuine "
+         "information bottleneck prevents memorising one batch. Run it for the "
+         "number, not as a gate.",
+         ["--config", "configs/run_f_zeroskip.yaml", "--out-dir",
+          "/kaggle/working/overfit_f", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("The run.",
+         ["--config", "configs/run_f_zeroskip.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_zeroskip", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20"]),
+    ],
+}
+
 SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE,
-         "avgpool": AVGPOOL}
+         "avgpool": AVGPOOL, "zeroskip": ZEROSKIP}
 
 
 def build(kind: str) -> Path:
