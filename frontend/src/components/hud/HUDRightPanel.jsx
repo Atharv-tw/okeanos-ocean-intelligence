@@ -169,7 +169,7 @@ function AIAnalysisView() {
   );
 }
 
-export default function HUDRightPanel() {
+export default function HUDRightPanel({ meta, onSelectFloat }) {
   const { state, dispatch } = useStore();
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -256,6 +256,15 @@ export default function HUDRightPanel() {
             >
               <span className="w-1.5 h-1.5 rounded-full" style={{ background: state.followingObs ? "#00f0ff" : "#94a3b8" }} />
               {state.followingObs ? "Stop Following" : "Follow The Argo"}
+            </button>
+
+            <button
+              data-testid="btn-analyze-3d"
+              onClick={() => onSelectFloat && onSelectFloat(state.selectedObsId)}
+              className="hud-btn w-full px-3 py-2.5 rounded-md text-[11px] uppercase tracking-widest font-bold flex items-center justify-center gap-2 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/10 transition-colors"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.29 7 12 12 20.71 7"></polyline><line x1="12" y1="22" x2="12" y2="12"></line></svg>
+              View in 3D Explorer
             </button>
 
             <div className="pt-2">

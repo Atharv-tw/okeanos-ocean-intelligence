@@ -89,3 +89,30 @@ export async function fetchValidation({ day }) {
   }));
   return { day, stats };
 }
+
+export async function fetchFloat(id) {
+  // Return dummy data since no backend is connected
+  return {
+    id,
+    name: `ARGO ${String(id).replace(/\D/g, '') || '5900411'}`,
+      sea: "Arabian Sea",
+      lat: 13.637,
+      lon: 57.144,
+      cycle: 64,
+      deepestProfile: "1000m",
+      overallRmse: 0.266,
+      overallCorr: 0.962,
+      profile: [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000].map(d => ({
+        depth: d,
+        ai: 30.1 - d/100,
+        argo: 30.08 - d/100,
+        glorys: 30.13 - d/100
+      })),
+      metrics: [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000].map(d => ({
+        depth: d,
+        rmse: 0.21 + Math.random()*0.1,
+        bias: 0.02,
+        correlation: 0.8 + Math.random()*0.1
+      }))
+    };
+}

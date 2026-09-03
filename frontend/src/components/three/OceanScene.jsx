@@ -12,6 +12,7 @@ import SurfaceWater from "@/components/three/SurfaceWater";
 import StreamlineArrows from "@/components/three/StreamlineArrows";
 import SkyDome from "@/components/three/SkyDome";
 import CameraController from "@/components/three/CameraController";
+import ArgoTrail from "@/components/three/ArgoTrail";
 import { sunHeight, sunPosition } from "@/lib/timeOfDay";
 
 const LON_MIN = 45, LON_MAX = 105;
@@ -182,7 +183,10 @@ export default function OceanScene({ meta }) {
           <StreamlineArrows currents={currents} state={state} />
         )}
         {state.showObservations && (
-          <ObservationMarkers observations={observations} state={state} />
+          <>
+            <ObservationMarkers observations={observations} state={state} />
+            <ArgoTrail />
+          </>
         )}
       </Suspense>
 

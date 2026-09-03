@@ -9,7 +9,7 @@ import HUDTimeline from "@/components/hud/HUDTimeline";
 import HUDDepthRail from "@/components/hud/HUDDepthRail";
 import DepthReadout from "@/components/hud/DepthReadout";
 
-export default function OceanExperience({ active }) {
+export default function OceanExperience({ active, onSelectFloat }) {
   const { state } = useStore();
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState(null);
@@ -31,7 +31,7 @@ export default function OceanExperience({ active }) {
       {/* HUD overlays */}
       <HUDTopBar meta={meta} />
       {!state.simpleMode && <HUDLeftPanel meta={meta} />}
-      {!state.simpleMode && <HUDRightPanel meta={meta} />}
+      {!state.simpleMode && <HUDRightPanel meta={meta} onSelectFloat={onSelectFloat} />}
       <HUDDepthRail />
       <DepthReadout />
       <HUDTimeline meta={meta} />
