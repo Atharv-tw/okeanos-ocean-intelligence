@@ -4,12 +4,12 @@ import pytest
 pytest.importorskip("gsw")
 pytest.importorskip("torch")
 
-from okeanos.grid import LAT, LON
-from okeanos.validate_argo import aggregate_to_argo, to_monthly
-
 # Mock import gsw, or skip if not available, but gsw should be available since the script uses it.
 # To be completely safe offline:
 import gsw
+
+from okeanos.grid import LAT, LON
+from okeanos.validate_argo import aggregate_to_argo, to_monthly
 
 
 def test_pressure_to_depth_conversion():

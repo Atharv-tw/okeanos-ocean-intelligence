@@ -37,7 +37,26 @@ jobs:
           # Track C landed - green, and testing nothing. httpx is what
           # FastAPI's TestClient runs on.
           pip install fastapi httpx
+          # gsw is TEOS-10, for tests/test_validate_argo.py, which calls
+          # importorskip("gsw"). Track E merged with a green tick and its tests
+          # never ran once - the third time an importorskip has quietly emptied
+          # a file in CI. If you add a dependency to requirements.txt, add it
+          # here too, or the tests that need it are decorative.
+          pip install gsw
           pip install -e . --no-deps
+
+      - name: Refuse to pass on skipped test files
+        run: |
+          # A skipped file is indistinguishable from a passing one in the
+          # summary line, which is how test_api.py and test_validate_argo.py
+          # both went unnoticed. This fails the build if any whole module is
+          # skipped for a missing import.
+          python -m pytest tests -q -p no:warnings -rs 2>&1 | tee /tmp/pytest.out
+          if grep -qE "^SKIPPED .*could not import" /tmp/pytest.out; then
+            echo "::error::a test module was skipped for a missing import"
+            grep -E "^SKIPPED" /tmp/pytest.out
+            exit 1
+          fi
 
       - name: Lint
         run: ruff check src tests
