@@ -29,8 +29,6 @@ const initial = {
   followingTrajectory: null,
   simpleMode: false,
   cinematicKey: 0, // increments on region change to trigger camera tween
-  timeMode: "day",
-  depthSmooth: 0,
 };
 
 function reducer(state, action) {
@@ -41,8 +39,6 @@ function reducer(state, action) {
       const idx = Math.max(0, Math.min(DEPTHS.length - 1, action.value));
       return { ...state, depthIndex: idx, depth: DEPTHS[idx] };
     }
-    case "SET_DEPTH_SMOOTH":
-      return { ...state, depthSmooth: action.value };
     case "STEP_DAY": {
       const day = (state.day + action.delta + 30) % 30;
       return { ...state, day };

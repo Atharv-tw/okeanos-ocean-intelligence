@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { useFrame, useLoader } from "@react-three/fiber";
 import { PALETTES, sampleColor } from "@/lib/palette";
 import { WORLD } from "@/components/three/OceanScene";
-import { effectiveSunHeight } from "@/lib/timeOfDay";
+import { sunHeight } from "@/lib/timeOfDay";
 
 const WATER_NORMALS_URL = "https://threejs.org/examples/textures/waternormals.jpg";
 const EXTEND = 5;
@@ -93,7 +93,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     if (!meshRef.current) return;
     const t = s.clock.elapsedTime;
     uniforms.uTime.value = t;
-    const sun = effectiveSunHeight(day || 0, timeMode);
+    const sun = sunHeight(day || 0);
     uniforms.uSunHeight.value = sun;
     uniforms.uBaseColor.value.lerpColors(
       new THREE.Color("#03142a"),

@@ -9,18 +9,10 @@ import HUDTimeline from "@/components/hud/HUDTimeline";
 import HUDDepthRail from "@/components/hud/HUDDepthRail";
 import DepthReadout from "@/components/hud/DepthReadout";
 
-export default function OceanExperience({ active, onSelectFloat }) {
-  const { state, dispatch } = useStore();
+export default function OceanExperience({ active }) {
+  const { state } = useStore();
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState(null);
-
-  useEffect(() => {
-    if (state.selectedObsId && onSelectFloat) {
-      onSelectFloat(state.selectedObsId);
-      // Clear the selection so it can be triggered again later
-      dispatch({ type: "SET", payload: { selectedObsId: null } });
-    }
-  }, [state.selectedObsId, onSelectFloat, dispatch]);
 
   useEffect(() => {
     if (!active) return;

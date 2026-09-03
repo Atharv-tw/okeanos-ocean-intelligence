@@ -22,7 +22,7 @@ export default function HUDDepthRail() {
               className={`w-full text-[9px] font-mono py-1 rounded transition-all ${active
                 ? "bg-cyan-400/20 text-cyan-200 border border-cyan-400/60"
                 : "text-slate-500 hover:text-slate-200 border border-transparent"
-                }`}
+              }`}
             >
               {d}
             </button>
