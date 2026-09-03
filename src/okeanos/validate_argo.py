@@ -25,7 +25,11 @@ from okeanos.history import record
 from okeanos.paths import REPO_ROOT, results_dir
 from okeanos.train import load_for_inference
 
-ARGO_URL = "https://sio-argo.ucsd.edu/RG_Climatology/RG_ArgoClim_Temperature_2019.nc.gz"
+# Verified live 2026-09-03: 200, 695 MB. The path is /RG/, not
+# /RG_Climatology/ - that is the name of the landing *page*
+# (RG_Climatology.html), and the files sit in a sibling directory. The
+# original constant 404ed on every attempt, so this had never run.
+ARGO_URL = "https://sio-argo.ucsd.edu/RG/RG_ArgoClim_Temperature_2019.nc.gz"
 ARGO_URL = os.environ.get("OKEANOS_ARGO_URL", ARGO_URL)
 
 ARGO_DIR = REPO_ROOT / "data" / "raw" / "argo"
@@ -79,7 +83,12 @@ def ensure_argo_dataset(url: str) -> Path:
 def load_argo(argo_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Load ARGO dataset, convert pressure to depth using TEOS-10, and return its native spatial grid."""
     print("Loading ARGO dataset...")
-    ds = xr.open_dataset(argo_path)
+    # decode_times=False is required, not optional. RG stamps TIME as
+    # "months since 2004-01-01", and a month is not a fixed duration, so CF
+    # decoding refuses it outright:
+    #     unable to decode time units 'months since ...' with the default calendar
+    # The axis is turned into calendar months by hand below.
+    ds = xr.open_dataset(argo_path, decode_times=False)
 
     temp_var = None
     for var in ds.data_vars:
@@ -127,7 +136,12 @@ def load_argo(argo_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     temp = temp.interp(DEPTH=DEPTHS, method="linear")
 
     if time_var:
-        argo_monthly = temp.groupby(f"{time_var}.month").mean(time_var).values
+        # TIME is a float count of months from 2004-01, mid-month (0.5, 1.5,
+        # ...), so the calendar month is floor(t) mod 12. `.month` accessor
+        # cannot be used: nothing was decoded into datetimes.
+        months = (np.floor(temp[time_var].values).astype(int) % 12) + 1
+        temp = temp.assign_coords(month=(time_var, months))
+        argo_monthly = temp.groupby("month").mean(time_var).values
     else:
         argo_monthly = np.repeat(temp.values[np.newaxis, ...], 12, axis=0)
 
@@ -151,7 +165,11 @@ def load_data(years: list[int]):
     return np.concatenate(Xs), np.concatenate(Ys), np.concatenate(ts)
 
 def to_monthly(arr: np.ndarray, times: np.ndarray) -> np.ndarray:
-    """Average daily predictions into monthly climatology."""
+    """Average daily fields into a 12-month climatology.
+
+    Kept for the climatology-vs-climatology comparison, which is a different
+    question from contemporaneous validation - see to_year_months.
+    """
     months = times.astype("datetime64[M]").astype(int) % 12 + 1
     monthly = np.full((12, arr.shape[1], arr.shape[2], arr.shape[3]), np.nan, dtype="float32")
     for m in range(1, 13):
@@ -159,6 +177,42 @@ def to_monthly(arr: np.ndarray, times: np.ndarray) -> np.ndarray:
         if sel.any():
             monthly[m-1] = np.nanmean(arr[sel], axis=0)
     return monthly
+
+
+def to_year_months(arr: np.ndarray, times: np.ndarray):
+    """Average daily fields into *calendar* months, keeping the year.
+
+    This is what a contemporaneous comparison needs, and collapsing to a
+    12-month climatology instead is what made the first run uninterpretable:
+    the RG file covers 2004-2018 while the validation split is 2020-21, so a
+    climatology-against-climatology comparison scored our specific years
+    against a fifteen-year mean from a different period. Anything carrying an
+    interannual signal was penalised for having one, and day-of-year
+    climatology beat the reanalysis - 0.540 against 0.825 - which is not a
+    statement about the reanalysis.
+
+    Returns (keys, stacked) where keys are numpy datetime64[M].
+    """
+    ym = times.astype("datetime64[M]")
+    keys = np.unique(ym)
+    out = np.full((len(keys), *arr.shape[1:]), np.nan, dtype="float32")
+    for i, k in enumerate(keys):
+        sel = ym == k
+        if sel.any():
+            out[i] = np.nanmean(arr[sel], axis=0)
+    return keys, out
+
+
+def match_months(keys_a, arr_a, keys_b, arr_b):
+    """Restrict two month-keyed stacks to the months they share.
+
+    Returns (keys, a, b). An empty result is a fact worth surfacing loudly
+    rather than a reason to fall back on climatology.
+    """
+    common = np.intersect1d(keys_a, keys_b)
+    ia = np.searchsorted(keys_a, common)
+    ib = np.searchsorted(keys_b, common)
+    return common, arr_a[ia], arr_b[ib]
 
 def aggregate_to_argo(pred_monthly: np.ndarray, argo_lat: np.ndarray, argo_lon: np.ndarray) -> np.ndarray:
     """Downsample (block-mean) 0.25 deg predictions to ARGO's sparse grid.
@@ -287,6 +341,12 @@ def main():
     print(f"Loading checkpoint: {best_pt}")
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model, norm, _ = load_for_inference(best_pt, map_location=device)
+    # map_location controls where the *tensors* are read to, not where the
+    # module lives, so the weights stayed on CPU while the inputs were
+    # moved to CUDA - `Input type (torch.cuda.FloatTensor) and weight type
+    # (torch.FloatTensor) should be the same`. Only reachable with a GPU
+    # present, which is why it survived to here.
+    model = model.to(device).eval()
     model.eval()
 
     batch_size = 16
@@ -295,8 +355,14 @@ def main():
     print("Running U-Net inference on validation split...")
     with torch.no_grad():
         for i in range(0, len(Xev), batch_size):
-            batch_x = torch.from_numpy(Xev[i:i+batch_size]).float()
-            x_norm = norm.normalize_x(batch_x).to(device)
+            # Normalise, then fill land - in that order. An earlier fix here
+            # filled with nan_to_num *before* normalising, which puts 0 degC
+            # into land and normalises it to a large negative outlier, where
+            # training showed the model the channel mean. See
+            # NormStats.prepare_x.
+            batch_x = np.asarray(Xev[i:i + batch_size], dtype="float32")
+            x_norm = norm.prepare_x(batch_x).to(device)
+            x_norm = torch.as_tensor(x_norm).to(device)
             out_norm = model(x_norm)
             out_degc = norm.denormalize_y(out_norm.cpu()).numpy()
             preds.append(out_degc)

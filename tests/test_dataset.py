@@ -238,3 +238,75 @@ def test_constant_channel_does_not_divide_by_zero(tmp_path):
     assert stats.x_std[2] == 1.0
     d.norm = stats
     assert torch.isfinite(d[0]["x"]).all()
+
+
+def test_prepare_x_normalises_before_filling_land():
+    """Order matters: land must become the training mean, not a raw zero.
+
+    Filling first puts 0 degC and 0 PSU into land, which normalise to a large
+    negative outlier sitting beside real ocean. The network was trained on land
+    as zero *after* normalisation - the channel mean - so filling first is a
+    train/inference mismatch that produces plausible numbers and no error.
+    """
+    import numpy as np
+
+    from okeanos.dataset import NormStats
+
+    n = NormStats(
+        x_mean=np.array([28.0], dtype="float32"),
+        x_std=np.array([2.0], dtype="float32"),
+        y_mean=np.array([20.0], dtype="float32"),
+        y_std=np.array([5.0], dtype="float32"),
+        split="train", n_days=1,
+    )
+    x = np.array([[[[28.0, np.nan]]]], dtype="float32")   # one ocean, one land
+    out = n.prepare_x(x)
+
+    assert out[0, 0, 0, 0] == 0.0, "ocean at the mean should normalise to 0"
+    assert out[0, 0, 0, 1] == 0.0, "land should be the mean, i.e. 0"
+
+    # the wrong order, for contrast: 0 degC is 14 standard deviations out
+    wrong = n.normalize_x(np.nan_to_num(x))
+    assert wrong[0, 0, 0, 1] == -14.0
+
+
+def test_prepare_x_applies_the_mask_not_just_finiteness():
+    """A finite value over land is still land.
+
+    Wind products are global and carry real numbers over land, so finiteness
+    alone does not identify ocean - the mask has to be applied too.
+    """
+    import numpy as np
+
+    from okeanos.dataset import NormStats
+
+    n = NormStats(
+        x_mean=np.array([0.0], dtype="float32"),
+        x_std=np.array([1.0], dtype="float32"),
+        y_mean=np.array([0.0], dtype="float32"),
+        y_std=np.array([1.0], dtype="float32"),
+        split="train", n_days=1,
+    )
+    x = np.array([[[[5.0, 5.0]]]], dtype="float32")
+    mask = np.array([[[True, False]]])
+    out = n.prepare_x(x, mask)
+    assert out[0, 0, 0, 0] == 5.0
+    assert out[0, 0, 0, 1] == 0.0, "finite over land must still be filled"
+
+
+def test_prepare_x_round_trips_torch():
+    import numpy as np
+    import torch
+
+    from okeanos.dataset import NormStats
+
+    n = NormStats(
+        x_mean=np.array([1.0], dtype="float32"),
+        x_std=np.array([1.0], dtype="float32"),
+        y_mean=np.array([0.0], dtype="float32"),
+        y_std=np.array([1.0], dtype="float32"),
+        split="train", n_days=1,
+    )
+    out = n.prepare_x(torch.tensor([[[[1.0, float("nan")]]]]))
+    assert isinstance(out, torch.Tensor)
+    assert torch.allclose(out, torch.zeros_like(out))

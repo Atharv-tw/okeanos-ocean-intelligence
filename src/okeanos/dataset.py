@@ -113,6 +113,37 @@ class NormStats:
     def normalize_x(self, x):
         return (x - self._as(self.x_mean, x)) / self._as(self.x_std, x)
 
+    def prepare_x(self, x, mask=None):
+        """Normalise inputs, then fill land with the training mean.
+
+        **The order is the whole point.** Filling before normalising puts a raw
+        0 degC and 0 PSU into land cells, which normalise to a large negative
+        outlier - roughly -28/sigma for SST - sitting next to real ocean. The
+        network was trained on land as *zero after normalisation*, which is the
+        channel mean: the least misleading thing to feed it where there is no
+        water.
+
+        Three inference paths had three different answers here and none matched
+        training. The API never filled at all, so NaN propagated through every
+        convolution that touched a coast and the service returned NaN for any
+        realistic field. The ARGO validation filled raw, so the model saw an
+        outlier where it had been trained to see the mean. Both produced
+        plausible-looking code and wrong numbers, which is why this now lives in
+        one place that everything calls.
+
+        Accepts and returns numpy or torch, matching what it was given.
+        """
+        import torch as _t
+        was_tensor = isinstance(x, _t.Tensor)
+        arr = x.detach().cpu().numpy() if was_tensor else np.asarray(x)
+
+        arr = self.normalize_x(arr)
+        ok = np.isfinite(arr)
+        if mask is not None:
+            ok = ok & np.asarray(mask, dtype=bool)
+        out = np.where(ok, arr, 0.0).astype("float32")
+        return _t.from_numpy(out) if was_tensor else out
+
     def normalize_y(self, y):
         return (y - self._as(self.y_mean, y)) / self._as(self.y_std, y)
 
@@ -310,12 +341,11 @@ class OceanDataset(Dataset):
         valid = self.mask[None, :, :] & np.isfinite(y)
 
         if self.norm is not None:
-            x = self.norm.normalize_x(x)
+            x = self.norm.prepare_x(x, self.mask[None, :, :])
             y = self.norm.normalize_y(y)
-
-        # After normalisation, zero is the training mean: the least misleading
-        # thing to feed the network where there is no water.
-        x = np.where(self.mask[None, :, :] & np.isfinite(x), x, 0.0).astype("float32")
+        else:
+            x = np.where(self.mask[None, :, :] & np.isfinite(x), x, 0.0)
+            x = x.astype("float32")
         y = np.where(valid, y, 0.0).astype("float32")
 
         return {

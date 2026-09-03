@@ -169,8 +169,12 @@ class ModelService:
         if x_tensor.shape[1] != self.in_channels:
             raise ValueError(f"Input channel count mismatch: expected {self.in_channels}, got {x_tensor.shape[1]}")
 
-        # Normalize input
-        x_norm = self.norm.normalize_x(x_tensor).to(self.device)
+        # Normalise, then fill land with the training mean - in that order.
+        # This path previously called normalize_x alone and never filled, so
+        # NaN over land propagated through every convolution that touched a
+        # coast and the service returned NaN for any realistic field. See
+        # NormStats.prepare_x.
+        x_norm = self.norm.prepare_x(x_tensor, self.mask[None, :, :]).to(self.device)
 
         # Forward pass
         self.model.eval()
