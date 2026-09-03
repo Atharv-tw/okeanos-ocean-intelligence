@@ -22,7 +22,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **done** | `UNet.encode()` returns the embedding; `latent_channels` makes it compact — 34× against the full-width bottleneck's 1.4×. Measured: with the skips removed so the latent is the only path, 3,584 floats/day reconstruct at 0.709 °C, beating ridge and losing to gradient boosting. `okeanos.embedding` shows it tracks the seasonal cycle and D20. See §Gap 3. |
 | 5 | Train reconstruction models mapping surface state → temperature profiles | **done** *(Stage A)* | Trained on 10 years, scored on the full 731-day validation split. Beats every baseline. Stage A only — see §Gap 1 for why that is not yet a result. |
 | 6 | Reconstruct temperature at the 15 named standard depths | **done** | Exactly the PS list, in `grid.DEPTHS`. |
-| 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **partial** | All three exist, per depth level, plus below-surface and thermocline aggregates. Evaluation is against held-out GLORYS years, **not independent observations**. See §Gap 2. |
+| 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **done** | All three, per depth level, plus below-surface and thermocline aggregates, against both held-out GLORYS years (`baseline_comparison.md`) and Roemmich-Gilson ARGO floats over 24 contemporaneous months (`argo_validation.md`). See §Gap 2. |
 
 ## "Expected Solution"
 
@@ -32,7 +32,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | Satellite embedding engine | **partial** | Exists implicitly; not surfaced. |
 | Deep learning reconstruction model | **done** *(Stage A)* | Trained, selected on validation, scored, recorded with a checkpoint fingerprint. |
 | Standardised daily 0.25° output | **done** | The `X_`/`Y_` contract in `CLAUDE.md`. |
-| **Validation framework using independent ARGO observations** | **missing** | No ARGO code exists. See §Gap 2. |
+| **Validation framework using independent ARGO observations** | **done** | `okeanos.validate_argo`, month against matching month on ARGO's 1 deg grid. U-Net 0.784 degC below-surface, against GLORYS's 0.843 and climatology's 0.965. See §Gap 2. |
 | PoC over Bay of Bengal / Arabian Sea | **partial** | Domain covers both. The inference API is **complete** — five endpoints, Docker, tests, normalisation taken from the checkpoint. Viewer in flight on a branch. Not runnable end to end until a checkpoint trained on the rebuilt data exists. |
 
 ---
@@ -161,16 +161,30 @@ So Gap 1 is no longer blocked on code or on an account. What is left is to run
 it: download five products (~5 GB for the two PODAAC ones, plus the CMEMS
 three), harmonise, and retrain. Track B in `TEAM_TASKS.md`.
 
-### Gap 2 — Independent ARGO validation
+### Gap 2 — Independent ARGO validation - CLOSED
 
 The PS asks twice: requirement 7 says "evaluate using **independent
 observations**", and the Expected Solution names a "validation framework using
 **independent ARGO observations**".
 
-Current validation holds out GLORYS years 2020–21. That is a legitimate
-train/test split, but GLORYS is the *same product* as the target — not an
-independent observation. A reviewer can reasonably say the model has never been
-tested against reality.
+`okeanos.validate_argo` now does it, over 24 contemporaneous months
+(2020-01 to 2021-12) on ARGO's own 1 deg grid:
+
+| | below-surface RMSE | thermocline RMSE |
+|---|---:|---:|
+| Climatology (floor) | 0.965 | 1.326 |
+| GLORYS (the training target) | 0.843 | 1.306 |
+| **U-Net (Stage B)** | **0.784** | **1.200** |
+
+`reports/argo_validation.md` regenerates from `python -m okeanos.report`.
+`DECISIONS.md` section 6.7 records the two silent failures this went through:
+a period mismatch that made climatology beat the reanalysis, and figures
+written by different code from the numbers we were quoting.
+
+Held-out GLORYS years 2020-21 remain a legitimate train/test split, but GLORYS
+is the *same product* as the target, so that split alone could never answer
+whether the model has been tested against reality. That is why both tables
+exist, and why neither substitutes for the other.
 
 **But "independent" needs qualifying, and we should be the ones to qualify it.**
 GLORYS assimilates in-situ temperature and salinity profiles — Argo, in this
@@ -181,13 +195,13 @@ information sits on both the target side and one input side. ARGO validation is
 `RESEARCH_LOG.md` §2.8; the tension is between two of the PS's own
 recommendations, not something we introduced.
 
-**What is needed:** the Roemmich-Gilson gridded ARGO climatology (1° monthly,
-2004–2022, `sio-argo.ucsd.edu/RG_Climatology.html`), or INCOIS LAS gridded ARGO
-as the PS names. Comparison needs 1° → 0.25° reconciliation and monthly-versus-
-daily aggregation, and whichever direction is chosen has to be written down.
-
-**This is the least blocked of the three** — it needs no account approval at
-all. **Owned by Yash**; brief in [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md).
+**What it used, and the reconciliation.** The Roemmich-Gilson gridded
+product (1 deg monthly, `sio-argo.ucsd.edu`), plus its monthly update files
+to carry the record past 2018 into our validation years. Our 0.25 deg daily
+output is aggregated *up* to ARGO's 1 deg monthly grid rather than the
+reverse: that direction never invents resolution the floats do not have. It
+does smooth, which is one reason the ARGO numbers are not comparable with
+the GLORYS-scored ones.
 
 ### Gap 3 — The embedding, and whether it deserves the word "compact"
 
@@ -289,10 +303,13 @@ The **engineering** is in good shape and ahead of where it needs to be, and the
 **Stage A modelling question is now answered**: a convolutional model does beat
 per-cell baselines, in the thermocline, for a legible reason.
 
-The **science is still not compliant**. The system predicts a reanalysis from
-itself and has never been compared against an observation. Gap 1 and Gap 2 both
-remain, and neither is hard — Gap 1 needs one account and five downloaders in a
-pattern that already exists; Gap 2 needs no account at all.
+The **science is now compliant in structure.** All three gaps are closed: the
+inputs are real satellite products, the embedding is exposed and measured, and
+the reconstruction has been scored against floats rather than against its own
+training target. The system no longer predicts a reanalysis from itself.
 
-Nothing in the current results can be presented as a scientific result until
-those two close.
+That is a floor, not a finish. The largest remaining debt is that every margin
+quoted anywhere in this repository comes from a single seed, and several of
+them - the network against gradient boosting above all - are smaller than the
+validation curve moves between adjacent epochs. See `DECISIONS.md` section
+6.2.

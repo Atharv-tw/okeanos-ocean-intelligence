@@ -16,7 +16,7 @@ Read `README.md` for what the project is. This file is for how to work in it.
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
-| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, unblocked, owned by Yash. |
+| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, **closed**; `reports/argo_validation.md` is the output. |
 | [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
 ## Where we stand against SIH26066
@@ -42,17 +42,20 @@ ever raising an error:
    already on the grid (`RESEARCH_LOG.md` §3.10), and the network plus all
    three baselines have been trained and scored on them. `reports/` is now a
    Stage B table and says so at the top.
-2. **"validation framework using independent ARGO observations"** — held-out
-   years of the training target are not independent observations. The PS asks
-   for this twice. No `validate_argo.py` exists. Track E, **owned by Yash**,
-   blocked on nothing at all.
+2. **"validation framework using independent ARGO observations"** — **closed.**
+   `okeanos.validate_argo` scores GLORYS, climatology and the network against
+   Roemmich-Gilson floats over 24 contemporaneous months, and
+   `reports/argo_validation.md` regenerates from it. Read that file before
+   quoting `baseline_comparison.md` as evidence the reconstruction is right:
+   everything in the latter is scored against the training target.
+   `DECISIONS.md` §6.7 has the two silent failures this went through.
 3. **"satellite embeddings" / "embedding engine"** — `UNet.encode()` now exposes
    it and three arms measured what it carries. See `PS_COMPLIANCE.md` Gap 3;
    the structure analysis is `okeanos.embedding`.
 
-Until Gap 1 is trained on and Gap 2 exists, nothing measured here is a
-scientific result: the system predicts a reanalysis from itself and has never
-been compared against an observation.
+All three are closed, so the results are no longer circular by construction.
+That is not the same as being right — see the open debts in `DECISIONS.md` §6,
+of which the largest is that every margin quoted anywhere is a single seed.
 
 ### Current standing
 

@@ -35,83 +35,15 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from okeanos.evaluate import evaluate, report  # noqa: E402
-from okeanos.grid import DEPTHS  # noqa: E402
 from okeanos.validate_argo import (  # noqa: E402
     ARGO_FILE,
     aggregate_to_argo,
+    load_argo_series,
 )
 
 REPO = Path(__file__).resolve().parents[1]
 PROCESSED = REPO / "data" / "processed"
 
-
-def argo_series(path: Path):
-    """ARGO on its native 1 degree grid, keyed by calendar month.
-
-    Mirrors load_argo's handling - the anomaly plus the mean, pressure
-    converted to depth with TEOS-10, interpolated onto grid.DEPTHS - but keeps
-    the year rather than collapsing to a climatology.
-    """
-    import gsw
-    import xarray as xr
-
-    # decode_times=False is mandatory: RG stamps TIME as "months since
-    # 2004-01-01" and a month is not a fixed duration, so CF decoding refuses.
-    ds = xr.open_dataset(path, decode_times=False)
-    temp = ds["ARGO_TEMPERATURE_ANOMALY"] + ds["ARGO_TEMPERATURE_MEAN"]
-
-    p = ds["PRESSURE"].values
-    lat = ds["LATITUDE"].values
-    p2, lat2 = np.meshgrid(p, lat, indexing="ij")
-    depth = -gsw.z_from_p(p2, lat2)
-    temp = temp.rename({"PRESSURE": "DEPTH"}).assign_coords(
-        DEPTH=np.nanmean(depth, axis=1))
-
-    from okeanos.grid import LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
-    temp = temp.sel(LATITUDE=slice(LAT_MIN, LAT_MAX),
-                    LONGITUDE=slice(LON_MIN, LON_MAX))
-    alat = temp["LATITUDE"].values.copy()
-    alon = temp["LONGITUDE"].values.copy()
-    temp = temp.interp(DEPTH=DEPTHS, method="linear")
-
-    months = np.floor(ds["TIME"].values).astype(int)
-    keys = (np.datetime64("2004-01", "M") + months)
-    arr = temp.transpose("TIME", "DEPTH", "LATITUDE", "LONGITUDE").values
-    ds.close()
-    return keys, arr.astype("float32"), alat, alon
-
-
-
-def _reduce_like(temp: np.ndarray, alat: np.ndarray, alon: np.ndarray):
-    """Put an update month on the same window and depths as the base file.
-
-    The updates are (time, pressure, lat, lon) on RG's global grid; the base
-    file was already cut to our domain and interpolated onto grid.DEPTHS, so
-    the two must be made to agree before they can be concatenated.
-    """
-    import gsw
-    import xarray as xr
-
-    from okeanos.grid import LAT_MAX, LAT_MIN, LON_MAX, LON_MIN
-
-    with xr.open_dataset(ARGO_FILE, decode_times=False) as base:
-        full_lat = base["LATITUDE"].values
-        full_lon = base["LONGITUDE"].values
-        pres = base["PRESSURE"].values
-
-    p2, lat2 = np.meshgrid(pres, full_lat, indexing="ij")
-    depth = np.nanmean(-gsw.z_from_p(p2, lat2), axis=1)
-
-    da = xr.DataArray(
-        temp, dims=("TIME", "DEPTH", "LATITUDE", "LONGITUDE"),
-        coords={"TIME": np.arange(temp.shape[0]), "DEPTH": depth,
-                "LATITUDE": full_lat, "LONGITUDE": full_lon},
-    )
-    da = da.sel(LATITUDE=slice(LAT_MIN, LAT_MAX),
-                LONGITUDE=slice(LON_MIN, LON_MAX))
-    assert np.allclose(da["LATITUDE"].values, alat)
-    assert np.allclose(da["LONGITUDE"].values, alon)
-    return da.interp(DEPTH=DEPTHS, method="linear").values.astype("float32")
 
 def glorys_months(years: list[int]):
     """GLORYS monthly means, one year at a time.
@@ -141,25 +73,10 @@ def main() -> int:
         return 1
 
     print("loading ARGO...")
-    akeys, aarr, alat, alon = argo_series(ARGO_FILE)
-
-    # Fold in the monthly updates if they have been fetched. The base file
-    # stops at 2018-12 and the validation split is 2020-21, so without these
-    # there is nothing contemporaneous to compare against.
-    ext = ARGO_FILE.parent / "RG_extended.npz"
-    if ext.exists():
-        with np.load(ext) as z:
-            ekeys = z["keys"].astype("datetime64[M]")
-            etemp = z["temp"]
-        # The updates are global on the RG grid; cut them to the same window
-        # and depth axis the base file was reduced to.
-        etemp = _reduce_like(etemp, alat, alon)
-        new_only = ~np.isin(ekeys, akeys)
-        akeys = np.concatenate([akeys, ekeys[new_only]])
-        aarr = np.concatenate([aarr, etemp[new_only]])
-        order = np.argsort(akeys)
-        akeys, aarr = akeys[order], aarr[order]
-        print(f"  + {int(new_only.sum())} months from the updates")
+    # load_argo_series folds in RG_extended.npz itself. The base file stops
+    # at 2018-12 and the validation split is 2020-21, so without those
+    # updates there is nothing contemporaneous to compare against.
+    akeys, aarr, alat, alon = load_argo_series(ARGO_FILE)
 
     print(f"  ARGO: {akeys[0]} to {akeys[-1]}  ({len(akeys)} months)")
 

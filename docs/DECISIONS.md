@@ -424,8 +424,44 @@ behaving like a correction, not a better fit.
 One seed, and 1-2% sits near the noise floor. Suggestive, not settled — seeds
 would settle it (SS6.2).
 
-### 6.4b Capacity and information flow are still confounded
-*open · the decomposing experiment is designed but not run*
+### 6.4b Capacity and information flow — half decomposed
+*measured 3 September 2026 · the information leg is closed, the capacity leg is not*
+
+**Result: the skips' *information* is worth 8.0%, at bit-identical capacity.**
+Stage B, 20 epochs, T4, everything held constant except that the skip tensors
+are replaced with `torch.zeros_like(skip)` before concatenation:
+
+| | params | skips | below-surface | thermocline |
+|---|---:|---|---:|---:|
+| control | 16,288,767 | on | **0.686** | 0.987 |
+| zeroed | 16,288,767 | **zeroed** | **0.741** | 1.065 |
+
+The parameter counts are equal to the digit — the concatenation still happens,
+the decoder convolutions still take the same input width — so the 8.0% is
+information and nothing else. The overfit gate says the same thing more
+sharply: on one batch, the control drives the loss down about tenfold, the
+zeroed model only 4.26× (1.267 → 0.297) and *fails* the gate. Two models with
+identical parameter counts, one of which cannot memorise a single batch. That
+is an information bottleneck by definition.
+
+**The capacity leg is still open.** Completing it needs a Stage B run with
+`use_skips: false` (params drop to 14,576,063). Then control → zeroed is pure
+information and zeroed → no-skips is pure capacity, with information already
+absent from both. Arm C cannot fill that slot: it is **Stage A**, so the
+comparison below spans two different input sets and two different targets.
+
+| | stage | params | bottleneck | skips | below-surface |
+|---|---|---:|---|---|---:|
+| A | A | 16,288,767 | 768 ch | yes | 0.589 |
+| B | A | 16,338,623 | 32 ch | yes | 0.593 |
+| C | A | 14,576,063 | 32 ch | **no** | 0.709 |
+
+The original reasoning below is kept because it turned out to be right, and
+because it is a worked example of an argument standing in for a measurement.
+
+---
+
+*Superseded reasoning, retained:*
 
 It is tempting to conclude from arm C that information flow is the remaining
 lever. **Arm C does not establish that**, because removing the skips also
@@ -478,9 +514,46 @@ GLORYS carries no winds, so `uwnd`/`vwnd` are the only Stage B channels with no
 counterpart already on the target grid. They are verified for coverage and
 plausibility only.
 
-### 6.7 Gap 2 — ARGO validation — has not started
-Owned by Yash. The PS asks for it twice. Until it exists, the model has never
-been compared against a real measurement. `TRACK_E_ARGO.md`.
+### 6.7 Gap 2 — ARGO validation — closed, and the reporting with it
+*closed 3 September 2026*
+
+24 matched months, 2020-01 to 2021-12, on ARGO's own 1° grid:
+
+| | below-surface | thermocline |
+|---|---:|---:|
+| Climatology (floor) | 0.965 | 1.326 |
+| GLORYS (the training target) | 0.843 | 1.306 |
+| **U-Net (Stage B)** | **0.784** | **1.200** |
+
+Two corrections were needed along the way, both of which had produced numbers
+that looked fine:
+
+**The comparison was climatological, and the periods did not overlap.** Both
+sides were collapsed to a 12-month climatology while the base RG file covered
+2004-2018 and the validation split is 2020-21 — so our specific years were
+scored against a fifteen-year mean from a different period, anything carrying
+an interannual signal was penalised for having one, and day-of-year climatology
+came out *ahead* of the reanalysis, 0.540 to 0.825. `scripts/argo_extend.py`
+fetches the monthly updates that carry the record to 2021; `load_argo_series`
+folds them in; and an empty month intersection now raises instead of falling
+back. Nothing about this ever failed loudly.
+
+**The numbers and the figures came from different code.** The correct
+contemporaneous comparison lived in a script that wrote no report, while
+`okeanos.validate_argo` — which wrote the three `reports/rmse_by_depth_*_argo.png`
+figures — still ran the artefact version. So the retracted result was sitting
+in the reports directory looking like a result, ready to be picked up by
+anyone building a slide. The logic now lives in the module, the script is a
+thin forwarder, and `okeanos.report` writes `reports/argo_validation.md`
+alongside the figure so the ARGO table regenerates like every other number.
+
+**On the network beating its own target** (0.784 against GLORYS's 0.843): this
+was once called a ceiling, on the reasoning that a model trained on GLORYS
+cannot be closer to the floats than GLORYS is. That is wrong. The model learns
+the part of GLORYS predictable from surface fields and discards the rest, and
+the discarded part is disproportionately GLORYS's own disagreement with the
+floats; smoothing toward a 1° monthly reference pushes the same way. It is a
+reference point, not a bound. See `reports/argo_validation.md`.
 
 ### 6.8 `docs/NEW PS.md` is a raw paste
 Superseded by `PROBLEM_STATEMENT.md`. Harmless, but it is a second copy of the
