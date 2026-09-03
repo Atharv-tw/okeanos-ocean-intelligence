@@ -141,6 +141,102 @@ def baseline_figure(found: list[tuple[str, dict]], path: Path) -> None:
     log.info("figure -> %s", path)
 
 
+def bias_figure(found: list[tuple[str, dict]], path: Path) -> None:
+    """Bias by depth, plotted because it is where our model is weakest.
+
+    RMSE hides the direction of an error. The network's thermocline bias is
+    roughly twice gradient boosting's and it is systematically cold, which for
+    upper-ocean heat content - cyclone intensification, marine heatwaves - is
+    the wrong direction to be wrong in. A report that only showed RMSE would let
+    that go unmentioned until someone asked.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.4, 6.8))
+    for label, res in found:
+        if "bias" not in res:
+            continue
+        ax.plot(res["bias"], DEPTHS, "o-", color=PALETTE.get(label, "#333333"),
+                lw=2, ms=4, label=label)
+    ax.axvline(0.0, color="#555555", lw=1, ls="--")
+    ax.axhspan(50, 200, color="#B0561A", alpha=0.07)
+    ax.invert_yaxis()
+    ax.set_yscale("symlog", linthresh=100)
+    ax.set_yticks([0, 10, 30, 50, 100, 200, 300, 500, 700, 1000])
+    ax.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+    ax.set_xlabel("bias (degC)  - negative is too cold")
+    ax.set_ylabel("depth (m)")
+    ax.grid(alpha=0.25, lw=0.6)
+    ax.legend(fontsize=9, frameon=False)
+    ax.set_title("Systematic error by depth", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(path, dpi=170)
+    plt.close(fig)
+    log.info("figure -> %s", path)
+
+
+def write_training_curve() -> bool:
+    """Plot the per-epoch loss curve that already lives inside a checkpoint.
+
+    train.py has always recorded it - weights, optimizer state and a `history`
+    list of {epoch, train, val} - and nothing has ever drawn it. The curve is
+    the only artefact showing *how* a run behaved rather than where it ended:
+    the first real run hit its best validation loss at epoch 8 of 60 and drifted
+    upward for the remaining 52. That is invisible in a single RMSE, and it is
+    the entire reason the reported metrics come from best.pt rather than from
+    whatever the last epoch left in memory.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import torch
+
+    ckpt = REPO_ROOT / "checkpoints" / "last.pt"
+    if not ckpt.exists():
+        log.info("no checkpoint yet; skipping the training curve")
+        return False
+    with ckpt.open("rb") as fh:
+        state = torch.load(fh, map_location="cpu", weights_only=False)
+    history = state.get("history") or []
+    if not history:
+        log.warning("%s carries no loss history", ckpt.name)
+        return False
+
+    ep = [h["epoch"] for h in history]
+    tr = [h["train"] for h in history]
+    va = [h.get("val") for h in history]
+
+    fig, ax = plt.subplots(figsize=(8.2, 5.2))
+    ax.plot(ep, tr, lw=2, color="#0E7C86", label="train")
+    finite = [(e, v) for e, v in zip(ep, va, strict=True) if v is not None]
+    if finite:
+        ax.plot(ep, va, lw=2, color="#B0561A", label="validation")
+        best_ep, best_va = min(finite, key=lambda t: t[1])
+        ax.axvline(best_ep, color="#B0561A", lw=1, ls="--", alpha=0.7)
+        ax.plot([best_ep], [best_va], "o", color="#B0561A", ms=8)
+        ax.annotate(f"best epoch {best_ep} ({best_va:.4f})",
+                    xy=(best_ep, best_va), xytext=(8, 14),
+                    textcoords="offset points", fontsize=9, color="#B0561A")
+    ax.set_xlabel("epoch")
+    ax.set_ylabel("masked MSE loss (normalised units)")
+    ax.grid(alpha=0.25, lw=0.6)
+    ax.legend(frameon=False)
+    ax.set_title("Training and validation loss", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(REPORTS / "training_curve.png", dpi=170)
+    plt.close(fig)
+    log.info("figure -> %s", REPORTS / "training_curve.png")
+
+    rows = ["epoch,train,val"]
+    for e, t, v in zip(ep, tr, va, strict=True):
+        rows.append(f"{e},{t:.6f}," + ("" if v is None else f"{v:.6f}"))
+    (REPORTS / "training_curve.csv").write_text("\n".join(rows) + "\n",
+                                                encoding="utf-8")
+    return True
+
+
 def write_baseline_report() -> bool:
     found = _load_results()
     if not found:
@@ -151,13 +247,39 @@ def write_baseline_report() -> bool:
     csv, md_table = baseline_tables(found)
     (REPORTS / "baseline_comparison.csv").write_text(csv + "\n", encoding="utf-8")
     baseline_figure(found, REPORTS / "baseline_comparison.png")
+    bias_figure(found, REPORTS / "bias_by_depth.png")
 
     stem_of = dict(MODELS)
+
+    # Which stage produced this table. A Stage A number and a Stage B number
+    # differ by roughly 17% and are not comparable, so a table that does not
+    # say which it is invites exactly the wrong reading - and both stages write
+    # to the same results/ files, so the answer is not inferable from the
+    # filenames.
+    stages = {(_meta(stem_of[lab]) or {}).get("stage") for lab, _ in found}
+    stages.discard(None)
+    if stages == {"B"}:
+        provenance = ("**Stage B** - seven channels from five satellite products, "
+                      "with GLORYS as the training target only. This is the "
+                      "configuration the problem statement asks for.")
+    elif stages == {"A"}:
+        provenance = ("**Stage A** - GLORYS surface fields predicting GLORYS at "
+                      "depth. Circular, and **not presentable as a result**; it "
+                      "exists to prove the pipeline.")
+    elif stages:
+        provenance = ("**MIXED STAGES - do not quote this table.** It contains "
+                      f"{', '.join(sorted(stages))}, which differ by roughly 17% "
+                      "and are not comparable. Re-run every model on one stage.")
+    else:
+        provenance = "Stage not recorded - re-run the models to label them."
+
     lines = [
         "# Baseline comparison",
         "",
         "Subsurface temperature reconstruction for the North Indian Ocean",
         "(5-30 N, 45-105 E, 0.25 deg, daily), scored out-of-sample.",
+        "",
+        provenance,
         "",
         "## How to read these numbers",
         "",
@@ -380,21 +502,29 @@ def write_progression_report() -> bool:
         "Every scored run, oldest first. The years are recorded because runs",
         "made before and after a year finished ingesting are **not** comparable,",
         "however similar the numbers look.", "",
-        "| Recorded (UTC) | Model | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
-        "|---|---|---:|---|---:|---:|",
+        "The **variant** column matters as much as the model name: three runs",
+        "recorded as `unet` can differ in their bottleneck, and without it they",
+        "are indistinguishable here.", "",
+        "| Recorded (UTC) | Model | Stage | Variant | Train yrs | Eval | Below-surf RMSE | Thermocline RMSE |",
+        "|---|---|---|---|---:|---|---:|---:|",
     ]
     for r in rows:
         ev = r.get("eval_years") or []
         span = f"{ev[0]}-{ev[-1]}" if ev else "?"
         lines.append(
             f"| {r.get('recorded_at', '?')} | {r['model']} | "
+            f"{r.get('stage') or '-'} | {r.get('variant') or '-'} | "
             f"{r.get('n_train_years', 0)} | {span} | "
             f"{r.get('rmse_mean_sub', float('nan')):.3f} | "
             f"{r.get('rmse_thermocline', float('nan')):.3f} |")
 
+    # Keyed by variant, not by model name. Three architecture arms all record
+    # as "unet", so keying by the name would let the most recent arm stand in
+    # for the headline model in the comparability check - and the arms are
+    # deliberately different, so "the latest unet" is not a meaningful thing.
     latest: dict[str, dict] = {}
     for r in rows:
-        latest[r["model"]] = r
+        latest[r.get("variant") or r["model"]] = r
     if not comparable(list(latest.values())):
         lines += ["",
                   "> **Warning:** the latest run of each model did not use the",
@@ -416,6 +546,7 @@ def main() -> None:
     if not args.dataset_only:
         write_baseline_report()
         write_progression_report()
+        write_training_curve()
 
 
 if __name__ == "__main__":

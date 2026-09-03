@@ -116,3 +116,112 @@ def test_output_channels_default_to_the_grid_depth_count():
     """The 15 levels come from grid.py, never from a literal in the model."""
     net = UNet(in_channels=5, base_channels=4, depth=1)
     assert net.outc.out_channels == N_DEPTH == len(DEPTHS)
+
+
+# --------------------------------------------------------------------------
+# The embedding (Gap 3): compact latent, and the skip-free arm that measures it
+# --------------------------------------------------------------------------
+
+def test_encode_returns_the_bottleneck_the_forward_pass_uses():
+    """The problem statement is named for this tensor; nothing could reach it.
+
+    `forward` computed the bottleneck and consumed it in the same expression,
+    so no analysis, figure or API could ever look at the representation the PS
+    calls the point of the project.
+    """
+    m = UNet(in_channels=5, base_channels=16, depth=4).eval()
+    x = torch.zeros(2, 5, N_LAT, N_LON)
+    z = m.encode(x)
+    assert z.shape[0] == 2
+    assert z.shape[1] == m.embedding_dim() == 16 * 2 ** 4
+    # padded grid divided down by 2**depth
+    assert z.shape[2:] == (112 // 16, 256 // 16)
+
+
+def test_latent_channels_actually_compresses():
+    """The full-width bottleneck is not compact, which is the Gap 3 problem.
+
+    121,705 input floats against 86,016 at the bottleneck is 1.4x - a number
+    that does not survive being called a "compact latent representation". A 32
+    channel projection is 34x.
+    """
+    x = torch.zeros(1, 5, N_LAT, N_LON)
+    full = UNet(in_channels=5, base_channels=48, depth=4).eval()
+    tight = UNet(in_channels=5, base_channels=48, depth=4, latent_channels=32).eval()
+
+    n_in = 5 * N_LAT * N_LON
+    assert n_in / full.encode(x)[0].numel() < 2.0
+    assert n_in / tight.encode(x)[0].numel() > 30.0
+    assert tight.embedding_dim() == 32
+
+
+def test_the_projection_adds_parameters_rather_than_removing_them():
+    """So arm B is an information bottleneck, not a capacity cut.
+
+    Worth pinning: the obvious reading of "narrow the bottleneck" is "make the
+    model smaller", and it would licence describing the run as a regularisation
+    experiment. It is not - the projection is two 1x1 convolutions laid on top
+    of the existing network, and the parameter count goes *up*.
+    """
+    full = UNet(in_channels=5, base_channels=48, depth=4)
+    tight = UNet(in_channels=5, base_channels=48, depth=4, latent_channels=32)
+    assert tight.num_parameters() > full.num_parameters()
+
+
+def test_skip_free_arm_drops_the_encoder_path_entirely():
+    """With skips off, the only route to the decoder is through the latent.
+
+    This is what makes the embedding claim measurable: arm B leaves the skips
+    in place, so the decoder still sees full-resolution encoder features and
+    the model can route around the constriction. "No skill lost" would then be
+    ambiguous between "the state compresses" and "the bottleneck was never
+    load-bearing".
+    """
+    m = UNet(in_channels=5, base_channels=16, depth=4, latent_channels=8,
+             use_skips=False).eval()
+    assert all(up.skip_ch == 0 for up in m.ups)
+    assert m(torch.zeros(1, 5, N_LAT, N_LON)).shape == (1, N_DEPTH, N_LAT, N_LON)
+    # fewer parameters than the skipped version, because the decoder convs no
+    # longer take a concatenated input
+    skipped = UNet(in_channels=5, base_channels=16, depth=4, latent_channels=8)
+    assert m.num_parameters() < skipped.num_parameters()
+
+
+def test_skip_free_output_depends_only_on_the_latent():
+    """The load-bearing property, checked rather than assumed.
+
+    If any encoder information reached the decoder outside the bottleneck, two
+    inputs sharing a latent would still produce different outputs. Substituting
+    the latent directly is the cleanest way to show it does not.
+    """
+    torch.manual_seed(0)
+    m = UNet(in_channels=5, base_channels=16, depth=4, latent_channels=8,
+             use_skips=False).eval()
+    a = torch.randn(1, 5, N_LAT, N_LON)
+    b = torch.randn(1, 5, N_LAT, N_LON)
+    with torch.no_grad():
+        ya, yb = m(a), m(b)
+        assert not torch.allclose(ya, yb), "different inputs gave identical output"
+        # force b's latent to equal a's, and the outputs must coincide
+        za = m.encode(a)
+        m.to_latent = _Constant(za)
+        assert torch.allclose(m(a), m(b), atol=1e-5)
+
+
+class _Constant(torch.nn.Module):
+    def __init__(self, value: torch.Tensor) -> None:
+        super().__init__()
+        self.value = value
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.value.expand(x.shape[0], *self.value.shape[1:])
+
+
+def test_variant_label_separates_the_arms_in_the_run_history():
+    """Three runs of "unet" differing only in bottleneck are otherwise identical."""
+    from okeanos.train import describe_variant
+    assert describe_variant(UNet(in_channels=5)) == "unet-full"
+    assert describe_variant(UNet(in_channels=5, latent_channels=32)) == "unet-latent32"
+    assert describe_variant(
+        UNet(in_channels=5, latent_channels=32, use_skips=False)
+    ) == "unet-latent32-noskip"

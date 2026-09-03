@@ -11,11 +11,12 @@ Read `README.md` for what the project is. This file is for how to work in it.
 
 | | |
 |---|---|
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | **Every consequential choice, why, and where the detail lives.** Start here. |
 | [`docs/PROBLEM_STATEMENT.md`](docs/PROBLEM_STATEMENT.md) | The PS verbatim. **The source of truth for what we must build.** When a design decision and the PS disagree, the PS wins or the deviation gets written down. |
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
-| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, unblocked, owned by Sanchi. |
+| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, unblocked, owned by Yash. |
 | [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
 ## Where we stand against SIH26066
@@ -36,38 +37,40 @@ See the end of `PROBLEM_STATEMENT.md`.
 Each is a PS phrase that a plausible-looking implementation violates without
 ever raising an error:
 
-1. **"using only surface satellite observations"** — a reanalysis is not a
-   satellite observation, and Stage A is GLORYS predicting GLORYS. The revision
-   helped here: it replaced ERA5 with scatterometer winds, so the one input we
-   would have had to defend as a deviation is gone. Track B, **unstaffed**;
-   blocked only on a NASA Earthdata account now that ECMWF CDS is not needed.
+1. **"using only surface satellite observations"** — **closed.** All five
+   products, all 13 years, harmonised and verified against the GLORYS channels
+   already on the grid (`RESEARCH_LOG.md` §3.10), and the network plus all
+   three baselines have been trained and scored on them. `reports/` is now a
+   Stage B table and says so at the top.
 2. **"validation framework using independent ARGO observations"** — held-out
    years of the training target are not independent observations. The PS asks
-   for this twice. No `validate_argo.py` exists. Track E, **unstaffed**, and
+   for this twice. No `validate_argo.py` exists. Track E, **owned by Yash**,
    blocked on nothing at all.
-3. **"satellite embeddings" / "embedding engine"** — the PS is named for this.
-   The word appears nowhere in `src/`. A U-Net bottleneck is one in substance,
-   but it has to be a component with a contract. **Unowned.**
+3. **"satellite embeddings" / "embedding engine"** — `UNet.encode()` now exposes
+   it and three arms measured what it carries. See `PS_COMPLIANCE.md` Gap 3;
+   the structure analysis is `okeanos.embedding`.
 
-Until Gaps 1 and 2 close, nothing measured here is a scientific result: the
-system predicts a reanalysis from itself and has never been compared against an
-observation.
+Until Gap 1 is trained on and Gap 2 exists, nothing measured here is a
+scientific result: the system predicts a reanalysis from itself and has never
+been compared against an observation.
 
 ### Current standing
 
-Below-surface RMSE on val 2020–21, all four scored over the full 731-day split
-on the full grid, from `reports/baseline_comparison.md`:
+**Numbers change; this file does not track them.** `reports/baseline_comparison.md`
+is authoritative and regenerates from `python -m okeanos.report`. Two things
+about the current state that are worth carrying in your head:
 
-| Model | Below-surface | Thermocline |
-|---|---:|---:|
-| Climatology | 0.962 | 1.473 |
-| Ridge | 0.829 | 1.252 |
-| Gradient boosting | 0.606 | 0.933 |
-| **U-Net** (Stage A) | **0.599** | **0.896** |
+- **The network and gradient boosting are tied below the surface**, on both
+  stages: 0.589 vs 0.592 on Stage A, 0.688 vs 0.689 on Stage B. Both margins
+  are smaller than the validation curve's movement between adjacent epochs. The
+  network's real advantage is in the **thermocline** — 3.5% then, 2.1% now.
+  Two independent input sets agreeing is what makes it a finding rather than an
+  anecdote.
+- **Quote Stage B, never Stage A.** Stage A's inputs come from the target's own
+  model, so 0 m is a pointwise copy and every per-cell model gets an unearned
+  advantage. Stage B costs ~17% and is the honest number.
 
-The network leads, and its advantage is confined to 30–200 m — it loses to
-gradient boosting in the top 20 m where SST determines the answer pointwise,
-and ties below 300 m. **This is Stage A and cannot be presented as a result.**
+`docs/DECISIONS.md` §3.3 has the three embedding arms and what they measured.
 
 ## What "production research-grade" means here
 
@@ -121,8 +124,24 @@ Hardware this runs on, and what it constrains:
 |---|---|---|
 | RAM | **7.3 GB** (~1.5 GB free during ingest) | Never load a year into memory. Use `mmap_mode="r"` and block processing. |
 | GPU | GTX 1650, **4 GB VRAM** | Local runs are for debugging only. Batch sizes must fit 4 GB; target deploy is a 16 GB T4. |
-| Link | **~1.3 MB/s (~10 Mbps)** | The download is bandwidth-bound. Parallelism will not speed it up. |
+| Link | **≥11 MB/s measured**; CMEMS delivers 1.6–2.5 MB/s | Downloads are **provider**-limited, not link-limited. Parallelism across granules can help — see below. |
 | Disk | ~75 GB free | Ingest streams: build a year, then free its raw NetCDF. |
+
+**On that link figure.** This file used to say ~1.3 MB/s and that the ingest was
+bandwidth-bound, so parallelism could not help. That was wrong, and it shaped
+planning for days. Measured 2026-09-02: the Kaggle upload sustained **11.3 MB/s**
+across twelve 508 MB files, while CMEMS was delivering GLORYS at 1.6–2.5 MB/s
+in the same period. The connection was never the constraint — the provider was.
+
+Two consequences. Estimates built on 1.3 MB/s are roughly 8× pessimistic; the
+7.9 GB dataset upload was predicted at 1.5–2 hours and took **12 minutes**. And
+concurrency is worth trying where a provider serves many small objects, which
+is exactly the Stage B OPeNDAP path (`download_satellite.DAP_WORKERS`, currently
+a deliberately conservative 4).
+
+What is still unmeasured is raw *download* capacity against a fast server, so
+the honest claim is "the link does at least 11 MB/s in one direction and CMEMS
+is slower than that", not a specific download ceiling.
 
 ## Non-negotiable correctness rules
 
@@ -214,8 +233,15 @@ Each of these cost real time. They are pinned by tests in
 - **`copernicusmarine` preallocates the output file at full size**, then fills
   it in place. File size tells you **nothing** about progress. Read the progress
   bar, not `ls`.
-- **Unanchored `.gitignore` patterns.** `data/` matched `src/okeanos/data/` and
-  silently excluded source files from a commit. Anchor as `/data/`.
+- **`.gitignore` patterns that do not mean what they look like.** Twice now,
+  in opposite directions. `data/` matched `src/okeanos/data/` and silently
+  excluded source files from a commit - anchor as `/data/`. Then `checkpoints/`
+  matched only that exact directory, so `checkpoints_b/`, `checkpoints_c/` and
+  `checkpoints_stage_b/` were tracked: **1.3 GB of weights across eleven
+  commits**, with nothing complaining until GitHub's pre-receive hook rejected
+  the push for exceeding 100 MB per file. Now `checkpoints*/`. Before adding an
+  output directory, check `git status` actually ignores it - `git check-ignore
+  -v <path>` says which rule applies, or that none does.
 - **pytest temp hoarding.** The synthetic-year fixture writes ~2 GB per run and
   pytest retains old roots; this reached 15 GB. Fixtures must delete their tree
   on teardown.
@@ -233,6 +259,16 @@ Each of these cost real time. They are pinned by tests in
   would have been reused in silence. Day count is now checked against the split.
 - **Regrid after selecting depths, not before.** GLORYS ships 36 levels in
   0–1100 m and we keep 15; interpolating first does 2.4× the work.
+- **A variable's dimension order is not (time, lat, lon).** OSCAR stores
+  currents as `(time, longitude, latitude)`; CCMP stores winds as
+  `(time, latitude, longitude)`. Our window is 103 × 243, so indexing the wrong
+  way round returns an array of exactly the right shape holding a different
+  part of the world. Verifying the *axes* does not catch it — the axes were
+  fetched, checked against `grid.LAT`/`LON`, and correct — because an axis says
+  nothing about which axis a variable's index refers to. Read the order from
+  the DMR, and cross-check against a field already on the target grid: this
+  scored r = −0.05 against GLORYS surface currents, where correct scores +0.84.
+  `RESEARCH_LOG.md` §3.9.
 
 ## Conventions
 

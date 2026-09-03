@@ -342,6 +342,55 @@ real advantage and this was a close decision, not an obvious one.
 ingested years and a trained model are a cost, not an argument, and the cost was
 explicitly set aside before choosing.
 
+#### Confirmed on full years (2026-09-02)
+
+The decision above rested on five consecutive days in June. The rebuild lets it
+be checked against complete years, comparing `data/processed` against the
+retained `data/processed_v1_decimated` on twelve days spread across each year:
+
+| | 5-day sample (June) | 2010, full year | 2013, full year |
+|---|---:|---:|---:|
+| RMS difference | 0.065 | **0.055** | **0.055** |
+| mean absolute | 0.028 | **0.026** | **0.025** |
+| maximum | 2.55 | 3.14 | 3.40 |
+| variance retained | 0.9987 | **0.9996** | **0.9996** |
+
+The sample slightly *overstated* the difference, which is what you would expect:
+June is peak stratification and eddy season in this basin, and a full year
+averages quieter months in. The maximum is larger simply because twelve days
+spread across a year sample more fronts than five consecutive ones.
+
+**Variance retained is 0.9996 on real years.** The concern that averaging the
+target would flatter the model by removing variance is now closed at four
+decimal places rather than three.
+
+#### Choosing the coverage threshold (2026-09-02)
+
+Block averaging makes any cell with one wet source point finite, which would be
+decimation again for exactly the coastal cells where it is least defensible. The
+threshold was chosen by measuring, on one real day, what each rule does to the
+ocean mask:
+
+| rule | ocean | vs the old centre-point mask |
+|---|---:|---:|
+| centre point only (the old rule) | 49.46% | — |
+| >= 1 of 9 | 50.97% | +368 cells |
+| >= 3 of 9 | 50.29% | +204 cells |
+| **>= 5 of 9 (adopted)** | **49.58%** | **+30 cells** |
+| >= 7 of 9 | 48.77% | -166 cells |
+| >= 9 of 9 | 47.72% | -423 cells |
+
+A majority rule is the one with a physical argument behind it - a cell's value
+should be the mean of a majority of its own area - and it happens to land within
+30 cells of 24,341 (0.12%) of the mask we already had. So the better-justified
+rule costs nothing in comparability: the evaluation denominator is effectively
+unchanged.
+
+Those distinctive values are also the diagnostic. `scripts/ingest_watch.py`
+checks the ocean fraction on every cycle, because each way this can go wrong
+produces perfectly plausible arrays and the percentage is the only cheap signal
+that separates them. Confirmed at 49.58% on the first rebuilt year.
+
 #### A separate decision the measurement forced
 
 The same numbers condemn *decimation*. Taking every third GLORYS point discards
@@ -367,6 +416,96 @@ the wrong thing about a synthetic axis.
 minute and each overturned a conclusion.
 
 ---
+
+### 2.10 What the skip connections carry, and what the embedding alone supports (2026-09-02)
+
+The problem statement is named for "compact satellite embeddings". A U-Net has
+a bottleneck, so the word is available for free — which is exactly why it is
+worth checking whether it is earned.
+
+Two facts made the naive experiment unsound, and both were established before
+any GPU time was spent.
+
+**The bottleneck was not compact.** 5 × 101 × 241 = 121,705 input floats
+against 768 × 7 × 16 = 86,016 at the bottleneck is **1.41×**. Level 0 is
+actually 11× *larger* than the input — the network expands before it contracts,
+which is ordinary for a U-Net and fatal to the word "compact". A 32-channel
+projection gives 3,584 floats, or **34×**.
+
+**And the bottleneck is not the only path.** Skip connections carry
+full-resolution encoder features straight to the decoder, so a narrow
+bottleneck can simply be routed around. The overfit-one-batch gate showed this
+in six minutes:
+
+| arm | latent | skips | overfit | drop |
+|---|---|---|---|---|
+| A | 768 ch | on | passed | 12.0× |
+| B | 32 ch | on | **passed** | 12.3× |
+| C | 32 ch | **off** | **failed** | 3.9× |
+
+Arm B memorises as well as the full-width control through a bottleneck 24×
+narrower. So "no skill lost" from arm B would have been ambiguous between *the
+state compresses* and *the bottleneck was never load-bearing* — and the second
+is what the gate says.
+
+Note also that `latent_channels` **adds** parameters, 16.34M against 16.29M:
+the projection is two 1×1 convolutions laid on top. It is an information
+constriction, not a capacity cut, and describing the run as a regularisation
+experiment would have recorded the wrong mechanism.
+
+#### The full runs
+
+60 epochs each, T4, everything but the bottleneck frozen, scored from `best.pt`:
+
+| arm | latent | skips | below-surface | thermocline | best epoch | val |
+|---|---|---|---:|---:|---:|---:|
+| A | 768 ch | on | 0.589 | 0.884 | 8 | 0.11333 |
+| B | 32 ch | on | 0.593 | 0.888 | 5 | 0.11409 |
+| C | 32 ch | **off** | 0.709 | 1.049 | 24 | 0.15483 |
+
+Arm B costs 0.7%, inside the epoch-selection noise, confirming the gate's
+prediction on the full problem.
+
+**Arm C places the embedding on the baseline ladder**, which is the sentence
+this project could not previously say:
+
+| | below-surface |
+|---|---:|
+| climatology | 0.951 |
+| ridge | 0.819 |
+| **embedding alone (arm C)** | **0.709** |
+| gradient boosting | 0.592 |
+| full U-Net | 0.589 |
+
+3,584 floats per day, 34× compression, no path to the decoder except through
+the latent — better than a linear model, worse than gradient boosting. **The
+A−C gap of 20% is a direct measurement of how much the skip connections
+carry**, a quantity we had never measured.
+
+#### An unplanned finding about overfitting
+
+Arm C's validation bottoms at **epoch 24**; the control at 8, arm B at **5**.
+The information constriction genuinely delays overfitting — but only in the arm
+where it is load-bearing. Arm B overfits *faster* than the control, which is a
+tidy independent confirmation that its bottleneck does nothing.
+
+This matters for §6.4: the model is not merely training too long, it is
+overfitting from very early, and the one intervention that measurably delayed
+it was constraining information flow rather than adding dropout or decay
+(which moved the floor ~1%).
+
+#### The caveat that must travel with the structure analysis
+
+`okeanos.embedding` finds, in both arms, a principal component whose annual
+harmonic explains r² > 0.8, and components correlating with basin-mean D20 at
+0.54–0.65. That is real ocean structure in the latent.
+
+**It does not show the model uses it.** Arm B's latent carries the same
+structure and is provably ignored — the decoder reaches the same answer through
+the skips. Correlating a latent with the thermocline shows the latent
+*contains* thermocline information; only arm C's reconstruction shows the
+information is *used*. Any claim built on the structure analysis alone is
+weaker than it sounds.
 
 ## 3. Method and engineering decisions
 
@@ -426,12 +565,37 @@ instead of a day.
 
 | | |
 |---|---|
-| Link capacity | ~1.3 MB/s (~10 Mbps), saturated |
-| Per year | ~1 h 50 m (profile ~1 h 30 m + surface ~10 m + build ~20 s) |
+| Per year | ~45 m (profile ~37 m + surface ~7 m + build ~3 m) |
 | Raw per year | 5.9 GB (5.3 GB profile + 0.6 GB surface) |
 | Processed per year | 678 MB |
+| CMEMS delivery | 1.6-2.5 MB/s |
+| Link capacity | **>= 11.3 MB/s** |
 
-Parallel downloads would not help: the connection, not the server, is the limit.
+**Correction, 2026-09-02.** This section previously recorded the link as
+~1.3 MB/s and concluded: *"Parallel downloads would not help: the connection,
+not the server, is the limit."* That was wrong, and it shaped planning for
+several days - it is why the ingest was run strictly serially and why the
+PODAAC fetcher (SS3.9) was given a deliberately timid four workers.
+
+The measurement that settled it was incidental. Uploading the 7.9 GB Kaggle
+dataset sustained **11.3 MB/s** across twelve 508 MB files, in the same session
+in which Copernicus was delivering GLORYS at 1.6-2.5 MB/s. The connection was
+never saturated; the provider was simply slower than it.
+
+The cost of the error was mostly in estimates. The upload was predicted at
+1.5-2 hours from the 1.3 MB/s figure and took **12 minutes** - an 8x
+overestimate. The 300 GB PODAAC figure in SS3.9 was likewise quoted at ~64
+hours; at true link speed it would be nearer 8, which weakens the *timing*
+argument for OPeNDAP while leaving the real one untouched: 300 GB transferred
+to keep 150 MB is wasteful however fast the pipe is, and the domain is 2.3% of
+each granule.
+
+What is still unmeasured is raw download capacity against a fast server, so the
+defensible claim is "the link does at least 11.3 MB/s in one direction and
+CMEMS is slower than that", not a download ceiling. The practical consequence
+is that **concurrency is worth testing** wherever a provider serves many small
+objects - which is exactly the Stage B OPeNDAP path, 4,749 requests of a few
+hundred KB each.
 
 ### 3.7 Why the record starts in 2010, and how the split is drawn
 
@@ -495,6 +659,233 @@ predict the ocean state we have *not* seen yet — rather than interpolating wit
 seen years.
 
 ---
+
+### 3.8 The rebuild run, and what a provider outage costs (2026-09-02)
+
+Recorded because the first ingest's "13 years in 10h 17m" is the number people
+quote, and it was a run where nothing went wrong.
+
+**Per-year timing**, block-averaged rebuild, unattended:
+
+| year | wall time |
+|---|---:|
+| 2010 | 62 min |
+| 2011 | 62 min |
+| 2012 | 70 min (leap year, 366 days) |
+| 2013 | 63 min |
+
+So ~63 min a year against the first ingest's ~47. The 0.2 deg edge margin adds
+about 2% more cells and cannot explain it; the difference is download
+throughput on the day, which is the binding constraint (§3.6).
+
+**The outage.** From 05:44 to roughly 06:18 UTC the Copernicus authentication
+service was unreachable. Every request failed with
+`CouldNotConnectToAuthenticationSystem`, and it was demonstrably their side:
+GitHub, the auth endpoint and the CloudFerro S3 bucket all answered normally on
+direct test minutes later.
+
+**It cost two years and about 90 minutes.** 2014 and 2015 exhausted their
+retries and were abandoned mid-pass. Nothing was corrupted - a year is complete
+and verified or it does not exist, because downloads rename only after
+verification and `X_<year>.npy` is written last - but the pass has to be run
+twice.
+
+**The retry policy was the wrong size and nobody had checked.** Five attempts on
+a 30-second doubling base spans about seven and a half minutes of waiting. That
+is fine for a dropped connection and useless against a service outage, which is
+the failure mode that actually happens on a multi-hour unattended job. Widened
+to seven attempts with the delay capped at ten minutes: ~26 minutes of waiting,
+which covers what was observed. The cap matters as much as the count - uncapped
+doubling makes the last gaps hours long, which is its own kind of hang.
+
+**Worth knowing for planning:** an abandoned year is cheap to retry only if its
+raw files survived. 2014 lost only its *surface* file, and its 5.8 GB profile
+was already downloaded and renamed, so the retry costs ~0.9 GB rather than
+~6.3 GB. `fetch()` verifies and skips what is already on disk.
+
+---
+
+### 3.9 PODAAC has no subsetting, so Stage B goes through OPeNDAP (2026-09-02)
+
+The three Copernicus products subset server-side: `copernicusmarine.subset`
+takes a bounding box and sends back only the North Indian Ocean. **PODAAC does
+not.** OSCAR and CCMP are published as global daily granules and the only
+advertised download is the whole file.
+
+Measured on 2026-09-02, one granule of each:
+
+| | per granule | 13 years | at ~1.3 MB/s |
+|---|---:|---:|---:|
+| OSCAR L4 v2.0 | 31.71 MB | ~150 GB | ~32 h |
+| CCMP v3.1 | 31.91 MB | ~151 GB | ~32 h |
+| **both** | | **~300 GB** | **~64 h** |
+
+The domain is 24,341 cells of a 1,036,800-cell global grid — **2.3%** — so that
+is 300 GB transferred to keep about 150 MB, and longer than the entire GLORYS
+ingest for two of seven channels.
+
+Both collections advertise an **OPeNDAP** endpoint, and Hyrax applies an index
+constraint before sending anything:
+
+| | whole granule | constrained | ratio |
+|---|---:|---:|---:|
+| OSCAR, `u` + `v`, our box | 31.71 MB | 332 KB | **96×** |
+
+That puts the PODAAC half of Stage B at roughly **5 GB rather than 300 GB**.
+The transfer is then no longer bandwidth-bound — each request is a few hundred
+KB and the link sits idle between round trips — so the fetcher uses a small
+thread pool rather than more bandwidth.
+
+**Three properties of the endpoint**, recorded because each cost time:
+
+- The response form is `.dap.nc4` with a `dap4.ce` parameter. DAP2 (`.nc`,
+  `.dods`) returns 400 — these collections are served DAP4-only.
+- Naming a coordinate array beside the variable it indexes returns **500**.
+  `/u[0][379:479][180:420]` is fine; adding `;/lat[379:479]` is not.
+- Consequently **the response carries no coordinates at all**. The axes are
+  fetched once per product in a separate request, and the index window is
+  computed from them and checked.
+
+#### The grids
+
+| product | latitude | longitude | on our grid? |
+|---|---|---|---|
+| OSCAR | −89.75 … 89.75, step 0.25 | 0 … 359.75, step 0.25 | **yes — 101/101 and 241/241** |
+| CCMP | −89.875 … 89.875, step 0.25 | 0.125 … 359.875, step 0.25 | no — half-cell offset |
+
+OSCAR is node-registered exactly as GLORYS is, and is **the only satellite
+input that needs no interpolation**. That makes it the natural place to catch a
+harmonisation bug: if OSCAR comes out shifted, the fault is in the code and not
+in a regridding choice.
+
+CCMP repeats the half-cell story of OSTIA, SSS and DUACS (§2.9), with a useful
+corollary: every node of our grid sits on the corner shared by four CCMP cells,
+so bilinear interpolation **degenerates to the mean of those four** — exact
+rather than approximate, and the same kind of operation as the 3×3 block mean
+that coarsens GLORYS. One cell of margin is fetched on each side so the mean
+exists along the domain edge.
+
+#### The trap: dimension order is not (time, lat, lon)
+
+The first version of the fetcher assumed it. It is wrong for OSCAR:
+
+```
+OSCAR   u, v        -> (time, longitude, latitude)
+CCMP    uwnd, vwnd  -> (time, latitude, longitude)
+```
+
+Our window is 103 × 243. Indexing the wrong way round returns an array of
+**exactly the expected shape**, holding a different part of the world, with no
+error raised — the same failure class as every other trap in `CLAUDE.md`.
+
+It was caught by correlating against GLORYS surface currents for the same day,
+which are already on the exact target grid:
+
+| | OSCAR `u` vs GLORYS `uo` | OSCAR `v` vs GLORYS `vo` |
+|---|---:|---:|
+| assumed order | **−0.048** | +0.012 |
+| order read from the DMR | **+0.837** | **+0.743** |
+| control: latitude flipped | −0.078 | |
+| control: longitude flipped | −0.071 | |
+
+Land agreement is the second, independent confirmation: with the order read
+correctly, **OSCAR reports a finite current in zero of our land cells**, and its
+ocean coverage matches our mask on 98.1% of the domain. The 469 disagreeing
+cells are all coastal, where an altimetry-derived product masks more
+aggressively than GLORYS.
+
+Note what did *not* catch it. The axes were fetched and verified against
+`grid.LAT`/`grid.LON`; the interior was asserted to land on our grid exactly;
+the array shape was right. All three passed while the data was from the wrong
+ocean. **Verifying an axis says nothing about which axis a variable's index
+refers to.** The fetcher now reads each variable's dimension order from the
+DMR, orders the constraint spans accordingly, transposes when needed, and
+asserts the resulting shape.
+
+### 3.10 Stage B, validated against a real year (2026-09-02)
+
+The harmoniser was written and tested against synthetic products on the real
+axes. That is the right kind of test and not a substitute for data. One year —
+2016, all five products — found three faults, one of them substantive.
+
+**OSTIA's longitude is float32.** The uniformity check rejected it outright.
+Near 105° the gap between representable float32 values is ~1.3e-5, so a 0.05°
+step cannot be held exactly and consecutive differences wobble by ~4e-6 —
+against a flat `atol=1e-6`. The tolerance was tighter than the file's own
+precision, and a perfectly regular axis was being called irregular. It now
+scales with the coordinate magnitude.
+
+**The salinity product carries a vestigial depth axis.** `sos` ships as
+(time, depth, latitude, longitude) with depth of length 1. Singleton
+non-spatial axes are now dropped, and an axis longer than 1 raises instead of
+silently taking the first level.
+
+#### The substantive one: SLA is not what Stage A fed
+
+Stage A's third channel is GLORYS `zos`, an **absolute** sea surface height.
+The obvious Stage B counterpart is DUACS `sla`, which is an **anomaly** about a
+twenty-year mean. Those are different physical quantities occupying the same
+channel, and per-channel normalisation cannot absorb the difference, because
+the two differ by the **mean dynamic topography** — a spatially varying field,
+not a constant.
+
+Measured on 2016 against GLORYS `zos`:
+
+| DUACS variable | r vs `zos` | bias |
+|---|---:|---:|
+| `sla` | 0.571 | −0.362 m |
+| **`adt`** | **0.972** | +0.420 m |
+| either, as per-cell anomalies | 0.720 | — |
+
+The anomaly comparison being *identical* for both is the confirmation: they
+carry the same time-varying signal and differ only by the static MDT.
+
+**The channel now takes `adt`.** The PS permits either — it says "Sea Surface
+Height (SSH) / Sea Level Anomaly (SLA)" — and there are two reasons to prefer
+it. It keeps the Stage A and Stage B channel comparable, so switching stages
+changes where a channel comes from without changing what it means. And the
+mean circulation it carries is real information about where the thermocline
+sits climatologically, which matters for a network that receives no
+coordinates as input.
+
+**A naming debt this creates:** the channel is called `sla` in
+`grid.INPUT_VARS` and now carries ADT. The name was already inaccurate for
+Stage A, which fed `zos`. `ssh` would be correct for both. Renaming touches the
+single source of truth and every checkpoint's recorded channel list, so it is
+recorded here rather than done silently.
+
+#### The edge margin
+
+The CMEMS fetchers requested the domain exactly. Our target cells are 0.25°
+wide and *centred* on the nodes, so the cell at 5.00 spans 4.875–5.125 and the
+boundary row and column were half covered — computed from half a footprint, on
+2 of 101 rows and 2 of 241 columns. `download_glorys` already carried an
+`EDGE_MARGIN` for this reason; the satellite fetchers now do too. The
+harmoniser's coverage warning is what surfaced it, and went quiet afterwards.
+
+#### Verification
+
+Four of the seven channels have a GLORYS counterpart already on the target
+grid, which makes them checkable directly. 2016, ocean cells only:
+
+| channel | r vs Stage A | bias | rms |
+|---|---:|---:|---:|
+| sst | 0.952 | −0.293 °C | 0.647 |
+| sss | 0.864 | +0.250 | 1.367 |
+| sla (adt) | **0.976** | +0.420 m | 0.422 |
+| ucur | 0.812 | −0.008 m/s | 0.153 |
+| vcur | 0.752 | +0.011 | 0.159 |
+
+Winds have no GLORYS counterpart and are checked only for coverage.
+
+These are *different products measuring the same ocean*, so the bar is "clearly
+the same field", not agreement. The controls are what make it positional rather
+than an artefact of both fields being smooth: a latitude flip scores −0.410 and
+a longitude flip +0.407, against +0.979 at zero offset.
+
+A one-cell shift only drops SST from 0.979 to 0.965, so the shift control is
+weak at 0.25° for a smooth field — the flips carry the discrimination. Same
+property as the OSCAR check in §3.9.
 
 ## 4. Bugs found, and what they teach
 

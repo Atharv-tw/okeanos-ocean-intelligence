@@ -1,0 +1,320 @@
+"""Generate Kaggle notebooks from one shared preamble.
+
+Two notebooks exist - the embedding arms and the Stage B run - and they share
+everything except which configs they train. Keeping the preamble in one place
+is not tidiness: a cell that drifted between two notebooks is exactly what
+makes their results incomparable, and it would not be visible in either.
+
+Every check in the preamble is here because its absence cost a run:
+
+* **the GPU is probed, not queried.** `torch.cuda.is_available()` returned True
+  on a P100 whose architecture this PyTorch has no kernels for. The notebook
+  sailed past the check and every training command died with
+  `CUDA error: no kernel image is available for execution on the device`.
+* **training runs through subprocess with check=True.** In a notebook, `!cmd`
+  does not raise on a non-zero exit - so that same run reported COMPLETE having
+  trained nothing at all.
+* **the source comes from a dataset, not a clone.** Kaggle Secrets are attached
+  per notebook through the web UI and the API cannot attach them, so a notebook
+  created by `kernels push` can never clone a private repository.
+* **the data is checked for version, not just presence.** The decimated and
+  block-averaged builds are identical in shape, year count and file size.
+
+    python scripts/make_notebook.py arms
+    python scripts/make_notebook.py stage_b
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+BUILD = REPO / "build"
+
+SOURCE_CELL = '''# Source arrives as a Kaggle dataset, not a git clone: Secrets are attached
+# per notebook through the web UI and the API cannot attach them, so a notebook
+# created by `kernels push` has none. Kaggle also extracts uploaded archives,
+# so the dataset may present a tree or a zip - both are handled by locating
+# train.py and working back to the root.
+import pathlib, shutil, sys, zipfile, os, subprocess
+
+hits = list(pathlib.Path("/kaggle/input").rglob("src/okeanos/train.py"))
+root = pathlib.Path("/kaggle/working/okeanos")
+if hits:
+    assert len(hits) == 1, f"expected one source tree, got {hits}"
+    if root.exists():
+        shutil.rmtree(root)
+    shutil.copytree(hits[0].parents[2], root)
+else:
+    zips = list(pathlib.Path("/kaggle/input").rglob("okeanos_src.zip"))
+    assert len(zips) == 1, f"no source tree and no archive: {zips}"
+    root.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zips[0]) as zf:
+        zf.extractall(root)
+
+os.chdir(root)
+sys.path.insert(0, str(root / "src"))
+print(sorted(p.name for p in (root / "configs").glob("*.yaml")))'''
+
+GPU_CELL = '''import torch
+name = torch.cuda.get_device_name(0)
+cap = torch.cuda.get_device_capability(0)
+print(torch.__version__, name, "sm_%d%d" % cap)
+
+# Probe the GPU, do not merely ask whether one exists. is_available() returned
+# True on a Tesla P100 (sm_60) that this PyTorch build has no kernels for; the
+# notebook continued and every training command then failed while the run still
+# reported COMPLETE. One matmul is the difference between a check and a claim.
+try:
+    (torch.zeros(64, 64, device="cuda") @ torch.zeros(64, 64, device="cuda")).sum().item()
+except Exception as exc:
+    raise SystemExit(
+        f"{name} cannot run this PyTorch build ({exc}). Kaggle assigns T4 or "
+        "P100 and torch 2.10+cu128 supports sm_70 and above, so a P100 is "
+        "unusable here. Re-run to be reassigned, or pick T4 explicitly."
+    ) from None
+print("GPU executes kernels - ok")'''
+
+RUNNER_CELL = '''def run(*args):
+    """Train, and fail the notebook if training fails.
+
+    `!cmd` does not raise on a non-zero exit, so a notebook whose every command
+    died still reported COMPLETE and produced no checkpoints. check=True is
+    what turns a silent failure into a visible one.
+    """
+    cmd = [sys.executable, "-m", "okeanos.train", *[str(a) for a in args]]
+    print(" ".join(cmd), flush=True)
+    subprocess.run(cmd, check=True,
+                   env={**os.environ, "PYTHONPATH": "src"})
+
+print("runner ready")'''
+
+
+def data_cell(channels: int, marker: str) -> str:
+    return f'''import pathlib, json, numpy as np
+
+# Resolve the mount rather than assuming it - Kaggle nests by owner and the
+# layout has changed at least once.
+hits = [p for p in pathlib.Path("/kaggle/input").rglob("X_2010.npy")]
+assert len(hits) == 1, f"expected exactly one X_2010.npy, got {{hits}}"
+DATA = hits[0].parent
+
+n_npy = len(list(DATA.glob("*.npy")))
+assert n_npy == 37, f"{{n_npy}} .npy files, expected 37 (12 years x 3 + mask)"
+
+# Version, not just presence. The decimated and block-averaged builds are
+# indistinguishable by shape, year count and file size - they differ only in
+# their values, and the ocean fraction is what separates them.
+stamp = json.load(open(DATA / "BUILD.json"))
+ocean = float(np.load(DATA / "mask.npy").mean()) * 100
+assert abs(ocean - 49.58) < 0.05, f"{{ocean:.2f}}% ocean - old decimated build"
+
+# And the channel count, which is what makes this {marker}.
+ch = np.load(DATA / "X_2010.npy", mmap_mode="r").shape[1]
+assert ch == {channels}, f"{{ch}} input channels, expected {channels} for {marker}"
+print(DATA, stamp, f"{{ocean:.2f}}% ocean, {{ch}} channels")'''
+
+
+ARMS = {
+    "slug": "atharvtw/okeanos-embedding-arms",
+    "title": "okeanos embedding arms",
+    "datasets": ["atharvtw/okeanos-processed", "atharvtw/okeanos-code"],
+    "channels": 5,
+    "marker": "Stage A",
+    "intro": """# OceanEmbed - embedding arms
+
+| arm | latent | skips | question |
+|---|---|---|---|
+| B | 32 ch | yes | does constraining the bottleneck change anything? |
+| C | 32 ch | **no** | what does the embedding *alone* support? |
+
+Everything except the bottleneck is frozen. `epochs` is `T_max` for the cosine
+schedule, so shortening the run would change the learning-rate trajectory and
+make the comparison meaningless.""",
+    "runs": [
+        ("Arm B, with the overfit gate. It passes locally at 1.228 -> 0.100.",
+         ["--config", "configs/run_b_latent32.yaml", "--out-dir",
+          "/kaggle/working/overfit_b", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("Arm B, the real run.",
+         ["--config", "configs/run_b_latent32.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_b", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "60"]),
+        ("""Arm C - and deliberately no overfit gate.
+
+**Arm C fails that check, and it is not a bug.** The gate proves the loop by
+asking the model to memorise one batch, which assumes it can. Arm C has no
+skips, so every output float must come through the latent, and a hard
+information bottleneck legitimately prevents memorisation. Arm B shares the
+loop exactly and passes, which is what establishes correctness.""",
+         ["--config", "configs/run_c_latent32_noskip.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_c", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "60"]),
+    ],
+}
+
+STAGE_B = {
+    "slug": "atharvtw/okeanos-stage-b",
+    "title": "okeanos stage B",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - Stage B
+
+**The configuration that can actually be submitted.** Seven channels from five
+satellite products - OSTIA, SMOS/SMAP, DUACS, OSCAR, CCMP - with GLORYS kept
+only as the training target.
+
+Everything measured before this is Stage A: GLORYS surface fields predicting
+GLORYS at depth, which is circular however good the numbers look.
+
+Hyperparameters are identical to the Stage A run on purpose. The inputs change;
+nothing else does, so the difference is attributable.
+
+What it has to clear - **baselines re-fitted on these same seven channels**,
+val 2020-21, full 731-day split:
+
+| model | below-surface | thermocline |
+|---|---:|---:|
+| climatology | 0.951 | 1.463 |
+| ridge | 0.871 | 1.245 |
+| gradient boosting | 0.689 | 1.009 |
+| U-Net (GTX 1650, fp32) | 0.688 | 0.988 |
+
+**Do not compare against the Stage A baselines** - ridge 0.819, gradient
+boosting 0.592. Those were fitted on GLORYS surface fields, which contain the
+target's own surface level, so 0 m is a pointwise copy that no satellite
+product offers. Scoring a Stage B model against them compares models on
+unequal information.
+
+**What this run is for.** Stage B has only trained on a GTX 1650 in fp32, since
+the cuDNN fp16 defect on that card forces the fallback, while every other
+trained model in this project came off a T4 in fp16. This removes that confound
+from the Stage A / Stage B comparison. It is not expected to move the number
+much - AMP against fp32 is usually well under 1%.""",
+    "runs": [
+        ("Prove the loop on seven channels. Passes locally at 1.316 -> 0.125.",
+         ["--config", "configs/stage_b.yaml", "--out-dir",
+          "/kaggle/working/overfit_sb", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("The real run.",
+         ["--config", "configs/stage_b.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_stage_b", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "60"]),
+    ],
+}
+
+SCHEDULE = {
+    "slug": "atharvtw/okeanos-schedule",
+    "title": "okeanos schedule experiment",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - schedule experiment
+
+Five runs now bottom early and spend the rest of the budget getting worse:
+
+| run | best epoch of 60 |
+|---|---:|
+| Stage A, 768 ch, skips | 8 |
+| arm B, 32 ch, skips | 5 |
+| arm C, 32 ch, **no skips** | **24** |
+| Stage B, GTX 1650 fp32 | 5 |
+| Stage B, T4 fp16 | 6 |
+
+Three architectures, two input sets, two devices - all turning between 5 and 8
+except the one whose information bottleneck is load-bearing.
+
+**The hypothesis.** `epochs` is also `T_max` for `CosineAnnealingLR`, so a
+60-epoch schedule is still at 2.90e-4 of an initial 3.0e-4 when validation
+bottoms at epoch 6. The model reaches its best point before annealing has done
+anything, and never sees a low learning rate anywhere near the useful window.
+Annealing over 20 epochs puts that phase where the window is.
+
+**This is not early stopping.** Early stopping keeps the trajectory and
+truncates it; this changes the trajectory. They answer different questions.
+
+**Control:** the Stage B 60-epoch run on this same T4 - below-surface 0.688,
+thermocline 0.988, best epoch 6. Nothing moves here except `epochs`.
+
+**How to read the result.** Better than 0.688 means the schedule was costing us
+skill. The same means the budget was merely wasted, which is worth knowing but
+is a wall-clock finding rather than a modelling one. Worse means the long tail
+was doing something after all.""",
+    "runs": [
+        ("Prove the loop. Same seven channels, so this should pass as before.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/overfit_d", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("The run. 20 epochs, so about 18 minutes rather than 55.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_schedule", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20"]),
+    ],
+}
+
+SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE}
+
+
+def build(kind: str) -> Path:
+    spec = SPECS[kind]
+    cells: list[tuple[str, str]] = [
+        ("markdown", spec["intro"]),
+        ("code", SOURCE_CELL),
+        ("code", data_cell(spec["channels"], spec["marker"])),
+        ("code", GPU_CELL),
+        ("code", RUNNER_CELL),
+    ]
+    for note, args in spec["runs"]:
+        cells.append(("markdown", note))
+        arglist = ",\n    ".join(f'"{a}"' for a in args)
+        cells.append(("code", f'run("--data-dir", str(DATA),\n    {arglist})'))
+    cells.append(("code", 'subprocess.run([sys.executable, "-m", "okeanos.report"],\n'
+                          '               env={**os.environ, "PYTHONPATH": "src"})\n'
+                          'print(open("results/history.jsonl").read())'))
+
+    nb = {
+        "cells": [
+            {"cell_type": k, "metadata": {}, "source": s.splitlines(keepends=True),
+             **({"execution_count": None, "outputs": []} if k == "code" else {})}
+            for k, s in cells
+        ],
+        "metadata": {
+            "kernelspec": {"display_name": "Python 3", "language": "python",
+                           "name": "python3"},
+            "language_info": {"name": "python", "version": "3.11.0"},
+        },
+        "nbformat": 4, "nbformat_minor": 5,
+    }
+
+    out = BUILD / kind
+    out.mkdir(parents=True, exist_ok=True)
+    name = spec["slug"].split("/")[-1] + ".ipynb"
+    (out / name).write_text(json.dumps(nb, indent=1), encoding="utf-8")
+    (out / "kernel-metadata.json").write_text(json.dumps({
+        "id": spec["slug"], "title": spec["title"], "code_file": name,
+        "language": "python", "kernel_type": "notebook", "is_private": True,
+        "enable_gpu": True, "enable_tpu": False, "enable_internet": True,
+        # Kaggle assigns T4 or P100 by availability, and torch 2.10+cu128 has no
+        # kernels for the P100 (sm_60). Ask for the T4 explicitly; the field is
+        # ignored by older API versions, in which case the GPU probe fails fast.
+        "accelerator": "nvidiaTeslaT4",
+        "keywords": [], "dataset_sources": spec["datasets"],
+        "kernel_sources": [], "competition_sources": [], "model_sources": [],
+    }, indent=2), encoding="utf-8")
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("kind", choices=sorted(SPECS))
+    args = ap.parse_args()
+    out = build(args.kind)
+    print(f"wrote {out}")
+    print(f"push with:  cd {out} && kaggle.exe kernels push -p .")
+
+
+if __name__ == "__main__":
+    main()

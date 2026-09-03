@@ -8,8 +8,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from okeanos.dataset import NormStats, load_mask
-from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION, SPLITS
+from okeanos.dataset import NormStats, load_mask, split_years
+from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION
 from okeanos.log import get
 from okeanos.models.unet import UNet
 from okeanos.train import load_for_inference
@@ -78,7 +78,15 @@ class ModelService:
                 self.in_channels = int(ckpt.get("in_channels", N_INPUT))
                 self.model_arch = ckpt.get("config", {}).get("model", {}).get("arch", "UNet")
                 self.checkpoint_id = self.checkpoint_path.name
-                self.training_years = list(SPLITS["train"])
+                # SPLITS["train"] is a pair of ISO date strings, not years, so
+                # list() of it gave ["2010-01-01", "2019-12-31"] against a
+                # schema declaring list[int]. Prefer what the checkpoint says it
+                # was actually trained on - a resumed or partial run may not
+                # cover the whole split - and fall back to the split's calendar
+                # years when the checkpoint predates that field.
+                self.training_years = [
+                    int(y) for y in (ckpt.get("train_years") or split_years("train"))
+                ]
                 log.info("Loaded checkpoint at epoch %s (%d in_channels)", ckpt.get("epoch"), self.in_channels)
                 return
             except Exception as exc:
@@ -95,6 +103,7 @@ class ModelService:
         self.norm = self._default_norm_stats(self.in_channels)
         self.model_loaded = False
         self.checkpoint_id = None
+        self.training_years = []      # nothing was trained, so claim nothing
 
     def _default_norm_stats(self, in_channels: int) -> NormStats:
         """Default normalization stats for fallback inference."""

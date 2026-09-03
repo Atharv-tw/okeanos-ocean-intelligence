@@ -11,7 +11,13 @@
 *.zarr
 *.npy
 *.npz
-checkpoints/
+# Checkpoints, under any suffix. `checkpoints/` alone matched only that exact
+# directory, so checkpoints_b/, checkpoints_c/ and checkpoints_stage_b/ were
+# tracked - 1.3 GB of weights committed across eleven commits, and GitHub
+# rejects any single file over 100 MB, so the push failed at the pre-receive
+# hook rather than at `git add`. Same class as the `data/` pattern that once
+# matched src/okeanos/data/: a pattern that does not mean what it looks like.
+checkpoints*/
 wandb/
 
 # --- python ---
@@ -29,3 +35,14 @@ venv/
 
 logs/
 .venv/
+
+# --- superseded artefacts, kept locally for comparison ---
+/archive/
+
+# generated notebooks for kaggle
+/build/
+
+# A stray zero-byte file named for a Windows reserved device, created by a
+# redirect that meant /dev/null. Git refuses to index it ("invalid path"), so
+# it blocks every `git add -A` until ignored or removed.
+nul

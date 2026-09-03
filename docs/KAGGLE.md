@@ -25,9 +25,12 @@ Verify the phone number first. Everything below silently degrades without it.
 ## 1. Upload the data
 
 The processed arrays are 8.7 GB across thirteen years, and the training and
-validation splits alone are 7.9 GB. That is well under Kaggle's private-dataset
-limit, but on a ~1.3 MB/s uplink the upload takes hours. **Start it before you
-need it.**
+validation splits alone are 7.9 GB - well under Kaggle's private-dataset limit.
+
+**It is quick.** Measured 2026-09-02: the whole 7.9 GB went up in about 12
+minutes, sustaining 11.3 MB/s. An earlier version of this file predicted 1.5-2
+hours from a ~1.3 MB/s link figure that turned out to describe how fast
+Copernicus serves GLORYS, not what the connection can do.
 
 ```bash
 .venv/Scripts/python.exe -m pip install kaggle
@@ -51,6 +54,37 @@ single final evaluation and warns when you use it.
 
 Re-uploading after new data lands is `kaggle datasets version`, not `create`.
 
+```bash
+.venv\Scripts\kaggle.exe datasets version -p data\kaggle -m "what changed"
+```
+
+Expect roughly 12 minutes, not hours.
+
+**Two Windows traps, both paid for on 2026-09-02.**
+
+The CLI is installed in the venv, so `kaggle` alone is not on PATH unless the
+venv is activated. Use `.venv\Scripts\kaggle.exe`.
+
+And **pass the path with backslashes.** `-p data/kaggle` fails on the first
+file with
+
+    [Errno 2] No such file or directory:
+    ...Temp\.kaggle/uploads\data/kaggle_BUILD.json.json
+
+which looks like a permissions or temp-directory problem and is neither. In
+`kaggle_api_extended.py`, the resumable-upload bookkeeping builds a temp
+filename as `path.replace(os.path.sep, '_')` - on Windows `os.path.sep` is
+`\`, so a forward slash in the path survives into the temp name and becomes a
+subdirectory that was never created. Kaggle 1.7.4.5; a POSIX-style path is
+fine everywhere else in the project, which is what makes this one surprising.
+
+**The 2 September 2026 upload replaced a stale dataset**, and the pattern will
+recur: everything uploaded before that date was coarsened by taking the centre
+cell of each 3 x 3 block, and the archive was rebuilt to average the block
+instead - ~0.065 degC RMS on every target value, up to 2.55 degC at fronts. A
+model trained on one build cannot be compared with a baseline scored on the
+other, which is why the version check in section 3 exists.
+
 ---
 
 ## 2. Get the code onto the notebook
@@ -71,16 +105,65 @@ tok = UserSecretsClient().get_secret("GITHUB_TOKEN")
 The token never appears in the notebook source, so the notebook stays safe to
 share.
 
-**Or upload the source as a second dataset** — `src/`, `configs/`, `tests/`.
-It is a few hundred kilobytes and avoids tokens entirely, at the cost of a
-manual re-upload every time the code changes.
+**Or upload the source as a second dataset** — and for anything driven from the
+CLI this is the *only* option that works.
+
+Kaggle Secrets are attached **per notebook, through the web UI**, and the API
+cannot attach them. A notebook created with `kaggle kernels push` therefore has
+no secrets at all and dies on its first cell with
+
+    No user secrets exist for kernel id <n> and label GITHUB_TOKEN
+
+`scripts/make_code_dataset.py` packs `src/okeanos` and `configs` into one 87 KB
+archive and uploads it as `okeanos-code`. One archive rather than a directory
+tree, because `datasets create` silently skips subdirectories unless told how
+to pack them - it reports success having uploaded nothing.
+
+**Kaggle then extracts the archive**, so the dataset serves the tree rather
+than the zip that was uploaded. The notebook locates `src/okeanos/train.py` and
+works back to the root, which is right either way. The uploaded shape is not
+the served shape, and assuming otherwise cost a run.
+
+**Re-run it whenever the training code changes.** This is the sharp edge of
+the approach: once a notebook reads the dataset instead of cloning, `git push`
+no longer changes what Kaggle executes. The two are separate distribution
+paths, and a commit that only reaches GitHub reaches nothing that runs.
+
+It bit once already - a run whose whole purpose was to record which GPU
+produced it was queued against a code dataset predating the commit that added
+device recording. Nothing would have errored; the run would simply have
+produced a row that did not answer the question it was launched to answer.
+
+    python scripts/make_code_dataset.py --username <you>
+    .venv\Scripts\kaggle.exe datasets version -p build\code -m "what changed"
+
+**This is the path to use when a run is launched programmatically**; the secret
+is fine for a notebook you create and edit in the browser.
 
 ---
 
 ## 3. Notebook setup
 
 - *Settings → Accelerator →* **GPU T4 x2** (the code uses one; the second is
-  spare). P100 also works and is sometimes queued shorter.
+  spare).
+
+**Pick the T4 explicitly, and do it in the UI.** Kaggle also assigns P100s, and
+torch 2.10+cu128 has no kernels for one:
+
+    Tesla P100-PCIE-16GB with CUDA capability sm_60 is not compatible
+    supported: sm_70 sm_75 sm_80 sm_86 sm_90 sm_100 sm_120
+
+`torch.cuda.is_available()` returns **True** on such a GPU, so a notebook that
+only queries availability sails past the check and every training command then
+dies — while the run still reports COMPLETE, because `!cmd` failures do not
+fail a notebook. Probe with an actual matmul; the generated notebooks do.
+
+**The API cannot pin the accelerator.** An `"accelerator": "nvidiaTeslaT4"`
+field in `kernel-metadata.json` is accepted by `kernels push` and then silently
+dropped — `kernels pull` returns metadata without it, and the run was assigned
+a P100 twice in a row. So a fully automated run gets whatever Kaggle hands it.
+A notebook whose accelerator was set once in the UI keeps that setting across
+API pushes, which is the practical workaround.
 - *Settings → Internet →* **on** (needed for the clone; not needed to train).
 - *Add Data →* your `okeanos-processed` dataset.
 
@@ -103,6 +186,26 @@ This matters more than it looks. The dataset loader takes whatever years it
 finds, so a path that is merely *incomplete* - the attach still copying, say -
 trains on fewer years than you think and reports a perfectly plausible number
 for it. A wrong path errors; a partial one does not.
+
+**Then check it is the right *version* of the data, not just the right path.**
+Kaggle serves whatever version the notebook was attached to, and an old
+attachment keeps working silently. The two builds are indistinguishable by
+shape, by year count and by file size; they differ only in the values. Two
+cheap invariants separate them:
+
+```python
+import json, numpy as np
+stamp = json.load(open(DATA / "BUILD.json"))
+ocean = float(np.load(DATA / "mask.npy").mean()) * 100
+print(stamp, f"{ocean:.2f}% ocean")
+assert stamp["version"] == 2 and stamp["regrid"] == "block_mean_3x3", stamp
+assert abs(ocean - 49.58) < 0.05, f"{ocean:.2f}% - this is the old decimated build (49.46%)"
+```
+
+The old build reports **49.46%** ocean and the current one **49.58%**. If the
+assert fires, the notebook is attached to a superseded dataset version -
+re-attach rather than proceeding, because everything downstream will look fine
+and be incomparable with every baseline.
 
 Torch already ships with CUDA on Kaggle. **Do not `pip install torch`** — it
 will replace a working build and can break the image. The only dependency the
@@ -236,10 +339,23 @@ would leak it into the input scaling and return a better number silently.
 
 ## What to watch on the first run
 
-- **Compare against the baselines, not against zero.** Gradient boosting scores
-  0.606 °C below-surface RMSE and 0.933 °C in the thermocline on val 2020–21.
-  A network that does not clear those has not earned its complexity, and that
-  is a reportable result rather than a reason to keep tuning.
+- **Compare against the baselines, not against zero.** Re-scored against the
+  rebuilt targets on 2 September 2026, val 2020–21, full 731-day split:
+
+  | Model | Below-surface | Thermocline |
+  |---|---:|---:|
+  | Climatology | 0.951 | 1.463 |
+  | Ridge | 0.819 | 1.240 |
+  | **Gradient boosting** | **0.592** | **0.916** |
+
+  Those are the numbers to clear. A network that does not clear them is a
+  reportable result rather than a reason to keep tuning.
+
+  **The previous U-Net figures — 0.599 and 0.896 — are void.** They were
+  measured against the decimated targets, and gradient boosting has since moved
+  to 0.592 on the new ones. Whether the network still leads is currently
+  unknown; this run is what answers it. Do not carry the old numbers forward
+  into a comparison.
 - **Read the per-depth table, never the aggregate.** The 0 m level is the SST
   input restated, so every model looks perfect there and the mean is inflated.
 - **This is still Stage A.** Five input channels means GLORYS predicting

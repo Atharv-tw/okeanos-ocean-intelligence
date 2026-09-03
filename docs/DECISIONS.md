@@ -1,0 +1,449 @@
+# Decisions, and where everything lives
+
+Every consequential choice this project has made, why it was made, what was
+rejected, and where the detail is. **If you read one file before a review, a
+meeting or a slide, read this one.**
+
+It exists because the reasoning was spread across a research log, four other
+documents, and a hundred commit messages — recoverable, but not in the time
+anyone actually has.
+
+Last updated **3 September 2026**.
+
+---
+
+## Where things live
+
+| File | What it is | Read it when |
+|---|---|---|
+| **`DECISIONS.md`** (this) | Every choice, why, and status | Before quoting anything |
+| [`PROBLEM_STATEMENT.md`](PROBLEM_STATEMENT.md) | The PS verbatim. **Source of truth** | A design argument needs settling |
+| [`PS_COMPLIANCE.md`](PS_COMPLIANCE.md) | Per-requirement status, and the three gaps | "Are we done?" |
+| [`RESEARCH_LOG.md`](RESEARCH_LOG.md) | Findings with their measurements | You need the numbers behind a claim |
+| [`../CLAUDE.md`](../CLAUDE.md) | How to work here; traps already hit | Before writing code |
+| [`TEAM_TASKS.md`](TEAM_TASKS.md) | Tracks and ownership | Assigning work |
+| [`KAGGLE.md`](KAGGLE.md) | T4 runbook | Training |
+| [`TRACK_E_ARGO.md`](TRACK_E_ARGO.md) | Yash's brief | Gap 2 |
+
+**Numbers** live in `reports/` and regenerate from `python -m okeanos.report`.
+**Every scored run** is in `results/history.jsonl`, append-only, with its
+training years, variant and checkpoint fingerprint. Never quote a number you
+cannot regenerate.
+
+---
+
+## 1. Data and grid
+
+### 1.1 The grid is 101 × 241 **nodes**, not 100 × 240 cell centres
+*1 September 2026 · settled · `RESEARCH_LOG.md` §2.9*
+
+The PS fixes the domain (5–30°N, 45–105°E) and the resolution (0.25°) but
+**not** the registration. Cell centres would satisfy it equally.
+
+Node was chosen because GLORYS and OSCAR land on it exactly, giving integer
+indexing and a symmetric coarsening stencil. The cost is that OSTIA, SSS,
+DUACS and CCMP are all cell-centred at exactly half a cell offset, so all four
+need interpolation.
+
+This was re-examined under direct challenge ("are you saying 101×241 just
+because we've done work?") and survived on the merits. **101 × 241 is not
+something the PS mandates** — do not present it as such.
+
+### 1.2 Coarsening averages each 3 × 3 block; it does not take the centre cell
+*2 September 2026 · settled · `RESEARCH_LOG.md` §2.9*
+
+GLORYS is 1/12°, the target 0.25°, so three source cells span one target cell
+per axis. The original code took the middle one. Decimation discards eight of
+nine cells and aliases everything below the target scale.
+
+Measured difference: **0.065 °C RMS overall, up to 2.55 °C at fronts**, where
+the centre cell is least representative. Variance retained 0.9996, so this is
+a correctness fix and not a way of making the target easier.
+
+**This forced a complete 13-year re-ingest and invalidated every number
+measured before it.** That is the precedent for how seriously target changes
+are treated here.
+
+### 1.3 A target cell is ocean if 5 of its 9 source cells are
+*2 September 2026 · settled*
+
+Measured against alternatives: ≥1-of-9 gives 50.97% ocean, all-9 gives 47.72%,
+5-of-9 gives **49.58%** against the old centre-point rule's 49.46% — a
+disagreement of 30 cells in 24,341. The mask is effectively unchanged while
+every value is now backed by a majority of its own area.
+
+49.58% is the fingerprint that distinguishes the current build from the old
+one. The Kaggle notebook asserts on it.
+
+### 1.4 The record starts in 2010
+*settled · `RESEARCH_LOG.md` §3.7*
+
+The satellite SSS product publishes from 1993, but SMOS launched in 2009 and
+SMAP in 2015 — earlier years blend *in situ* salinity and satellite SST with no
+satellite salinity at all. Training on them would put an in-situ reconstruction
+into a channel labelled satellite SSS.
+
+### 1.5 Splits are by time, and the test split is scored once
+*settled · enforced in `okeanos.score`*
+
+Train 2010–19 · validate 2020–21 · **test 2022**. Adjacent days are
+near-identical, so a shuffled split leaks and inflates every score.
+
+`--split test` requires `--confirm-final` and refuses a second scoring.
+**2022 has never been scored** and is excluded from the Kaggle upload.
+
+---
+
+## 2. Input products (Stage B)
+
+The PS **recommends** these products — its own word — and its regridding clause
+permits substitution. A different product is a choice needing a reason, not a
+violation.
+
+| Channel | Product | Note |
+|---|---|---|
+| sst | OSTIA 0.05° daily | kelvin — converted |
+| sss | SMOS/SMAP multi-obs 0.125° | vestigial depth axis |
+| sla | **DUACS C3S two-satellite, `adt`** | see 2.2 |
+| ucur, vcur | OSCAR L4 v2.0 | only product already on our grid |
+| uwnd, vwnd | CCMP v3.1 | see 2.3 |
+
+### 2.1 DUACS C3S two-satellite, not "allsat"
+*1 September 2026 · settled*
+
+We first recorded that DUACS no longer published 0.25° daily. **That was
+wrong** — true of `SEALEVEL_GLO_PHY_L4_MY_008_047`, false of
+`SEALEVEL_GLO_PHY_CLIMATE_L4_MY_008_057`, where the PS's DOI resolves. A test
+had pinned the error in place.
+
+C3S is also better on merit: "allsat" uses every altimeter available at each
+moment, so its effective resolution *improves* through the record — an
+instrumental trend running through a decade of training data. The two-satellite
+climate record holds the constellation stable.
+
+**Lesson: resolve the DOI, don't infer the product from its name.**
+
+### 2.2 The SSH channel carries **ADT**, not SLA
+*2 September 2026 · settled · `RESEARCH_LOG.md` §3.10*
+
+Stage A fed GLORYS `zos`, an **absolute** height. DUACS `sla` is an **anomaly**
+about a 20-year mean. Same channel slot, different physical quantity — and
+normalisation cannot absorb the difference, because they differ by the mean
+dynamic topography, a *spatially varying* field.
+
+| | r vs `zos` |
+|---|---:|
+| `sla` | 0.571 |
+| **`adt`** | **0.972** |
+| either, as per-cell anomalies | 0.720 — *identical* |
+
+That last row is the proof: same time-varying signal, differing only by the
+static field. The PS permits either ("SSH / SLA"). ADT keeps the Stage A and
+Stage B channel comparable, and the mean circulation it carries is real
+information for a network that gets no coordinates as input.
+
+**Open debt:** the channel is still *named* `sla` in `grid.INPUT_VARS`. The name
+was already wrong for Stage A. `ssh` is correct for both. See §6.1.
+
+### 2.3 CCMP for winds, not ASCAT-C
+*1 September 2026 · settled with a caveat*
+
+The PS lists both. CCMP is L4, gridded, 0.25°, 6-hourly — daily-average it and
+it lands on our grid. ASCAT-C L2 Coastal is swath data with real gaps, and
+gridding it to daily 0.25° is a project in itself.
+
+**The caveat must appear in the write-up:** CCMP is a blended analysis that
+fills gaps using a *reanalysis background*. It is not a pure scatterometer
+retrieval, and "satellite winds" must not be allowed to imply otherwise.
+
+### 2.4 Winds are averaged to daily, and mean speed is kept separately
+*2 September 2026 · settled*
+
+Daily is the contract everywhere. But averaging the *vectors* discards
+something real: stress goes roughly as the square of speed, so a day that blows
+hard in two directions has a small mean vector and a large mean stress — and it
+is stress that mixes the upper ocean. Mean speed is computed from the four
+6-hourly steps *before* averaging and stored as `wspd`. Free to obtain,
+impossible to recover later.
+
+### 2.5 ERA5 is gone and stays gone
+*1 September 2026 · settled*
+
+It was the planned wind source and a *reanalysis* being used to satisfy a
+satellite-observation requirement — the largest deviation this project would
+have had to defend. The PS revision replaced it with scatterometer products.
+**Do not reintroduce it.** ECMWF CDS is no longer needed.
+
+### 2.6 PODAAC is fetched through OPeNDAP, not by the granule
+*2 September 2026 · settled · `RESEARCH_LOG.md` §3.9*
+
+PODAAC does no server-side subsetting. OSCAR and CCMP publish global daily
+granules of ~32 MB and our domain is 2.3% of each: 13 years × 2 products =
+**~300 GB transferred to keep ~150 MB**.
+
+Both expose OPeNDAP, which constrains by index before sending. One OSCAR day
+falls from **31.71 MB to 332 KB**. The PODAAC half of Stage B became ~5 GB.
+
+### 2.7 One remapping rule, not five
+*2 September 2026 · settled*
+
+Every source is treated as cells of its own size; the target as 0.25° cells
+centred on our nodes; a target value is the area-weighted mean of the
+overlapping source cells. Conservative remapping.
+
+It reduces *exactly* to what you would hand-write per product — verified, not
+asserted: OSCAR one cell at weight 1; CCMP, DUACS and SSS two per axis at 0.5;
+OSTIA six per axis at 0.2/0.1. Every weight row sums to 1.0.
+
+It is also what `build_dataset` already does to GLORYS, so the whole pipeline
+coarsens by **one definition a reviewer can check**.
+
+Interpolation was the alternative and is wrong for OSTIA: bilinear reads 4 of
+its 36 footprint cells and aliases the rest — the same mistake as decimating
+GLORYS.
+
+---
+
+## 3. Model
+
+### 3.1 U-Net, chosen as scaffolding and justified afterwards
+*settled, but honestly*
+
+U-Net was the plan's default from day one, picked to get an end-to-end system
+working in days. It was **not** selected after a comparison — say that plainly
+if asked.
+
+The post-hoc justification is real: the problem has two regimes (near-surface
+is nearly pointwise in SST; the thermocline needs basin context), a U-Net is
+exactly that shape, and the measured advantage sits at **30–200 m**, losing in
+the top 20 m and tying below 300 m.
+
+**The open architectural question is temporal, not spatial** — see §6.3.
+
+### 3.2 Stage A is scaffolding and can never be submitted
+*settled*
+
+Stage A feeds GLORYS surface fields to a model whose target is GLORYS at depth.
+That is circular. It has **5 channels** — which is *not* the PS's five
+variables: it is four of them, with winds absent entirely because GLORYS
+carries none. The PS's five variables become **seven channels** because currents
+and winds are each (u,v).
+
+Infer the channel count from the data. `resolve_stage()` errors on a mismatch;
+an earlier version inferred the stage *from* the channel count, which would have
+labelled a 9-channel run "Stage B" on arithmetic alone.
+
+### 3.3 The embedding is exposed, and measured
+*2 September 2026 · settled · `PS_COMPLIANCE.md` Gap 3*
+
+`UNet.encode()` returns the latent. `latent_channels` projects it through a 1×1
+convolution; `use_skips` removes the alternative path.
+
+The full-width bottleneck compresses **1.41×** (121,705 → 86,016 floats),
+which does not deserve the word "compact". 32 channels gives **34×**.
+
+Measured, three arms, everything else frozen:
+
+| arm | latent | skips | below-surface | thermocline | best epoch |
+|---|---|---|---:|---:|---:|
+| A | 768 ch | on | 0.589 | 0.884 | 8 |
+| B | 32 ch | on | 0.593 | 0.888 | 5 |
+| C | 32 ch | **off** | 0.709 | 1.049 | 24 |
+
+**Arm B is not evidence that the state compresses 34×.** It is evidence the
+skips carry the information, so the latent can be throttled without the decoder
+noticing. The overfit gate predicted this before any GPU time was spent: B
+memorised as well as A through a bottleneck 24× narrower.
+
+**Arm C is the measurement.** The A−C gap of **20%** is how much the skips
+carry — a number this project never had. And it places the embedding honestly:
+3,584 floats/day with no path but the latent reconstructs at **0.709 °C**,
+beating ridge (0.819) and losing to gradient boosting (0.592).
+
+Note `latent_channels` *adds* parameters (16.34M vs 16.29M) — two 1×1 convs on
+top. It is an information constriction, **not** a capacity cut, and describing
+it as regularisation would record the wrong mechanism.
+
+### 3.4 Regularisation: AdamW decoupled decay, not L2
+*settled*
+
+`dropout 0.2` (below the top level only — full-resolution dropout throws away
+the detail the skips exist to carry), `weight_decay 1e-3` via **AdamW**,
+cosine LR, best-on-val checkpoint selection, GroupNorm. No augmentation —
+horizontal flips are not physically valid here, since Coriolis and monsoon
+geometry are not mirror-symmetric.
+
+**"L2 regularisation" is the wrong name.** AdamW decouples the decay from the
+loss; under Adam an L2 penalty gets divided by the adaptive step size and
+evaporates for exactly the weights you meant to constrain.
+
+Measured: raising dropout 0.1→0.2 and decay 1e-5→1e-3 moved the validation
+floor by **~1%**. The regularisation is doing almost nothing.
+
+---
+
+## 4. Protocol — the rules that keep numbers honest
+
+These exist because each was violated once.
+
+1. **Mask the loss and every metric over land.** Unmasked, the model spends
+   capacity on land and the metrics are meaningless.
+2. **Score `best.pt`, never the last epoch.** Validation bottomed at epoch 8 of
+   60; scoring epoch 59 reported a worse model than the run had already saved.
+3. **Score the full 731-day split.** A comment claimed the split was "~21 GB"
+   and justified a 60-day subsample — it is 2.0 GiB, and the network was being
+   scored on a different evaluation set from its baselines.
+4. **Normalisation from the training split only, travelling with the
+   checkpoint.** Recomputing at inference returns confidently wrong numbers with
+   no error anywhere.
+5. **Beat the baselines in order**: climatology → ridge → gradient boosting →
+   network.
+6. **Overfit one batch before a long run** — *and know its limits.* The gate
+   asks the model to memorise, which assumes it can. Arm C fails it legitimately
+   because a hard information bottleneck prevents memorisation. Arm B, sharing
+   the loop exactly, is what establishes correctness there.
+7. **Re-run every model together after a data change.** Not negotiable — see
+   §1.2.
+
+---
+
+## 5. Infrastructure
+
+### 5.1 The link is ~11 MB/s; downloads are provider-limited
+*2 September 2026 · corrected*
+
+`CLAUDE.md` recorded ~1.3 MB/s and concluded parallelism could not help. **That
+was wrong by 8×.** The Kaggle upload sustained 11.3 MB/s while Copernicus was
+delivering GLORYS at 1.6–2.5 MB/s. The 1.3 figure was never a measurement of
+the link — it was how fast CMEMS serves, promoted to a property of the
+connection. It shaped days of planning.
+
+### 5.2 Kaggle: four platform behaviours, each of which cost a run
+*2 September 2026*
+
+- **Secrets cannot be attached through the API.** A notebook created with
+  `kernels push` has none, so a private-repo clone can never work. Source is
+  shipped as a dataset instead (`make_code_dataset.py`).
+- **Which means git and Kaggle are separate distribution paths.** A notebook
+  reading the code dataset does not see a `git push`; `make_code_dataset.py`
+  has to be re-run. Nothing errors when this is forgotten - the run simply
+  executes older code and produces a plausible, wrong-provenance result.
+- **`datasets create` silently skips subdirectories** — reports success having
+  uploaded nothing.
+- **Kaggle extracts uploaded archives**, so the served shape is not the uploaded
+  shape.
+- **Pin the T4 — and it can only be pinned in the UI.** Kaggle also assigns
+  P100s, and torch 2.10+cu128 dropped `sm_60`. `torch.cuda.is_available()`
+  returns **True** on a GPU that cannot run a single kernel, so probe with an
+  actual matmul. An `accelerator` field in `kernel-metadata.json` is accepted
+  by `kernels push` and then **silently dropped**, so a fully automated run
+  takes whatever it is given; a notebook set to T4 once in the UI keeps it.
+- **`!cmd` failures do not fail a notebook.** A run whose every training command
+  died reported COMPLETE.
+
+### 5.3 Windows: the Kaggle CLI mangles forward-slash paths
+*2 September 2026*
+
+`-p data/kaggle` fails on the first file. The resumable-upload bookkeeping does
+`path.replace(os.path.sep, '_')`, and on Windows `os.path.sep` is `\`, so a
+forward slash survives into the temp filename as a directory that was never
+created. **Use backslashes.**
+
+---
+
+## 6. Open questions and debts
+
+### 6.1 The `sla` channel is misnamed
+It carries ADT. The name was already wrong for Stage A (`zos`). `ssh` is correct
+for both. Renaming touches `grid.py` — the single source of truth — and every
+checkpoint's recorded channel list. **Flagged, not done. Your call.**
+
+### 6.2 Margins are under-characterised — no seeds
+Every comparison rests on single runs. The U-Net's 0.589 against gradient
+boosting's 0.592 is **0.5%**, and the validation curve moves more than that
+between adjacent epochs (plateau sd 0.0025). **Below the surface they are tied**,
+and the write-up should say so. Three to five seeds would settle it.
+
+### 6.3 Does history help? — the unanswered architectural question
+Thermocline depth integrates weeks of wind forcing. Our formulation is strictly
+single-day: one map in, one profile out. **The cheap test is to stack the
+previous *k* days as extra input channels** — a dataset change, no new
+architecture. If skill improves, ConvLSTM or temporal attention is justified;
+if not, it is not.
+
+### 6.4 The schedule is mismatched to the useful window
+*config written, not yet run: `configs/run_d_short_schedule.yaml`*
+
+Every run bottoms early and spends the rest of its budget getting worse:
+
+| run | best epoch of 60 |
+|---|---:|
+| Stage A, 768 ch, skips | 8 |
+| arm B, 32 ch, skips | 5 |
+| arm C, 32 ch, **no skips** | **24** |
+| Stage B, 7 channels | 5 |
+
+Three architectures and two input sets, all turning between 5 and 8 — except
+the one with a load-bearing information bottleneck. That is a property of the
+setup, not a quirk of a run, and roughly 90% of every run is spent making the
+model worse.
+
+The hypothesis: `epochs` is also `T_max` for `CosineAnnealingLR`, so a
+60-epoch schedule is still at ~2.8e-4 when validation bottoms at epoch 5. The
+model reaches its best point while the learning rate is essentially untouched
+and never gets an annealed phase anywhere near it. Annealing over 20 epochs
+puts the low-rate phase where the useful window is.
+
+**This is not early stopping.** Early stopping keeps the trajectory and
+truncates it; this changes the trajectory. Both are worth knowing, and
+conflating them in a write-up would misattribute whatever is found.
+
+### 6.5 The Stage A → Stage B gap has a device confound
+*open · a T4 Stage B run closes it*
+
+Stage B costs about 17% against Stage A on every model, and the natural reading
+is that this is the price of inputs that do not come from the target's own
+model. That is very probably right, but it is not the only thing that changed:
+
+| | device | precision |
+|---|---|---|
+| Stage A U-Net, arms B and C | Kaggle T4 | fp16 (AMP usable) |
+| **Stage B U-Net** | **GTX 1650** | **fp32** (AMP fell back) |
+| every baseline, both stages | CPU | — |
+
+AMP against fp32 typically moves a final metric by well under 1%, so a 17%
+effect is overwhelmingly the inputs. But the attribution is not airtight and
+should not be stated as though it were.
+
+**The Stage B table itself is unaffected** — all four models ran on this
+machine, and the three baselines are scikit-learn, where precision is not in
+question. The comparison that matters for the submission is internally clean;
+it is only the cross-stage number that carries the confound.
+
+### 6.6 Winds cannot be cross-checked
+GLORYS carries no winds, so `uwnd`/`vwnd` are the only Stage B channels with no
+counterpart already on the target grid. They are verified for coverage and
+plausibility only.
+
+### 6.7 Gap 2 — ARGO validation — has not started
+Owned by Yash. The PS asks for it twice. Until it exists, the model has never
+been compared against a real measurement. `TRACK_E_ARGO.md`.
+
+### 6.8 `docs/NEW PS.md` is a raw paste
+Superseded by `PROBLEM_STATEMENT.md`. Harmless, but it is a second copy of the
+PS and copies drift.
+
+---
+
+## 7. What is currently void
+
+Nothing, as of 3 September 2026 — but the rule that made things void is worth
+keeping in view. **Any change to the targets, the grid, or the input channels
+invalidates every number measured before it**, and all models must be re-run
+together before any comparison is quoted again. That has happened once (§1.2)
+and cost a full day.
+
+The **Stage A → Stage B switch is the next such change.** Every number in
+`reports/` today is Stage A — GLORYS predicting GLORYS — and cannot be
+submitted. Stage B data now exists for all 13 years and verifies against
+GLORYS; the models have not yet been trained on it.

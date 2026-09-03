@@ -15,8 +15,32 @@ from okeanos.grid import DEPTHS, N_DEPTH, N_LAT, N_LON
 
 @pytest.fixture
 def client():
+    """A client whose service has a mask independent of the repository's data.
+
+    These tests previously read data/processed/mask.npy - 8.7 GB of real arrays
+    that exist only on a machine that has run the ingest. When that directory
+    was moved aside for a rebuild the service fell back to an all-ocean mask and
+    test_predict_tensor_valid failed on an assertion about land cells. A test
+    whose outcome depends on whether a multi-gigabyte artefact happens to be
+    present is not testing the code.
+
+    The mask is injected after the app's lifespan has run, because
+    main.model_service does not exist until then.
+    """
+    import numpy as np
+
+    from okeanos.api import main as api_main
+
     with TestClient(app) as test_client:
-        yield test_client
+        svc = api_main.model_service
+        original = svc.mask
+        mask = np.ones((N_LAT, N_LON), dtype=bool)
+        mask[:12, :] = False           # a land band, as the real mask has
+        svc.mask = mask
+        try:
+            yield test_client
+        finally:
+            svc.mask = original
 
 
 def test_health_endpoint(client: TestClient):

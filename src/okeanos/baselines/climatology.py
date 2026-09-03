@@ -81,7 +81,20 @@ def predict(clim: np.ndarray, times: np.ndarray) -> np.ndarray:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--eval-split", default="val", choices=list(SPLITS))
+    ap.add_argument("--data-dir", type=Path, default=None,
+                    help="processed directory; default data/processed. "
+                         "Point at data/processed_b for the Stage B inputs.")
     args = ap.parse_args()
+
+    # Stage A and Stage B baselines are the same code over different
+    # inputs, and a row that does not say which is worse than no row:
+    # a Stage B network compared against Stage A baselines is exactly
+    # the unequal-information comparison CLAUDE.md forbids.
+    global DATA
+    if args.data_dir:
+        DATA = args.data_dir
+    stage = "B" if DATA.name.endswith("_b") else "A"
+    print(f"climatology | data {DATA} | stage {stage}")
 
     mask_p = DATA / "mask.npy"
     mask = np.load(mask_p) if mask_p.exists() else None
@@ -116,6 +129,12 @@ def main() -> None:
     with (RESULTS / "baseline_climatology.json").open("w", encoding="utf-8") as fh:
         json.dump({
             "model": "climatology",
+        # Climatology uses no inputs at all - only day-of-year and the target -
+        # so its number is identical under both stages. Recorded anyway, so a
+        # reader does not have to know that to trust the row.
+            "stage": stage,
+            "variant": f"climatology-stage{stage}",
+            "data_dir": str(DATA),
             # The years actually on disk, not the full split definition - the
             # ingest is still running and quoting unavailable years would
             # misstate what produced these numbers.
@@ -130,6 +149,14 @@ def main() -> None:
 
     record({
         "model": "climatology",
+        # Climatology uses no inputs at all - only day-of-year and the target -
+        # so its number is identical under both stages, and it was in fact
+        # identical to three decimals. Recorded anyway: a reader should not
+        # have to know that to trust the row, and an unlabelled row is what
+        # made the first Stage B baseline indistinguishable from a Stage A one.
+        "stage": stage,
+        "variant": f"climatology-stage{stage}",
+        "data_dir": str(DATA),
         "train_years": _available("train"),
         "eval_split": args.eval_split,
         "eval_years": _available(args.eval_split),

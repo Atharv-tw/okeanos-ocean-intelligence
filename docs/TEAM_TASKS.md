@@ -97,9 +97,8 @@ the live catalogue, which is not the same as guessing from the product name:
 templates with retries, atomic `.part.nc` writes, verification and
 resumability. Copy that pattern rather than inventing one.
 
-**Do this first, today:** create the **NASA Earthdata** account
-(<https://urs.earthdata.nasa.gov>). It is the only account still missing, and
-the two PODAAC products cannot start without it. ECMWF CDS is **no longer
+**Every account now exists**, Earthdata included, and all five downloaders are
+written. The remaining work on this track is harmonisation. ECMWF CDS is **no longer
 needed** - the revision replaced ERA5 with scatterometer winds, so do not
 create it and do not write `download_era5.py`.
 
@@ -122,10 +121,30 @@ winds" imply a pure scatterometer product.
 1. ~~`fetch_ostia`~~ and ~~`fetch_sss`~~ - **done**, both CMEMS, both sharing
    the `_fetch_cmems` helper that the DUACS path proved. Three of the five
    channels are now downloadable with the account we already have.
-2. `fetch_oscar` and `fetch_ccmp` - PODAAC, once Earthdata exists.
-3. A harmonisation step putting all five products on the exact `grid.py` axes
-   and daily cadence, writing the same `X_<year>.npy` contract Stage A uses so
-   `train.py` needs no changes at all.
+2. ~~`fetch_oscar` and `fetch_ccmp`~~ - **done**, and not the way this list
+   assumed. PODAAC does no server-side subsetting, so a naive port of the CMEMS
+   pattern would have transferred ~300 GB of global granules to keep ~150 MB.
+   Both go through OPeNDAP with an index constraint instead: ~5 GB, and OSCAR
+   lands on our grid exactly. Read `RESEARCH_LOG.md` §3.9 before touching it -
+   especially the dimension-order trap, which returns the right shape over the
+   wrong ocean.
+3. ~~A harmonisation step~~ - **written** as `src/okeanos/data/harmonise.py`,
+   and **not yet run against a real product file**, because none are downloaded
+   yet. It is tested over synthetic files on each product's real axes, the way
+   the GLORYS build path is.
+
+   It uses **one rule rather than five**: every source is treated as cells of
+   its own size, our target as 0.25 deg cells centred on our nodes, and a
+   target value is the area-weighted mean of the source cells overlapping it.
+   That reduces exactly to direct indexing for OSCAR, the four-point mean for
+   CCMP/DUACS/SSS, and a 36-cell mean for OSTIA - and it is the same operation
+   `build_dataset` already applies to GLORYS, so the whole pipeline coarsens by
+   one definition a reviewer can check. Interpolation would have been wrong for
+   OSTIA specifically: bilinear reads 4 of its 36 cells and aliases the rest.
+
+   Output goes to `data/processed_b/` with the target, dates and mask hard-linked
+   from the Stage A build, so `train.py --data-dir data/processed_b` is the
+   whole change.
 
 **Traps, already paid for once each:** `copernicusmarine` appends `.nc` to any
 filename lacking it and preallocates output at full size, so file size tells you
@@ -139,14 +158,20 @@ against it unmodified.
 
 ---
 
-## Track C - Inference API and packaging  (DEFERRED)
+## Track C - Inference API and packaging  (DONE)
 
-> **Not being staffed for now.** It is deployment polish, not a problem-statement
-> requirement, and Gap 2 (ARGO validation) is a better use of the person. Kept
-> here because the contract is settled and it can be picked up unchanged.
+> **Delivered.** `src/okeanos/api/` serves all five endpoints below, with a
+> `Dockerfile` and `docker-compose.yml`, covered by `tests/test_api.py`.
+> Normalisation comes from the checkpoint via `load_for_inference`, which was
+> the one thing that could have gone silently wrong.
+>
+> **What is left is not this track's work:** the service currently loads an
+> untrained network unless pointed at a checkpoint, and every checkpoint is void
+> until the rebuilt data is retrained on. Swapping the checkpoint path is the
+> only change needed.
 
 <details>
-<summary>Spec (deferred)</summary>
+<summary>Spec (delivered - kept as the contract record)</summary>
 
 **Why it matters.** A model in a notebook is not a deliverable. This is also
 what a "sovereign, deployable" claim in the pitch has to be backed by.
@@ -191,7 +216,7 @@ path is the only change needed to serve the real model.
 
 </details>
 
-## Track E - Independent ARGO validation  (Sanchi, critical path)
+## Track E - Independent ARGO validation  (Yash, critical path)
 
 **Why it matters.** The problem statement asks twice for validation against
 *independent observations*, and names ARGO specifically. We currently validate

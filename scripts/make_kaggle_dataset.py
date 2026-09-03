@@ -79,6 +79,15 @@ def stage(splits: list[str], staging: Path) -> tuple[list[int], int]:
     if not mask.exists():
         sys.exit(f"missing {mask} - the loss cannot be masked without it")
 
+    # BUILD.json travels with the arrays. Without it the uploaded dataset says
+    # nothing about how it was coarsened, and a training run on Kaggle cannot
+    # tell a current dataset from one built by an older method - the arrays
+    # look identical and differ by 0.065 degC.
+    stamp = PROCESSED / "BUILD.json"
+    if not stamp.exists():
+        sys.exit(f"missing {stamp} - these arrays predate build provenance; "
+                 "re-run the ingest before uploading them")
+
     total, copied = 0, 0
     for year in years:
         for prefix in ("X", "Y", "t"):
@@ -86,9 +95,9 @@ def stage(splits: list[str], staging: Path) -> tuple[list[int], int]:
             how = link_or_copy(src, staging / src.name)
             copied += how == "copy"
             total += src.stat().st_size
-    how = link_or_copy(mask, staging / "mask.npy")
-    copied += how == "copy"
-    total += mask.stat().st_size
+    for extra in (mask, stamp):
+        copied += link_or_copy(extra, staging / extra.name) == "copy"
+        total += extra.stat().st_size
 
     if copied:
         print(f"  note: {copied} file(s) had to be copied rather than linked "
@@ -124,6 +133,11 @@ def main() -> None:
     ap.add_argument("--username", default=os.environ.get("KAGGLE_USERNAME"),
                     help="Kaggle username; also read from $KAGGLE_USERNAME")
     ap.add_argument("--staging", type=Path, default=STAGING)
+    ap.add_argument("--processed", type=Path, default=None,
+                    help="source directory; default data/processed. Use "
+                         "data/processed_b to stage the Stage B inputs.")
+    ap.add_argument("--slug", default=None,
+                    help="dataset slug; default okeanos-processed")
     ap.add_argument("--include-test", action="store_true",
                     help="also upload the 2022 test split (final scoring only)")
     ap.add_argument("--upload", action="store_true",
@@ -131,6 +145,14 @@ def main() -> None:
     ap.add_argument("--message", default="rebuild from data/processed",
                     help="version note when the dataset already exists")
     args = ap.parse_args()
+
+    global PROCESSED, SLUG, TITLE
+    if args.processed:
+        PROCESSED = args.processed
+    if args.slug:
+        SLUG = args.slug
+    if PROCESSED.name.endswith("_b"):
+        TITLE = "Okeanos Stage B satellite inputs (SIH26066)"
 
     splits = ["train", "val"]
     if args.include_test:
@@ -151,7 +173,7 @@ def main() -> None:
         return
 
     meta = write_metadata(args.staging, args.username, years)
-    print(f"  wrote {meta.relative_to(REPO_ROOT)}")
+    print(f"  wrote {meta}")
 
     # No --dir-mode: it governs how *subdirectories* are packed, and the
     # staging tree is deliberately flat. Passing --dir-mode zip here would
