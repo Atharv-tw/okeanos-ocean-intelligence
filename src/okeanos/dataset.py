@@ -153,8 +153,22 @@ class NormStats:
 
     @staticmethod
     def _as(stat: np.ndarray, like):
-        """Reshape a per-channel stat to broadcast over (..., C, lat, lon)."""
-        arr = np.asarray(stat, dtype="float32").reshape(-1, 1, 1)
+        """Reshape a per-channel stat to broadcast over (..., C, lat, lon).
+
+        Tiles when the input carries more channels than there are statistics,
+        which is what history stacking produces: the same variables repeated
+        for each prior day, so each copy takes the same mean and standard
+        deviation. A non-multiple is a real mismatch and raises.
+        """
+        arr = np.asarray(stat, dtype="float32")
+        n = like.shape[-3] if getattr(like, "ndim", 0) >= 3 else arr.size
+        if n != arr.size:
+            if n % arr.size:
+                raise ValueError(
+                    f"{n} channels is not a multiple of {arr.size} statistics"
+                )
+            arr = np.tile(arr, n // arr.size)
+        arr = arr.reshape(-1, 1, 1)
         if isinstance(like, torch.Tensor):
             return torch.as_tensor(arr, dtype=like.dtype, device=like.device)
         return arr
@@ -226,6 +240,7 @@ class OceanDataset(Dataset):
         mask: np.ndarray | None = None,
         stride: int = 1,
         max_days: int | None = None,
+        history: int = 0,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.split = split
@@ -276,13 +291,38 @@ class OceanDataset(Dataset):
             index = [index[i] for i in pick]
             dates_sorted = dates_sorted[pick]
 
+        # History stacking. `history` days *before* each sample are prepended
+        # as extra channels, which tests whether the single-day formulation is
+        # the limitation: thermocline depth integrates weeks of wind forcing,
+        # and one map cannot know that. It costs a dataset change and no new
+        # architecture, so it answers the question before a recurrent model is
+        # justified.
+        #
+        # Days without a full history inside their own year are dropped rather
+        # than padded or borrowed across the year boundary - `history` days per
+        # year out of 365, and a fabricated history would be worse than a
+        # slightly shorter split.
+        self.history = int(history)
+        if self.history:
+            keep = [(k, (yi, j)) for k, (yi, j) in enumerate(index)
+                    if j >= self.history]
+            if not keep:
+                raise ValueError(
+                    f"history={self.history} leaves no usable days")
+            index = [ij for _, ij in keep]
+            dates_sorted = dates_sorted[[k for k, _ in keep]]
+
         self.index = index
         self.dates = dates_sorted
         self._arrays: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._pid = os.getpid()
 
         x0, _ = self._open(0)
-        self.n_input = int(x0.shape[1])
+        # What the files hold, and what the model receives. With history
+        # stacking these differ, and conflating them breaks the shape check
+        # (which reads files) and the statistics (which stream raw blocks).
+        self.n_raw_input = int(x0.shape[1])
+        self.n_input = self.n_raw_input * (self.history + 1)
         self._check_shapes()
 
         log.info(
@@ -290,6 +330,9 @@ class OceanDataset(Dataset):
             split, len(self.index),
             ", ".join(str(y) for y in self.years), self.n_input,
         )
+        if self.history:
+            log.info("  history: %d prior day(s) stacked -> %d channels",
+                     self.history, self.n_input)
 
     # -- memmap handling ---------------------------------------------------
     # np.memmap objects do not survive pickling to a DataLoader worker on
@@ -315,10 +358,10 @@ class OceanDataset(Dataset):
     def _check_shapes(self) -> None:
         for yi in range(len(self.years)):
             X, Y = self._open(yi)
-            if X.shape[1:] != (self.n_input, N_LAT, N_LON):
+            if X.shape[1:] != (self.n_raw_input, N_LAT, N_LON):
                 raise ValueError(
                     f"X_{self.years[yi]}.npy has shape {X.shape}, expected "
-                    f"(days, {self.n_input}, {N_LAT}, {N_LON})"
+                    f"(days, {self.n_raw_input}, {N_LAT}, {N_LON})"
                 )
             if Y.shape[1:] != (N_DEPTH, N_LAT, N_LON):
                 raise ValueError(
@@ -333,7 +376,14 @@ class OceanDataset(Dataset):
     def __getitem__(self, i: int) -> dict[str, torch.Tensor]:
         yi, j = self.index[i]
         X, Y = self._open(yi)
-        x = np.asarray(X[j], dtype="float32")
+        if self.history:
+            # Most recent day first, so channels 0..C-1 are always "today" and
+            # a model trained without history sees the same leading channels.
+            x = np.concatenate(
+                [np.asarray(X[j - k], dtype="float32")
+                 for k in range(self.history + 1)], axis=0)
+        else:
+            x = np.asarray(X[j], dtype="float32")
         y = np.asarray(Y[j], dtype="float32")
 
         # Deeper levels are land wherever the sea floor is shallower than the
@@ -397,7 +447,10 @@ def compute_norm_stats(dataset: OceanDataset, block: int = STATS_BLOCK) -> NormS
             "training statistics must come from 'train' only", dataset.split
         )
 
-    n_in = dataset.n_input
+    # Raw, not stacked: iter_blocks yields what the files hold, and a stacked
+    # input is the same channels repeated, so one set of statistics is correct
+    # for all copies. NormStats tiles them at apply time.
+    n_in = dataset.n_raw_input
     mask = dataset.mask
     xs = np.zeros(n_in, dtype="float64")
     xss = np.zeros(n_in, dtype="float64")

@@ -104,7 +104,7 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
-def resolve_stage(cfg: dict, in_channels: int) -> str:
+def resolve_stage(cfg: dict, in_channels: int, history: int = 0) -> str:
     """Which experiment this is: A (GLORYS inputs) or B (real satellite inputs).
 
     Stage is a property of *where the inputs came from*, not how many there are,
@@ -123,17 +123,25 @@ def resolve_stage(cfg: dict, in_channels: int) -> str:
     stage = str(cfg.get("stage", "A")).strip().upper()
     if stage not in {"A", "B"}:
         raise ValueError(f"config stage must be A or B, got {stage!r}")
-    if stage == "B" and in_channels < len(INPUT_VARS):
+
+    # History stacking repeats the same variables once per prior day, so the
+    # channel count is (history + 1) times the number of variables. Comparing
+    # the stacked count against INPUT_VARS would let three days of Stage A's
+    # five channels - fifteen - look like Stage B, which is precisely the
+    # inference this function exists to refuse.
+    per_day = in_channels // (history + 1)
+    if stage == "B" and per_day < len(INPUT_VARS):
         raise ValueError(
-            f"config says stage B but the data has {in_channels} input channels, "
+            f"config says stage B but the data has {per_day} variables "
+            f"({in_channels} channels over {history + 1} day(s)), "
             f"and stage B requires the {len(INPUT_VARS)} in grid.INPUT_VARS - "
             "GLORYS carries no winds, so fewer than that is Stage A by "
             "definition. Fix the config or point --data-dir at Stage B arrays."
         )
-    if stage == "A" and in_channels >= len(INPUT_VARS):
+    if stage == "A" and per_day >= len(INPUT_VARS):
         log.warning("config says stage A but there are %d input channels; "
                     "if these are real satellite inputs, set stage: B",
-                    in_channels)
+                    per_day)
     return stage
 
 
@@ -429,7 +437,15 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     amp = bool(tcfg.get("amp", True)) and device.type == "cuda"
 
     mask = load_mask(data_dir)
-    train_ds = OceanDataset(data_dir, "train", mask=mask)
+    # History is a data property, so it has to reach every split identically
+    # - a model trained on stacked inputs and validated on single-day ones
+    # would fail on a channel-count mismatch, and one that silently did not
+    # would be scored on inputs it never saw.
+    # `history_days`, not `history` - the latter is already the per-epoch loss
+    # curve further down, and reusing the name meant the evaluation dataset was
+    # constructed with a list of epoch dicts where an integer was expected.
+    history_days = int(cfg.get("data", {}).get("history", 0))
+    train_ds = OceanDataset(data_dir, "train", mask=mask, history=history_days)
 
     last_path = out_dir / "last.pt"
     best_path = out_dir / "best.pt"
@@ -470,7 +486,8 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
 
     val_ds = None
     try:
-        val_ds = OceanDataset(data_dir, "val", norm=norm, mask=mask)
+        val_ds = OceanDataset(data_dir, "val", norm=norm, mask=mask,
+                              history=history_days)
     except (FileNotFoundError, ValueError) as exc:
         log.warning("no validation split available (%s); selecting on train loss", exc)
 
@@ -631,6 +648,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     if val_ds is not None and ecfg.get("save_figures", True):
         metric_days = int(ecfg.get("metric_days", 0)) or None
         sub = OceanDataset(data_dir, ecfg.get("split", "val"), norm=norm,
+                           history=history_days,
                            mask=mask, max_days=metric_days)
         pred, true = predict_split(model, sub, device, norm, batch_size)
         res = evaluate(pred, true, mask)
@@ -652,7 +670,8 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "eval_years": sub.years,
             "eval_days": len(sub),
             "in_channels": in_channels,
-            "stage": resolve_stage(cfg, in_channels),
+            "history": history_days,
+            "stage": resolve_stage(cfg, in_channels, history_days),
             "params": sum(p.numel() for p in model.parameters()),
             # Architecture variant. Three runs of "unet" that differ only in
             # their bottleneck are indistinguishable in history.jsonl without

@@ -77,17 +77,26 @@ except Exception as exc:
     ) from None
 print("GPU executes kernels - ok")'''
 
-RUNNER_CELL = '''def run(*args):
+RUNNER_CELL = '''def run(*args, allow_fail=False):
     """Train, and fail the notebook if training fails.
 
     `!cmd` does not raise on a non-zero exit, so a notebook whose every command
     died still reported COMPLETE and produced no checkpoints. check=True is
     what turns a silent failure into a visible one.
+
+    `allow_fail` is for the overfit gate on an architecture that legitimately
+    cannot memorise one batch. A hard information bottleneck prevents it - arm
+    C failed the gate while being perfectly correct - and the first zeroskip
+    attempt aborted on exactly that expected outcome, so the real run never
+    happened. The gate is still run, and its number is still printed; only its
+    exit status stops being fatal.
     """
     cmd = [sys.executable, "-m", "okeanos.train", *[str(a) for a in args]]
     print(" ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True,
-                   env={**os.environ, "PYTHONPATH": "src"})
+    done = subprocess.run(cmd, check=not allow_fail,
+                          env={**os.environ, "PYTHONPATH": "src"})
+    if allow_fail and done.returncode:
+        print(f"[expected] exit {done.returncode} - continuing; see the note above")
 
 print("runner ready")'''
 
@@ -302,6 +311,11 @@ bias structure even if RMSE barely moves.""",
 ZEROSKIP = {
     "slug": "atharvtw/okeanos-zeroskip",
     "title": "okeanos zeroskip",
+    # The overfit gate is expected to fail here and that is not a fault: with
+    # the skips carrying zeros, every output float must come through the
+    # bottleneck, and a hard information bottleneck prevents memorising one
+    # batch. Arm C failed it too. Run it for the number, not as a gate.
+    "gate_may_fail": True,
     "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
     "channels": 7,
     "marker": "Stage B",
@@ -363,8 +377,17 @@ def build(kind: str) -> Path:
     ]
     for note, args in spec["runs"]:
         cells.append(("markdown", note))
+        # An overfit gate on an architecture that legitimately cannot memorise
+        # one batch must not abort the notebook. The first zeroskip attempt did
+        # exactly that: the markdown said "run it for the number, not as a
+        # gate" while the runner used check=True, so the expected failure
+        # killed the real 20-epoch run that followed it.
+        allow = (", allow_fail=True"
+                 if spec.get("gate_may_fail") and "--overfit-batches" in args
+                 else "")
         arglist = ",\n    ".join(f'"{a}"' for a in args)
-        cells.append(("code", f'run("--data-dir", str(DATA),\n    {arglist})'))
+        cells.append(("code",
+                      f'run("--data-dir", str(DATA),\n    {arglist}{allow})'))
     cells.append(("code", 'subprocess.run([sys.executable, "-m", "okeanos.report"],\n'
                           '               env={**os.environ, "PYTHONPATH": "src"})\n'
                           'print(open("results/history.jsonl").read())'))

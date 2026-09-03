@@ -1,3 +1,4 @@
+
 """What the Dataset has to guarantee before any training result means anything.
 
 Three properties, in order of how much damage they do when wrong:
@@ -11,6 +12,8 @@ Everything runs against the synthetic processed/ tree built in conftest.py, so
 none of it waits on the real 13-year download.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
@@ -18,6 +21,8 @@ import torch
 from conftest import LAND_ROWS, write_synthetic_mask, write_synthetic_year
 from okeanos import dataset as ds
 from okeanos.grid import N_DEPTH, N_LAT, N_LON, SPLITS
+
+DATA_B = Path(__file__).resolve().parents[1] / "data" / "processed_b"
 
 
 @pytest.fixture(scope="module")
@@ -310,3 +315,56 @@ def test_prepare_x_round_trips_torch():
     out = n.prepare_x(torch.tensor([[[[1.0, float("nan")]]]]))
     assert isinstance(out, torch.Tensor)
     assert torch.allclose(out, torch.zeros_like(out))
+
+
+def test_history_stacks_prior_days_and_keeps_today_first():
+    """Channels 0..C-1 must be today, so a history model's control matches.
+
+    If the ordering were reversed, a model trained with history would see a
+    different "today" from the one trained without, and the comparison between
+    them would not be a comparison of history at all.
+    """
+    import numpy as np
+
+    from okeanos.dataset import OceanDataset
+
+    d0 = OceanDataset(data_dir=DATA_B, split="val", history=0, max_days=20)
+    d3 = OceanDataset(data_dir=DATA_B, split="val", history=3, max_days=20)
+
+    assert d3.n_input == d0.n_input * 4
+    assert d3.n_raw_input == d0.n_raw_input
+
+    i0 = int(np.nonzero(d0.dates == d3.dates[0])[0][0])
+    np.testing.assert_allclose(d3[0]["x"][: d0.n_input].numpy(),
+                               d0[i0]["x"].numpy(), atol=1e-5)
+
+
+def test_history_drops_days_without_a_full_history():
+    """Rather than padding, or borrowing across the year boundary."""
+    from okeanos.dataset import OceanDataset
+
+    d0 = OceanDataset(data_dir=DATA_B, split="val", history=0)
+    d5 = OceanDataset(data_dir=DATA_B, split="val", history=5)
+    # two years in the val split, so five days lost from each
+    assert len(d0) - len(d5) == 10
+
+
+def test_stats_tile_over_stacked_channels():
+    """One set of statistics is correct for every repeated copy."""
+    import numpy as np
+
+    from okeanos.dataset import NormStats
+
+    n = NormStats(
+        x_mean=np.array([1.0, 2.0], dtype="float32"),
+        x_std=np.array([1.0, 1.0], dtype="float32"),
+        y_mean=np.array([0.0], dtype="float32"),
+        y_std=np.array([1.0], dtype="float32"),
+        split="train", n_days=1,
+    )
+    x = np.array([[[[1.0]], [[2.0]], [[1.0]], [[2.0]]]], dtype="float32")
+    out = n.prepare_x(x)
+    assert np.allclose(out, 0.0), "each copy should take the same statistics"
+
+    with pytest.raises(ValueError, match="not a multiple"):
+        n.prepare_x(np.zeros((1, 3, 1, 1), dtype="float32"))
