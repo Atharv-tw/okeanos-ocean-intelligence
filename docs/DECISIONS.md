@@ -398,8 +398,8 @@ puts the low-rate phase where the useful window is.
 truncates it; this changes the trajectory. Both are worth knowing, and
 conflating them in a write-up would misattribute whatever is found.
 
-### 6.5 The Stage A → Stage B gap has a device confound
-*open · a T4 Stage B run closes it*
+### 6.5 The Stage A → Stage B gap had a device confound — now closed
+*resolved 3 September 2026 · measured at zero*
 
 Stage B costs about 17% against Stage A on every model, and the natural reading
 is that this is the price of inputs that do not come from the target's own
@@ -411,9 +411,10 @@ model. That is very probably right, but it is not the only thing that changed:
 | **Stage B U-Net** | **GTX 1650** | **fp32** (AMP fell back) |
 | every baseline, both stages | CPU | — |
 
-AMP against fp32 typically moves a final metric by well under 1%, so a 17%
-effect is overwhelmingly the inputs. But the attribution is not airtight and
-should not be stated as though it were.
+**Measured, rather than argued.** The same configuration was trained on both:
+below-surface 0.688 on the GTX 1650 in fp32 and 0.688 on the T4 in fp16 -
+identical to three decimals - with the thermocline 0.988 against 0.976. The
+fp32 fallback was worth essentially nothing, and the 17% is the inputs.
 
 **The Stage B table itself is unaffected** — all four models ran on this
 machine, and the three baselines are scikit-learn, where precision is not in
