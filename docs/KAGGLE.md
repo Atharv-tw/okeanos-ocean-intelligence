@@ -124,9 +124,21 @@ than the zip that was uploaded. The notebook locates `src/okeanos/train.py` and
 works back to the root, which is right either way. The uploaded shape is not
 the served shape, and assuming otherwise cost a run.
 
-Re-run it whenever the training code changes — it takes seconds. **This is the
-path to use when a run is being launched programmatically**; the secret is
-fine for a notebook you create and edit in the browser.
+**Re-run it whenever the training code changes.** This is the sharp edge of
+the approach: once a notebook reads the dataset instead of cloning, `git push`
+no longer changes what Kaggle executes. The two are separate distribution
+paths, and a commit that only reaches GitHub reaches nothing that runs.
+
+It bit once already - a run whose whole purpose was to record which GPU
+produced it was queued against a code dataset predating the commit that added
+device recording. Nothing would have errored; the run would simply have
+produced a row that did not answer the question it was launched to answer.
+
+    python scripts/make_code_dataset.py --username <you>
+    .venv\Scripts\kaggle.exe datasets version -p build\code -m "what changed"
+
+**This is the path to use when a run is launched programmatically**; the secret
+is fine for a notebook you create and edit in the browser.
 
 ---
 

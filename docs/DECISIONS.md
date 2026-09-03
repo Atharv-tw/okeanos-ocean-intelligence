@@ -324,6 +324,10 @@ connection. It shaped days of planning.
 - **Secrets cannot be attached through the API.** A notebook created with
   `kernels push` has none, so a private-repo clone can never work. Source is
   shipped as a dataset instead (`make_code_dataset.py`).
+- **Which means git and Kaggle are separate distribution paths.** A notebook
+  reading the code dataset does not see a `git push`; `make_code_dataset.py`
+  has to be re-run. Nothing errors when this is forgotten - the run simply
+  executes older code and produces a plausible, wrong-provenance result.
 - **`datasets create` silently skips subdirectories** — reports success having
   uploaded nothing.
 - **Kaggle extracts uploaded archives**, so the served shape is not the uploaded
