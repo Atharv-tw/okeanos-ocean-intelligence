@@ -68,11 +68,22 @@ class DoubleConv(nn.Module):
 
 
 class Down(nn.Module):
-    """Halve the resolution, then double the channels."""
+    """Halve the resolution, then double the channels.
 
-    def __init__(self, in_ch: int, out_ch: int, dropout: float = 0.0) -> None:
+    `pool` is "max" or "avg", and the choice is physical rather than
+    incidental. Max-pooling a temperature field keeps the warmest cell of each
+    2 x 2 and discards the other three, at every one of the four downsampling
+    steps. That is the right operation when the question is "is the feature
+    present anywhere here", and the wrong one when the answer being regressed
+    is a smooth field whose mean matters - average pooling preserves it.
+    """
+
+    def __init__(self, in_ch: int, out_ch: int, dropout: float = 0.0,
+                 pool: str = "max") -> None:
         super().__init__()
-        self.pool = nn.MaxPool2d(2)
+        if pool not in {"max", "avg"}:
+            raise ValueError(f"pool must be 'max' or 'avg', got {pool!r}")
+        self.pool = nn.MaxPool2d(2) if pool == "max" else nn.AvgPool2d(2)
         self.conv = DoubleConv(in_ch, out_ch, dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -128,6 +139,7 @@ class UNet(nn.Module):
         dropout: float = 0.1,
         latent_channels: int | None = None,
         use_skips: bool = True,
+        pool: str = "max",
     ) -> None:
         super().__init__()
         if in_channels < 1:
@@ -143,6 +155,7 @@ class UNet(nn.Module):
         self.divisor = 2 ** depth
         self.latent_channels = latent_channels
         self.use_skips = use_skips
+        self.pool = pool
 
         chs = [base_channels * 2 ** i for i in range(depth + 1)]
 
@@ -150,7 +163,7 @@ class UNet(nn.Module):
         self.downs = nn.ModuleList(
             # Dropout only below the top level: dropping 2D channels at full
             # resolution throws away the fine detail the skips exist to carry.
-            [Down(chs[i], chs[i + 1], dropout) for i in range(depth)]
+            [Down(chs[i], chs[i + 1], dropout, pool) for i in range(depth)]
         )
 
         # The embedding, when one is asked for. A 1x1 convolution is a per-cell
@@ -250,6 +263,6 @@ class UNet(nn.Module):
         return (
             f"UNet  in={self.in_channels}  out={self.out_channels}  "
             f"depth={self.depth}  latent={latent}  "
-            f"skips={'on' if self.use_skips else 'OFF'}  "
+            f"skips={'on' if self.use_skips else 'OFF'}  pool={self.pool}  "
             f"params={self.num_parameters():,}"
         )

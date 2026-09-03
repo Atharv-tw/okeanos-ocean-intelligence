@@ -259,7 +259,48 @@ was doing something after all.""",
     ],
 }
 
-SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE}
+AVGPOOL = {
+    "slug": "atharvtw/okeanos-avgpool",
+    "title": "okeanos avgpool",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - average pooling
+
+Every downsampling step currently takes the **warmest** cell of each 2x2 and
+discards the other three, four times over. That is the operation max pooling
+was designed for - "is this feature present anywhere here" - and the wrong one
+when the answer being regressed is a smooth field whose mean is the quantity of
+interest.
+
+**Parameter count is identical: 16,288,767 either way.** Unlike arm C, which
+removed the skips and 11% of the parameters together, this changes the
+operation and nothing else, so any difference is attributable to the operation.
+
+**Control** - the short-schedule Stage B run, same 20 epochs, same everything
+else: below-surface **0.686**, thermocline **0.987**.
+
+Consistent with the observed bias structure, though not proof of it: the Stage
+B model runs warm above 30 m (+0.177 degC at 0 m) and cold through the
+thermocline (-0.189 at 125 m). If max pooling is injecting a warm bias at every
+downsampling step, average pooling should shrink it.
+
+**Read the bias, not just the RMSE.** The interesting outcome is a change in
+bias structure even if RMSE barely moves.""",
+    "runs": [
+        ("Prove the loop on the new operation.",
+         ["--config", "configs/run_e_avgpool.yaml", "--out-dir",
+          "/kaggle/working/overfit_e", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("The run. 20 epochs, ~18 minutes.",
+         ["--config", "configs/run_e_avgpool.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_avgpool", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20"]),
+    ],
+}
+
+SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE,
+         "avgpool": AVGPOOL}
 
 
 def build(kind: str) -> Path:

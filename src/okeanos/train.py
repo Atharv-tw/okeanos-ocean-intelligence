@@ -201,10 +201,12 @@ def describe_variant(model: nn.Module) -> str:
     a skip-free run all record as the same model otherwise.
     """
     latent = getattr(model, "latent_channels", None)
+    pool = getattr(model, "pool", "max")
+    suffix = "" if pool == "max" else f"-{pool}pool"
     if latent is None:
-        return "unet-full"
-    return f"unet-latent{latent}" + ("" if getattr(model, "use_skips", True)
-                                     else "-noskip")
+        return "unet-full" + suffix
+    return (f"unet-latent{latent}"
+            + ("" if getattr(model, "use_skips", True) else "-noskip") + suffix)
 
 
 def build_model(cfg: dict, in_channels: int) -> nn.Module:
@@ -221,6 +223,7 @@ def build_model(cfg: dict, in_channels: int) -> nn.Module:
         dropout=float(m.get("dropout", 0.1)),
         latent_channels=None if latent in (None, "", "none") else int(latent),
         use_skips=bool(m.get("use_skips", True)),
+        pool=str(m.get("pool", "max")),
     )
 
 
@@ -648,6 +651,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             # whole point of keeping the file.
             "latent_channels": getattr(model, "latent_channels", None),
             "use_skips": getattr(model, "use_skips", True),
+            "pool": getattr(model, "pool", "max"),
             "variant": describe_variant(model),
             # Which epoch the reported numbers came from. The scored checkpoint
             # is the best one, not the last, and on the 2026-09-02 run that was
