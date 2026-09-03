@@ -31,22 +31,26 @@ export default function CameraController({ controlsRef, meta }) {
     const camY = 8 + dist * 0.35;
     const camZ = target.z + dist * 0.7;
 
-    gsap.to(controlsRef.current.target, {
+    const t1 = gsap.to(controlsRef.current.target, {
       x: target.x,
       y: -2,
       z: target.z,
       duration: 1.8,
       ease: "power3.inOut",
-      onUpdate: () => controlsRef.current.update(),
+      onUpdate: () => controlsRef.current?.update(),
     });
-    gsap.to(camera.position, {
+    const t2 = gsap.to(camera.position, {
       x: camX,
       y: camY,
       z: camZ,
       duration: 1.8,
       ease: "power3.inOut",
-      onUpdate: () => camera.updateProjectionMatrix(),
+      onUpdate: () => camera?.updateProjectionMatrix(),
     });
+    return () => {
+      t1.kill();
+      t2.kill();
+    };
   }, [state.cinematicKey, state.selectedRegion, meta, camera, controlsRef]);
 
   // Follow-obs: tween to trajectory point on day change
@@ -57,21 +61,25 @@ export default function CameraController({ controlsRef, meta }) {
     if (!pt) return;
     const x = WORLD.lonToX(pt.lon);
     const z = WORLD.latToZ(pt.lat);
-    gsap.to(controlsRef.current.target, {
+    const t1 = gsap.to(controlsRef.current.target, {
       x,
       y: -state.depth * (state.verticalExaggeration / 1000) * 8,
       z,
       duration: 1.1,
       ease: "power2.inOut",
-      onUpdate: () => controlsRef.current.update(),
+      onUpdate: () => controlsRef.current?.update(),
     });
-    gsap.to(camera.position, {
+    const t2 = gsap.to(camera.position, {
       x: x + 6,
       y: 4 - state.depth * (state.verticalExaggeration / 1000) * 8,
       z: z + 6,
       duration: 1.1,
       ease: "power2.inOut",
     });
+    return () => {
+      t1.kill();
+      t2.kill();
+    };
   }, [state.followingObs, state.followingTrajectory, state.day, state.depth, state.verticalExaggeration, camera, controlsRef]);
 
   return null;

@@ -15,6 +15,14 @@ export default function OceanExperience({ active, onSelectFloat }) {
   const [err, setErr] = useState(null);
 
   useEffect(() => {
+    if (state.selectedObsId && onSelectFloat) {
+      onSelectFloat(state.selectedObsId);
+      // Clear the selection so it can be triggered again later
+      dispatch({ type: "SET", payload: { selectedObsId: null } });
+    }
+  }, [state.selectedObsId, onSelectFloat, dispatch]);
+
+  useEffect(() => {
     if (!active) return;
     fetchMeta()
       .then(setMeta)
@@ -31,7 +39,7 @@ export default function OceanExperience({ active, onSelectFloat }) {
       {/* HUD overlays */}
       <HUDTopBar meta={meta} />
       {!state.simpleMode && <HUDLeftPanel meta={meta} />}
-      {!state.simpleMode && <HUDRightPanel meta={meta} onSelectFloat={onSelectFloat} />}
+      {!state.simpleMode && <HUDRightPanel meta={meta} />}
       <HUDDepthRail />
       <DepthReadout />
       <HUDTimeline meta={meta} />
