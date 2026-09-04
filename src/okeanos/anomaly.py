@@ -41,35 +41,80 @@ from pathlib import Path
 
 import numpy as np
 
-from okeanos.baselines.climatology import _doy, fit
+from okeanos.baselines.climatology import _doy
 from okeanos.log import get
 
 log = get("anomaly")
 
 
-def fit_climatology(data_dir: Path, years: list[int], stride: int = 4) -> np.ndarray:
+def fit_climatology(data_dir: Path, years: list[int], window: int = 5) -> np.ndarray:
     """Day-of-year climatology over `years`, as (367, 15, 101, 241) float32.
 
-    `stride` subsamples days: the fit is a per-cell day-of-year mean, and 913
-    days pin it as well as 3,652 do at a quarter of the peak memory. The full
-    target for ten years is 5.3 GB against 7.3 GB of RAM.
+    Accumulated one year at a time rather than concatenating: the full ten-year
+    target is 5.3 GB against 7.3 GB of RAM. The accumulator is two arrays of
+    535 MB plus one year in flight.
+
+    **Never subsample by striding.** The first version took every fourth day
+    with `Y[::4]`, copying a pattern used elsewhere for fitting a per-cell mean.
+    Every training year here is 365 days, so a per-year stride of 4 lands on the
+    *same* days of the year in every year: 92 days-of-year got all 10 samples
+    and **274 of 366 got none at all**. Those fell through to `fit`'s gap-filler,
+    the flat annual mean. Three quarters of the record was therefore handed a
+    target of "absolute minus annual mean" while the rest got a real day-of-year
+    anomaly - an inconsistent target, and one that quietly made the anomaly
+    experiment measure nothing. It cost 18% and two hours of T4 before the
+    sample counts were checked.
+
+    `window` averages +-N days around each day-of-year. At the default 5 that is
+    11 days x 10 years = 110 samples per day rather than 10, cutting the
+    sampling noise in the prior by about a third. This matters because the
+    anomaly is the *target*: noise in the climatology is noise the network
+    cannot predict from the surface, so it becomes irreducible error rather than
+    a mild inconvenience. Pass 0 for the plain per-day mean that
+    `baselines.climatology` uses.
     """
+
     data_dir = Path(data_dir)
-    Ys, ts = [], []
+    total = count = None
+    n_days = 0
     for y in years:
         yp, tp = data_dir / f"Y_{y}.npy", data_dir / f"t_{y}.npy"
         if not (yp.exists() and tp.exists()):
             continue
-        Ys.append(np.asarray(np.load(yp, mmap_mode="r")[::stride], dtype="float32"))
-        ts.append(np.load(tp)[::stride])
-    if not Ys:
+        Y = np.load(yp, mmap_mode="r")
+        doy = _doy(np.load(tp).astype("datetime64[D]"))
+        if total is None:
+            total = np.zeros((367, *Y.shape[1:]), dtype="float64")
+            count = np.zeros((367, *Y.shape[1:]), dtype="int32")
+        for j, d in enumerate(doy):
+            block = np.asarray(Y[j], dtype="float32")
+            ok = np.isfinite(block)
+            # Wrap the window around the year so 1 January is not thinner than
+            # 1 July - ((d - 1 + k) % 366) + 1 keeps the index in 1..366.
+            for k in range(-window, window + 1):
+                dd = ((d - 1 + k) % 366) + 1
+                total[dd] += np.where(ok, block, 0.0)
+                count[dd] += ok
+            n_days += 1
+        del Y
+
+    if total is None:
         raise FileNotFoundError(f"no target years of {years} under {data_dir}")
-    Y = np.concatenate(Ys)
-    t = np.concatenate(ts)
-    del Ys, ts
-    log.info("climatology from %d years, %d days (stride %d)",
-             len(years), len(Y), stride)
-    return fit(Y, t).astype("float32")
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        clim = np.where(count > 0, total / np.maximum(count, 1), np.nan)
+    per_doy = count[1:367, 0].max(axis=(1, 2)) if count.ndim == 4 else None
+    if per_doy is not None:
+        log.info("climatology: %d years, %d days, window +-%d, "
+                 "samples per day-of-year min %d median %d",
+                 len(years), n_days, window, int(per_doy.min()),
+                 int(np.median(per_doy)))
+        if per_doy.min() == 0:
+            raise ValueError(
+                f"{int((per_doy == 0).sum())} of 366 days-of-year have no "
+                "samples; the climatology would fall back to an annual mean "
+                "for those and the anomaly target would be inconsistent.")
+    return clim.astype("float32")
 
 
 def fingerprint(clim: np.ndarray, years: list[int]) -> str:
