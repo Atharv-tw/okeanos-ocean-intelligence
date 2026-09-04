@@ -61,3 +61,9 @@ are indistinguishable here.
 | 2026-09-04T08:15:49Z | unet | B | unet-latent32 | 10 | 2020-2021 | 0.685 | 0.979 |
 | 2026-09-04T08:34:52Z | unet | B | unet-latent32-seed43 | 10 | 2020-2021 | 0.681 | 0.973 |
 | 2026-09-04T08:53:54Z | unet | B | unet-latent32-seed44 | 10 | 2020-2021 | 0.683 | 0.969 |
+| 2026-09-04T14:04:28Z | unet | B | unet-full-anomaly | 10 | 2020-2021 | 0.740 | 1.085 |
+| 2026-09-04T14:24:25Z | unet | B | unet-full-seed43-anomaly | 10 | 2020-2021 | 0.745 | 1.097 |
+| 2026-09-04T14:44:24Z | unet | B | unet-full-seed44-anomaly | 10 | 2020-2021 | 0.743 | 1.085 |
+| 2026-09-04T15:04:27Z | unet | B | unet-latent32-anomaly | 10 | 2020-2021 | 0.743 | 1.088 |
+| 2026-09-04T15:24:31Z | unet | B | unet-latent32-seed43-anomaly | 10 | 2020-2021 | 0.735 | 1.081 |
+| 2026-09-04T15:44:35Z | unet | B | unet-latent32-seed44-anomaly | 10 | 2020-2021 | 0.752 | 1.100 |

@@ -823,6 +823,77 @@ about one surface, not about a volume. Check which.
 
 ---
 
+### 6.13 The anomaly target is decisively worse, and the bottleneck is free under both
+*4 September 2026 · 2x2, three seeds per cell, `configs/run_h_*`, `run_i_*`*
+
+Crossed rather than sequenced, so that an architecture conclusion cannot turn
+out to depend on the target formulation. All twelve runs share stage B, seven
+channels, `data/processed_b`, 2010-2019 training, 20 epochs and normalisation
+fingerprint `7ed4e965`; the six anomaly runs share climatology fingerprint
+`c90873aa48`.
+
+**Below-surface RMSE, absolute space:**
+
+| | full 768 | latent 32 |
+|---|---|---|
+| absolute T | **0.6850 +- 0.0012** | **0.6830 +- 0.0019** |
+| anomaly T | 0.7425 +- 0.0025 | 0.7434 +- 0.0083 |
+
+**Thermocline:**
+
+| | full 768 | latent 32 |
+|---|---|---|
+| absolute T | **0.9762 +- 0.0093** | **0.9733 +- 0.0052** |
+| anomaly T | 1.0890 +- 0.0070 | 1.0898 +- 0.0092 |
+
+| effect | below-surface | thermocline |
+|---|---|---|
+| **target** (anomaly - absolute) | **+0.0590, +8.6%, 32 sem** | **+0.1146, +11.8%, 36 sem** |
+| architecture (latent32 - full) | -0.0005, -0.1%, 0.3 sem | -0.0011, -0.1%, 0.3 sem |
+| interaction | +0.0030, 0.8 sem | +0.0037, 0.6 sem |
+
+Three readings, in order of how well supported they are.
+
+**The bottleneck is free under both targets.** The architecture effect is 0.3
+sem in both columns and the interaction is under 1 sem. That is what the
+crossed design was for: 768 -> 32 costs nothing whether the model regresses
+absolute temperature or departures, so the compact-representation result does
+not depend on the target formulation. This is the strongest thing in the table.
+
+**The anomaly target hurts, and it is not close.** 32 and 36 sem. Nothing else
+tested in this project has moved the metric by more than 1% except zeroing the
+skips; this moves it by 9-12% in the wrong direction.
+
+**Why is less certain, and two candidates are not separated.**
+
+*Irreducible climatology noise.* The target is `absolute - clim`, and `clim`
+carries sampling error from ten years of interannual variability. The +-5 day
+window gives 110 samples per day-of-year but only about **ten independent
+ones** - neighbouring days within a year are nearly the same field. That error
+is a fixed function of day-of-year, and the network receives **no date input**,
+so it cannot learn it. It becomes irreducible error in a way it never is for
+the absolute target. This is the leading explanation and it predicts the
+degradation shrinks with a longer record, which is testable and untested.
+
+*Under-training.* The anomaly arm turns later - best epochs 7, 9, 9, 10, 10, 11
+against the absolute arm's 4-9 - so 20 epochs, a budget chosen for the absolute
+arm, may not be its budget. None hit the last epoch, so all six did turn, but
+the comparison is not budget-matched in the sense of each arm getting its own
+optimum. A 40-epoch anomaly run would close this and has not been done.
+
+**What this does not license.** It says the target formulation tested here, at
+this budget, with a ten-year climatology, is worse. It does not say anomaly
+targets are a bad idea in general, and it says nothing about whether the
+information in the surface fields is the ceiling. Feature representation,
+temporal context, architecture and loss design are all untouched.
+
+The defensible sentence: *the absence of improvement from anomaly targets,
+together with the observed overfitting and the stability across architectures,
+suggests that changing the target formulation alone is unlikely to address the
+current performance ceiling.*
+
+---
+
 ## 7. What is currently void
 
 Nothing, as of 3 September 2026 — but the rule that made things void is worth
