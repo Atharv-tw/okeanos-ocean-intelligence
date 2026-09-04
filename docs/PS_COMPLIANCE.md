@@ -16,11 +16,11 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 
 | # | Requirement | Status | Notes |
 |---|---|---|---|
-| 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **partial** | Pipeline exists end to end and is resumable, retrying and memory-bounded. It harmonises one source (GLORYS). Multi-source is Stage B. |
+| 1 | Preprocessing and harmonisation pipeline for multi-source satellite and ocean datasets | **done** | Five products - OSTIA, SMOS/SMAP, DUACS, OSCAR, CCMP - harmonised onto the grid by one conservative area-weighted rule, all 13 years, verified channel by channel against GLORYS (`RESEARCH_LOG.md` §3.10). Resumable, retrying, memory-bounded. |
 | 2 | Standardise to 0.25° × 0.25°, daily | **done** | Enforced in `grid.py`; 101 × 241 nodes, daily. The PS fixes domain and resolution but not the grid convention — node was chosen deliberately, `RESEARCH_LOG.md` §2.9. Coarsening averages each 3 × 3 block rather than decimating. |
-| 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **partial** | 5 of 7. **Winds are absent** — GLORYS carries none. They now arrive via CCMP, not ERA5. See §Gap 1. |
+| 3 | Inputs: SST, SSS, SSH/SLA, currents (U,V), **winds (U,V)** | **done** | All 7 channels. Winds are CCMP v3.1, 6-hourly averaged to daily, with mean speed kept separately since stress goes as the square. The SSH channel carries **adt**, not `sla` — see §2.2, the name in `grid.INPUT_VARS` is still wrong (§6.1). |
 | 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **done** | `UNet.encode()` returns the embedding; `latent_channels` makes it compact — 34× against the full-width bottleneck's 1.4×. Measured: with the skips removed so the latent is the only path, 3,584 floats/day reconstruct at 0.709 °C, beating ridge and losing to gradient boosting. `okeanos.embedding` shows it tracks the seasonal cycle and D20. See §Gap 3. |
-| 5 | Train reconstruction models mapping surface state → temperature profiles | **done** *(Stage A)* | Trained on 10 years, scored on the full 731-day validation split. Beats every baseline. Stage A only — see §Gap 1 for why that is not yet a result. |
+| 5 | Train reconstruction models mapping surface state → temperature profiles | **done** | Stage B, trained on 2010-2019, scored on the full 731-day validation split, three seeds. Beats climatology, ridge and gradient boosting in the thermocline; tied with gradient boosting below the surface. |
 | 6 | Reconstruct temperature at the 15 named standard depths | **done** | Exactly the PS list, in `grid.DEPTHS`. |
 | 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **done** | All three, per depth level, plus below-surface and thermocline aggregates, against both held-out GLORYS years (`baseline_comparison.md`) and Roemmich-Gilson ARGO floats over 24 contemporaneous months (`argo_validation.md`). See §Gap 2. |
 
@@ -29,7 +29,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | Deliverable | Status | Notes |
 |---|---|---|
 | End-to-end preprocessing pipeline | **done** | Resumable, retrying, memory-bounded; 13 years verified on disk. |
-| Satellite embedding engine | **partial** | Exists implicitly; not surfaced. |
+| Satellite embedding engine | **done** | `UNet.encode()` returns it, and `latent_channels` sets its width. 768 -> 32 channels is 24x narrower and produced **no detectable penalty under either target formulation** (absolute 0.6830 vs 0.6850, anomaly 0.7434 vs 0.7425; architecture effect 0.3 sem, interaction 0.6-0.8 sem). 3,584 floats/day against the input's 170,387. See §Gap 3 and `DECISIONS.md` §3.4, §6.13. |
 | Deep learning reconstruction model | **done** *(Stage A)* | Trained, selected on validation, scored, recorded with a checkpoint fingerprint. |
 | Standardised daily 0.25° output | **done** | The `X_`/`Y_` contract in `CLAUDE.md`. |
 | **Validation framework using independent ARGO observations** | **done** | `okeanos.validate_argo`, month against matching month on ARGO's 1 deg grid. U-Net 0.784 degC below-surface against GLORYS's 0.843 - but a roughness-matched GLORYS scores 0.800, so most of that margin is smoothness rather than skill (`okeanos.smooth_control`). See §Gap 2. |
