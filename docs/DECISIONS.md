@@ -282,6 +282,56 @@ floor by **~1%**. The regularisation is doing almost nothing.
 
 ---
 
+### 3.4 The compact bottleneck survives the move to real inputs
+*4 September 2026 · three seeds per arm · the strongest OceanEmbed result*
+
+The 32-channel bottleneck had only ever been measured on Stage A, where it cost
+0.004 below-surface (0.593 against 0.589) and where the inputs come from the
+target's own model. Rebuilt on the Stage B satellite path, three seeds each:
+
+| | below-surface | thermocline |
+|---|---|---|
+| full 768 ch | 0.6850 +- 0.0012 | 0.9762 +- 0.0093 |
+| **latent 32 ch** | **0.6830 +- 0.0019** | **0.9733 +- 0.0052** |
+| difference | **-0.0020**, t = -1.58 | **-0.0029**, t = -0.48 |
+
+Welch on 3 v 3 needs |t| > 4.3 for p < 0.05, so neither is significant. The
+ranges overlap: [0.6812, 0.6849] against [0.6837, 0.6861].
+
+**State it as a bound, not as "no difference".** n = 3 has little power, so
+"indistinguishable" would be hiding the width. The 95% interval on the
+below-surface difference is about [-0.0060, +0.0020]: **the bottleneck costs at
+most 0.002 (0.3%), and may well help.** That is the defensible sentence.
+
+**The Stage A penalty did not carry across, and probably never existed.** It
+was one seed against one seed, 0.004 apart, against a spread since measured at
+sd 0.0012-0.0019 — around two standard deviations, which was never enough to
+call. The Stage B measurement supersedes it.
+
+**What is compressed, at Stage B:**
+
+| | floats/day | vs input |
+|---|---:|---:|
+| input, 7 x 101 x 241 | 170,387 | 1x |
+| full bottleneck, 768 ch | 86,016 | 1.98x |
+| **latent 32** | **3,584** | **47.5x** |
+
+Two things this does **not** say, and both belong next to the number wherever
+it appears:
+
+* **The model does not get smaller.** 16,339,487 parameters against the
+  control's 16,288,767 — the two 1x1 projections cost more than the narrowing
+  saves. The compression is of the representation, not of the network.
+* **The latent is not sufficient.** The skips still carry full-resolution
+  detail around the bottleneck, so this measures how narrow the central path
+  can be while the shortcuts remain. What 3,584 floats can reconstruct *alone*
+  is arm C, and that is 0.709 on Stage A — losing to gradient boosting. See
+  §6.9's neighbouring claim split: "the U-Net learns a 32-channel central
+  latent while retaining high-resolution skip pathways" is supported; "the
+  32-channel embedding contains the ocean state" is not.
+
+---
+
 ## 4. Protocol — the rules that keep numbers honest
 
 These exist because each was violated once.

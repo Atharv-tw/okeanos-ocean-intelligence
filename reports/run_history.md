@@ -58,3 +58,6 @@ are indistinguishable here.
 | 2026-09-03T17:02:47Z | unet_vs_argo | B | unet-vs-argo-contemporaneous | 10 | 2020-2021 | 0.784 | 1.200 |
 | 2026-09-04T05:20:41Z | unet | B | unet-full-seed43 | 10 | 2020-2021 | 0.684 | 0.970 |
 | 2026-09-04T05:38:37Z | unet | B | unet-full-seed44 | 10 | 2020-2021 | 0.685 | 0.972 |
+| 2026-09-04T08:15:49Z | unet | B | unet-latent32 | 10 | 2020-2021 | 0.685 | 0.979 |
+| 2026-09-04T08:34:52Z | unet | B | unet-latent32-seed43 | 10 | 2020-2021 | 0.681 | 0.973 |
+| 2026-09-04T08:53:54Z | unet | B | unet-latent32-seed44 | 10 | 2020-2021 | 0.683 | 0.969 |
