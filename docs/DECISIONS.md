@@ -358,11 +358,48 @@ It carries ADT. The name was already wrong for Stage A (`zos`). `ssh` is correct
 for both. Renaming touches `grid.py` — the single source of truth — and every
 checkpoint's recorded channel list. **Flagged, not done. Your call.**
 
-### 6.2 Margins are under-characterised — no seeds
-Every comparison rests on single runs. The U-Net's 0.589 against gradient
-boosting's 0.592 is **0.5%**, and the validation curve moves more than that
-between adjacent epochs (plateau sd 0.0025). **Below the surface they are tied**,
-and the write-up should say so. Three to five seeds would settle it.
+### 6.2 The noise floor — measured
+*3 September 2026 · closed for the control; every comparison now has a width*
+
+Three replicates of the 20-epoch Stage B control, identical but for the seed:
+
+| seed | below-surface | thermocline | best epoch |
+|---|---:|---:|---:|
+| 42 | 0.6861 | 0.9868 | 5 |
+| 43 | 0.6837 | 0.9697 | 6 |
+| 44 | 0.6852 | 0.9721 | 6 |
+| **mean** | **0.6850** | **0.9762** | |
+| **sd** | **0.0012** | **0.0093** | |
+
+**Seed 42 reproduced.** 0.686143 against the 0.686076 already on record — a
+gap of 6.7e-5, some 18x smaller than the seed-to-seed sd. The runs are near
+deterministic given a seed, so what follows is seed variance and not drift.
+
+**The thermocline is 8x noisier than the below-surface aggregate** (sd 0.0093
+against 0.0012, or 0.95% against 0.18%). It is also the headline metric. That
+asymmetry is the single most useful thing here: a thermocline margin needs to
+be roughly eight times larger than a below-surface one to mean the same thing,
+and nothing in this repository was reading them that way.
+
+Scoring every margin against the difference of two single runs (sd x sqrt 2 —
+0.0017 below-surface, 0.0131 thermocline):
+
+| comparison | below-surface | thermocline | verdict |
+|---|---:|---:|---|
+| zeroed skips | 32.3 sd | 6.8 sd | **overwhelming** |
+| gradient boosting | 2.3 sd | 2.5 sd | suggestive, not settled |
+| 60 epochs vs 20 | 1.8 sd | 0.0 sd | **null, as reported** |
+| average pooling | 1.2 sd | **0.1 sd** | **not a result — see §6.9** |
+
+**What this costs going forward.** An effect smaller than about 0.005
+below-surface cannot be resolved by one run per arm. Stage A's latent-32 cost
+0.004, which is exactly at that edge — so the Stage B latent-32 run must be
+three seeds, not one, or it will answer nothing. Budget three seeds per arm
+from here: 22 minutes each, about an hour per arm on a T4.
+
+Still unmeasured: gradient boosting's own seed spread. The 2.3 sd above
+accounts for the network's variance only, so the tie-or-win question against
+GBM is narrower than it looks, not settled.
 
 ### 6.3 Does history help? — the unanswered architectural question
 Thermocline depth integrates weeks of wind forcing. Our formulation is strictly
@@ -394,35 +431,56 @@ does not move the minimum.
 rather than 60 at no cost in skill — 5 minutes instead of 55. Use the short
 schedule for iteration; there is no reason to pay for 60.
 
-### 6.9 Average pooling beats max pooling, and more so against ARGO
-*3 September 2026 · measured, one seed*
+### 6.9 Average pooling — the recommendation is withdrawn
+*3 September 2026 · measured one seed, retracted the same day against §6.2*
 
-Max pooling keeps the warmest cell of each 2x2 and discards three, at every one
-of four downsampling steps. That is the classification question — *is the
-feature present anywhere here* — and the wrong one when the answer being
-regressed is a smooth field whose mean is the quantity of interest.
+The mechanism is still sound. Max pooling keeps the warmest cell of each 2x2
+and discards three, at every one of four downsampling steps — the
+classification question, *is the feature present anywhere here*, and the wrong
+one when the answer being regressed is a smooth field whose mean is the
+quantity of interest. Parameter count is identical at 16,288,767, so the
+operation is genuinely all that changes.
 
-**Parameter count is identical, 16,288,767 either way**, so unlike arm C this
-isolates the operation.
+**What was reported, and what it was measured against:**
 
 | | vs GLORYS | vs ARGO |
 |---|---|---|
-| max (control) | 0.686 / 0.987 | 0.784 / 1.200 |
-| **avg** | **0.683 / 0.975** | **0.771 / 1.187** |
+| max, seed 42 alone | 0.686 / 0.987 | 0.784 / 1.200 |
+| avg, one seed | 0.683 / 0.975 | 0.771 / 1.187 |
 
-The near-surface warm bias roughly halves: **+0.177 to +0.095 degC at 0 m**,
-exactly the direction the mechanism predicts. The cold bias in the thermocline
-deepens in exchange (-0.189 to -0.295 at 125 m), which is why the first reading
-of this was "do not switch".
+**The control it was compared against was a single seed, and it was the worst
+of three on the thermocline.** With the spread now measured:
 
-**The ARGO comparison changed that judgement.** Against the reference that is
-not the training target, avg is better on both aggregates, and the gain is
-*larger* there (1.7%) than against GLORYS (0.4%). A change that helps more
-against independent observations than against the target it was trained on is
-behaving like a correction, not a better fit.
+| | avg | control, 3 seeds | verdict |
+|---|---:|---|---|
+| below-surface | 0.6830 | 0.6850 +- 0.0012 | 1.2 sd — outside all three, barely |
+| thermocline | 0.9750 | 0.9762 +- 0.0093 | **0.1 sd — dead centre** |
 
-One seed, and 1-2% sits near the noise floor. Suggestive, not settled — seeds
-would settle it (SS6.2).
+The thermocline gain was 0.987 against 0.975. The control's three seeds are
+0.9868, 0.9697, 0.9721 — so 0.987 was the unluckiest of them, and the entire
+advantage was the draw. Against the mean it is 0.0012, a tenth of one standard
+deviation.
+
+Below the surface avg does beat all three control seeds, but by 0.0007 —
+smaller than the control's own range. That is where the evidence sits: a hint,
+not a finding.
+
+**The bias structure is the part still worth chasing.** The near-surface warm
+bias roughly halves (+0.177 to +0.095 degC at 0 m) and the thermocline cold
+bias deepens (-0.189 to -0.295 at 125 m). A systematic change in the *shape* of
+the bias is less easily produced by seed noise than a change in a scalar RMSE,
+and it is the direction the mechanism predicts. The ARGO comparison points the
+same way, but both sides of it are one seed.
+
+**Status: not established.** Three seeds of avgpool would settle it, about an
+hour. Until then the control stays max pooling, and nothing in a slide should
+say average pooling helps.
+
+**The lesson is more valuable than the arm.** This recommendation was made,
+written into the register, and committed, on a comparison against one control
+run — and it did not survive the control being run twice more. Everything
+compared against a single control before 2026-09-03 is under the same
+suspicion.
 
 ### 6.4b Capacity and information flow — half decomposed
 *measured 3 September 2026 · the information leg is closed, the capacity leg is not*

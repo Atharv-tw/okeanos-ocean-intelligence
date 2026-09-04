@@ -16,6 +16,13 @@ The thermocline (50-200 m) column is where reconstruction carries
 operational value: upper-ocean heat content for cyclone intensification,
 and the thermal structure that drives fish aggregation.
 
+**Every number on this page is scored against GLORYS**, which is the
+training target - so a held-out year is held-out data, not an
+independent observation. `argo_validation.md` is the comparison against
+actual floats. Neither table substitutes for the other, and their
+numbers are not on the same footing: read that one before quoting this
+one as evidence the reconstruction is right.
+
 ## Headline
 
 | Model | Below-surface RMSE | Below-surface r | Thermocline RMSE | Thermocline r |

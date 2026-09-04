@@ -56,3 +56,5 @@ are indistinguishable here.
 | 2026-09-03T17:02:47Z | glorys_vs_argo | B | glorys-vs-argo-contemporaneous | 10 | 2020-2021 | 0.843 | 1.306 |
 | 2026-09-03T17:02:47Z | climatology_vs_argo | B | climatology-vs-argo-contemporaneous | 10 | 2020-2021 | 0.965 | 1.326 |
 | 2026-09-03T17:02:47Z | unet_vs_argo | B | unet-vs-argo-contemporaneous | 10 | 2020-2021 | 0.784 | 1.200 |
+| 2026-09-04T05:20:41Z | unet | B | unet-full-seed43 | 10 | 2020-2021 | 0.684 | 0.970 |
+| 2026-09-04T05:38:37Z | unet | B | unet-full-seed44 | 10 | 2020-2021 | 0.685 | 0.972 |
