@@ -169,9 +169,17 @@ API pushes, which is the practical workaround.
 safe to push and launch blind, because its UI setting persists. A slug being
 created for the first time has no setting to persist, so its first run is a
 coin flip — `okeanos-seeds` drew a P100 on version 1 and died 25 seconds in.
-**After the first `kernels push` of a new slug, open it and set the accelerator
-before letting it run.** The matmul probe makes this cheap rather than
-expensive: it fails immediately instead of at the end of a wasted hour.
+**Expect the first run of a new slug to be thrown away.** `kernels push` queues
+a run immediately — there is no push-without-running — so the sequence cannot
+be "pin, then run". It is:
+
+    kernels push          # version 1 starts on whatever GPU Kaggle picks
+    # if the log says P100: cancel, set Accelerator to T4 x2 in the UI, re-run
+    # every push after that inherits the setting
+
+Two new slugs in a row drew a P100 (`okeanos-seeds`, `okeanos-latent32-stage-b`),
+so treat it as the default outcome rather than bad luck. The matmul probe keeps
+the cost at about 25 seconds instead of a wasted hour.
 - *Settings → Internet →* **on** (needed for the clone; not needed to train).
 - *Add Data →* your `okeanos-processed` dataset.
 

@@ -419,8 +419,72 @@ against a single-run baseline is how a noise floor becomes a result.""",
     ],
 }
 
+LATENT32_B = {
+    "slug": "atharvtw/okeanos-latent32-stage-b",
+    "title": "okeanos latent32 stage B",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - does the compact bottleneck survive real inputs?
+
+The 32-channel bottleneck has only ever been measured on **Stage A**, where the
+inputs come from the target's own model. There it cost 0.004 below-surface -
+0.593 against 0.589 - and that was read as "compressible at negligible cost".
+
+**That reading cannot be carried across.** Stage A hands every per-cell model
+an unearned advantage, and an architecture adopted on it would be adopted on
+the one configuration this project exists to avoid presenting. So this is arm B
+rebuilt on the real satellite path.
+
+**Control** - the 20-epoch Stage B run, mean of three seeds:
+
+| | below-surface | thermocline |
+|---|---:|---:|
+| control (n=3) | 0.6850 +- 0.0012 | 0.9762 +- 0.0093 |
+
+**Three seeds, not one.** The difference of two single runs has sd 0.0017
+below-surface, and the Stage A effect being tested for is 0.004 - barely two of
+them. One run per arm answers nothing. The last arm scored against a single
+control was average pooling, and its thermocline gain evaporated entirely when
+the control was run twice more: the number it had beaten turned out to be the
+worst of three.
+
+**What is being compressed, and what is not.** 768 channels at the coarsest
+level projected to 32 by a 1x1 convolution: 24x narrower, **3,584 floats per
+day against the input's 170,387**. Parameter count goes *up*, to 16,339,487 -
+the projections cost more than they save, so this is a compression of the
+representation and not of the model.
+
+It also does **not** make the latent sufficient. The skips still route
+full-resolution detail around the bottleneck, so this measures how narrow the
+central path can be, not what the embedding contains. Arm C is the number that
+speaks to sufficiency and it is 0.709 on Stage A.""",
+    "runs": [
+        ("Gate once.",
+         ["--config", "configs/run_g_latent32_stage_b.yaml", "--out-dir",
+          "/kaggle/working/overfit_g", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("Seed 42.",
+         ["--config", "configs/run_g_latent32_stage_b.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_lat32_s42", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", "42"]),
+        ("Seed 43.",
+         ["--config", "configs/run_g_latent32_stage_b.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_lat32_s43", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", "43"]),
+        ("Seed 44.",
+         ["--config", "configs/run_g_latent32_stage_b.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_lat32_s44", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", "44"]),
+    ],
+}
+
 SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE,
-         "avgpool": AVGPOOL, "zeroskip": ZEROSKIP, "seeds": SEEDS}
+         "avgpool": AVGPOOL, "zeroskip": ZEROSKIP, "seeds": SEEDS,
+         "latent32_b": LATENT32_B}
 
 
 def build(kind: str) -> Path:
