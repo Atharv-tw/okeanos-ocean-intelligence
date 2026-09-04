@@ -771,6 +771,31 @@ fails to learn, and that part varies) and means **no single-seed ARGO number
 should ever be quoted as a margin.** Every ARGO comparison in this repository
 before today was single-seed.
 
+### 6.11b The table that says which checkpoint every number came from
+*4 September 2026 · `reports/argo_final_table.md`*
+
+Numbers quoted on 3-4 September came from at least three different
+checkpoints - a 60-epoch full-width run, three 20-epoch full-width seeds, three
+20-epoch latent-32 seeds - and the prose did not always say which. The 0.784
+carried through most of that period is the *60-epoch* checkpoint; the
+three-seed mean of the 20-epoch control is 0.7816. `okeanos.argo_final` now
+emits one table with architecture, seed, scored epoch, training years, input
+channels, data directory and a normalisation fingerprint beside every number,
+and states whether the protocol columns agree rather than leaving it assumed.
+They do: stage B, 7 channels, `data/processed_b`, 2010-2019 training, 20
+epochs, fingerprint `7ed4e965`, 24 matched months.
+
+| arch | n | below-surface | vs smoothed GLORYS | thermocline | vs smoothed |
+|---|---:|---|---|---|---|
+| full 768 | 3 | 0.7816 +- 0.0182 | 0.800 (+1.7 sem) | 1.2017 +- 0.0243 | 1.248 (+3.3 sem) |
+| **latent 32** | 3 | **0.7764 +- 0.0095** | 0.800 (**+4.2 sem**) | **1.1902 +- 0.0309** | 1.246 (+3.2 sem) |
+
+Latent-32 is not worse against the floats either, and its seed spread is half
+the control's below the surface (0.0095 against 0.0182) - which is why its
+margin over the roughness-matched control reaches 4.2 sem where the full-width
+model reaches 1.7. Read that as the compact model being *more stable*, not as
+it being better: the means differ by 0.005, well inside either spread.
+
 ### 6.12 `mask.npy` is the *surface* mask, and two diagnostics assumed otherwise
 *4 September 2026 · found by an impossible number*
 
