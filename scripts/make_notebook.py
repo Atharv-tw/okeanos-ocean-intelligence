@@ -362,8 +362,65 @@ carrying nothing, every output float must come through the bottleneck.""",
     ],
 }
 
+SEEDS = {
+    "slug": "atharvtw/okeanos-seeds",
+    "title": "okeanos seeds",
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - how big is run-to-run noise?
+
+Every margin quoted anywhere in this project comes from **one run**, and
+several of them are small enough that they might be nothing:
+
+| comparison | margin |
+|---|---:|
+| U-Net vs gradient boosting, below-surface | 0.688 vs 0.689 - **0.1%** |
+| average vs max pooling | 0.686 vs 0.683 - **0.4%** |
+| 20 epochs vs 60 | 0.686 vs 0.688 - **0.3%** |
+| zeroed skips vs control | 0.686 vs 0.741 - 8.0% |
+
+Without a noise floor none of the first three can be called a result, and the
+fourth cannot be given a width. That is the single largest debt in the
+project - see `DECISIONS.md` section 6.2 - and it is cheap to close.
+
+**Three replicates of the control**, identical in every respect except the
+seed, which sets weight initialisation, dropout masks and shuffling order.
+
+Seed 42 is deliberately included even though a run at that seed already exists
+and scored **0.686**. If it does not reproduce, the runs are not deterministic
+and the spread being measured here is not only seed variance - which is a
+finding in itself, and one worth having before three arms are compared at the
+half-percent level.
+
+Report the **spread**, not the best. Picking the best of three and quoting it
+against a single-run baseline is how a noise floor becomes a result.""",
+    "runs": [
+        ("Gate once. The architecture is unchanged from the control, so this "
+         "is a check on the environment rather than on the model.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/overfit_seed", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+        ("Seed 42 - the reproducibility check against the recorded 0.686.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_seed42", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", "42"]),
+        ("Seed 43.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_seed43", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", "43"]),
+        ("Seed 44.",
+         ["--config", "configs/run_d_short_schedule.yaml", "--out-dir",
+          "/kaggle/working/checkpoints_seed44", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", "44"]),
+    ],
+}
+
 SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE,
-         "avgpool": AVGPOOL, "zeroskip": ZEROSKIP}
+         "avgpool": AVGPOOL, "zeroskip": ZEROSKIP, "seeds": SEEDS}
 
 
 def build(kind: str) -> Path:

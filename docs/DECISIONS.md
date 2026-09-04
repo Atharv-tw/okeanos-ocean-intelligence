@@ -445,14 +445,14 @@ identical parameter counts, one of which cannot memorise a single batch. That
 is an information bottleneck by definition.
 
 **The capacity leg is still open.** Completing it needs a Stage B run with
-`use_skips: false` (params drop to 14,576,063). Then control → zeroed is pure
+`use_skips: false` (params drop to 14,526,207). Then control → zeroed is pure
 information and zeroed → no-skips is pure capacity, with information already
 absent from both. Arm C cannot fill that slot: it is **Stage A**, so the
 comparison below spans two different input sets and two different targets.
 
 | | stage | params | bottleneck | skips | below-surface |
 |---|---|---:|---|---|---:|
-| A | A | 16,288,767 | 768 ch | yes | 0.589 |
+| A | A | 16,287,903 | 768 ch | yes | 0.589 |
 | B | A | 16,338,623 | 32 ch | yes | 0.593 |
 | C | A | 14,576,063 | 32 ch | **no** | 0.709 |
 
@@ -470,7 +470,7 @@ concatenated input:
 
 | | params | bottleneck | skips | below-surface |
 |---|---:|---|---|---:|
-| A | 16,288,767 | 768 ch | yes | 0.589 |
+| A | 16,287,903 | 768 ch | yes | 0.589 |
 | B | 16,338,623 | 32 ch | yes | 0.593 |
 | C | 14,576,063 | 32 ch | **no** | 0.709 |
 

@@ -201,12 +201,15 @@ def masked_mse_loss(
 # --------------------------------------------------------------------------
 # model
 # --------------------------------------------------------------------------
-def describe_variant(model: nn.Module) -> str:
+def describe_variant(model: nn.Module, seed: int | None = None) -> str:
     """Short label separating the architecture arms in the run history.
 
     "unet" alone stopped being a sufficient identifier once the bottleneck
     became something we vary: a full-width run, a 32-channel embedding run and
     a skip-free run all record as the same model otherwise.
+
+    `seed` is appended only when it is not the default 42, so the existing rows
+    keep their labels and a replicate is visibly a replicate.
     """
     latent = getattr(model, "latent_channels", None)
     parts = ["unet-full" if latent is None else f"unet-latent{latent}"]
@@ -222,6 +225,8 @@ def describe_variant(model: nn.Module) -> str:
     pool = getattr(model, "pool", "max")
     if pool != "max":
         parts.append(f"{pool}pool")
+    if seed is not None and seed != 42:
+        parts.append(f"seed{seed}")
     return "-".join(parts)
 
 
@@ -681,7 +686,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "use_skips": getattr(model, "use_skips", True),
             "pool": getattr(model, "pool", "max"),
             "zero_skips": getattr(model, "zero_skips", False),
-            "variant": describe_variant(model),
+            "variant": describe_variant(model, seed),
             # Which epoch the reported numbers came from. The scored checkpoint
             # is the best one, not the last, and on the 2026-09-02 run that was
             # epoch 8 of 60 - a fact worth having in the record rather than
@@ -701,6 +706,10 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "accum_steps": accum_steps,
             "lr": float(tcfg.get("lr", 3e-4)),
             "amp": amp,
+            # Without this, replicates of one configuration are indistinguishable
+            # rows and the run-to-run spread cannot be recovered from the file -
+            # which is the whole point of running them.
+            "seed": seed,
             "best_metric": best,
             "mean_rmse": res["rmse_mean"],
             "mean_corr": res["corr_mean"],

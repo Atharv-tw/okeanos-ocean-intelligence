@@ -104,11 +104,34 @@ def main() -> None:
     # Pass an absolute path with native separators: the CLI builds its
     # resumable-upload temp filename with path.replace(os.path.sep, '_') and a
     # forward slash survives into it as a directory that was never created.
-    rc = subprocess.call(create)
-    if rc != 0:
-        print("create failed (dataset probably exists); pushing a version")
-        rc = subprocess.call(version)
-    sys.exit(rc)
+    #
+    # The exit code cannot be trusted. `datasets create` against an existing
+    # title prints "Dataset creation error: The requested title ... is already
+    # in use" and **exits 0**, so a `rc != 0` fallback never fires: the file
+    # uploads, nothing is versioned, and the next notebook trains against
+    # whatever code was there before. That is how a run gets scored with the
+    # wrong source and nothing says so. Match the output, not the status.
+    out = subprocess.run(create, capture_output=True, text=True)
+    print(out.stdout, end="")
+    if out.stderr:
+        print(out.stderr, end="")
+    combined = (out.stdout + out.stderr).lower()
+    failed = out.returncode != 0 or "error" in combined
+
+    if not failed:
+        sys.exit(0)
+
+    print("\ncreate did not take (dataset exists); pushing a version instead")
+    ver = subprocess.run(version, capture_output=True, text=True)
+    print(ver.stdout, end="")
+    if ver.stderr:
+        print(ver.stderr, end="")
+    vcombined = (ver.stdout + ver.stderr).lower()
+    if ver.returncode != 0 or "error" in vcombined:
+        print("\nVERSION FAILED - Kaggle still has the previous source. "
+              "A notebook launched now would train against stale code.")
+        sys.exit(1)
+    sys.exit(0)
 
 
 if __name__ == "__main__":
