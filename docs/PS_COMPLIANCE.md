@@ -32,7 +32,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | Satellite embedding engine | **partial** | Exists implicitly; not surfaced. |
 | Deep learning reconstruction model | **done** *(Stage A)* | Trained, selected on validation, scored, recorded with a checkpoint fingerprint. |
 | Standardised daily 0.25° output | **done** | The `X_`/`Y_` contract in `CLAUDE.md`. |
-| **Validation framework using independent ARGO observations** | **done** | `okeanos.validate_argo`, month against matching month on ARGO's 1 deg grid. U-Net 0.784 degC below-surface, against GLORYS's 0.843 and climatology's 0.965. See §Gap 2. |
+| **Validation framework using independent ARGO observations** | **done** | `okeanos.validate_argo`, month against matching month on ARGO's 1 deg grid. U-Net 0.784 degC below-surface against GLORYS's 0.843 - but a roughness-matched GLORYS scores 0.800, so most of that margin is smoothness rather than skill (`okeanos.smooth_control`). See §Gap 2. |
 | PoC over Bay of Bengal / Arabian Sea | **partial** | Domain covers both. The inference API is **complete** — five endpoints, Docker, tests, normalisation taken from the checkpoint. Viewer in flight on a branch. Not runnable end to end until a checkpoint trained on the rebuilt data exists. |
 
 ---
@@ -175,6 +175,14 @@ observations**", and the Expected Solution names a "validation framework using
 | Climatology (floor) | 0.965 | 1.326 |
 | GLORYS (the training target) | 0.843 | 1.306 |
 | **U-Net (Stage B)** | **0.784** | **1.200** |
+| GLORYS smoothed to the network's roughness | 0.800 | 1.248 |
+
+**Read the fourth row before quoting the third.** About three-quarters of the
+network's apparent below-surface advantage over GLORYS is attributable to its
+lower grid-scale variability rather than to skill - a smooth field scored
+against a smooth 1 degree monthly reference is flattered. A roughness-matched
+reanalysis closes most of the gap, and what survives below the surface is 1.8
+standard errors on three seeds. `DECISIONS.md` section 6.11.
 
 `reports/argo_validation.md` regenerates from `python -m okeanos.report`.
 `DECISIONS.md` section 6.7 records the two silent failures this went through:

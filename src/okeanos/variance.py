@@ -61,39 +61,53 @@ RESULTS = results_dir()
 REPORTS = REPO_ROOT / "reports"
 
 
-def spatial_sd(field: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """Per-day spatial sd over ocean cells, averaged over days. -> (n_depth,)"""
+def _level_masks(mask: np.ndarray, truth: np.ndarray) -> np.ndarray:
+    """Per-depth valid cells: ocean at the surface *and* above the sea floor.
+
+    `mask.npy` is the surface ocean mask, and GLORYS is NaN below the sea
+    floor - 2,916 of 12,068 ocean cells at 1000 m, 24%. Comparing a prediction
+    (finite everywhere) against the truth (not) over each field's own valid
+    cells measures two different regions and silently biases the deep levels,
+    which is where the missing cells are. Every statistic here is evaluated on
+    one shared set instead.
+    """
+    ok = np.isfinite(truth).all(axis=0)          # (n_depth, lat, lon)
+    return ok & mask[np.newaxis]
+
+
+def spatial_sd(field: np.ndarray, masks: np.ndarray) -> np.ndarray:
+    """Per-day spatial sd over valid cells, averaged over days. -> (n_depth,)"""
     out = np.empty((field.shape[0], field.shape[1]), dtype="float64")
     for d in range(field.shape[1]):
-        vals = field[:, d][:, mask]
-        out[:, d] = np.nanstd(vals, axis=1)
+        out[:, d] = np.nanstd(field[:, d][:, masks[d]], axis=1)
     return np.nanmean(out, axis=0)
 
 
-def grid_gradient(field: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """Mean |difference| between adjacent ocean cells. -> (n_depth,)
+def grid_gradient(field: np.ndarray, masks: np.ndarray) -> np.ndarray:
+    """Mean |difference| between adjacent valid cells. -> (n_depth,)
 
-    Grid-scale structure, measured only across pairs where *both* cells are
-    ocean - otherwise every coastline contributes a spurious jump and the
-    statistic measures the land mask instead of the field.
+    Only pairs where *both* cells are valid, otherwise every coastline and
+    every sea-floor boundary contributes a spurious jump and the statistic
+    measures the mask rather than the field.
     """
-    both_x = mask[:, 1:] & mask[:, :-1]
-    both_y = mask[1:, :] & mask[:-1, :]
     out = np.empty(field.shape[1], dtype="float64")
     for d in range(field.shape[1]):
+        m = masks[d]
+        bx = m[:, 1:] & m[:, :-1]
+        by = m[1:, :] & m[:-1, :]
         f = field[:, d]
-        gx = np.abs(f[:, :, 1:] - f[:, :, :-1])[:, both_x]
-        gy = np.abs(f[:, 1:, :] - f[:, :-1, :])[:, both_y]
+        gx = np.abs(f[:, :, 1:] - f[:, :, :-1])[:, bx]
+        gy = np.abs(f[:, 1:, :] - f[:, :-1, :])[:, by]
         out[d] = float(np.nanmean(np.concatenate([gx.ravel(), gy.ravel()])))
     return out
 
 
-def temporal_sd(field: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """Per-cell sd through time, averaged over ocean cells. -> (n_depth,)"""
+def temporal_sd(field: np.ndarray, masks: np.ndarray) -> np.ndarray:
+    """Per-cell sd through time, averaged over valid cells. -> (n_depth,)"""
     out = np.empty(field.shape[1], dtype="float64")
     for d in range(field.shape[1]):
         sd = np.nanstd(field[:, d], axis=0)
-        out[d] = float(np.nanmean(sd[mask]))
+        out[d] = float(np.nanmean(sd[masks[d]]))
     return out
 
 
@@ -156,12 +170,14 @@ def analyse(data_dir: Path, checkpoint: Path, years: list[int],
         log.info("%d: %d days", y, len(pred))
         n_days += len(pred)
 
-        acc["sd_p"].append(spatial_sd(pred, mask))
-        acc["sd_t"].append(spatial_sd(truth, mask))
-        acc["gr_p"].append(grid_gradient(pred, mask))
-        acc["gr_t"].append(grid_gradient(truth, mask))
-        acc["ts_p"].append(temporal_sd(pred, mask))
-        acc["ts_t"].append(temporal_sd(truth, mask))
+        # One validity mask per level, from the truth, applied to both.
+        lm = _level_masks(mask, truth)
+        acc["sd_p"].append(spatial_sd(pred, lm))
+        acc["sd_t"].append(spatial_sd(truth, lm))
+        acc["gr_p"].append(grid_gradient(pred, lm))
+        acc["gr_t"].append(grid_gradient(truth, lm))
+        acc["ts_p"].append(temporal_sd(pred, lm))
+        acc["ts_t"].append(temporal_sd(truth, lm))
         del truth, pred
 
     if not n_days:

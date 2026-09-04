@@ -723,6 +723,81 @@ and that whether this reflects skill or smoothing is not yet settled.
 
 ---
 
+### 6.11 Most of the ARGO advantage was smoothness
+*4 September 2026 · `okeanos.smooth_control`, three seeds*
+
+The control the evaluator asked for. GLORYS is smoothed until its grid-scale
+gradient matches the network's, then re-scored against the floats. **Sigma is
+solved from the gradient diagnostic alone** — GLORYS and the network, ARGO
+nowhere in it — because picking sigma by which value scores best would make the
+external validation a tuning set. Matched to 0.4%: smoothed 0.0840 against the
+network's 0.0843 at 0.25 degrees, and the match survives aggregation to 1
+degree (0.2475 against 0.2482).
+
+| | below-surface | thermocline |
+|---|---:|---:|
+| GLORYS | 0.843 | 1.306 |
+| **GLORYS smoothed to match** | **0.800** | **1.248** |
+| U-Net, 3 seeds | 0.7817 +- 0.0179 | 1.2020 +- 0.0243 |
+
+**Smoothing GLORYS accounts for most of the gap:**
+
+| | total advantage | explained by smoothness | survives |
+|---|---:|---:|---:|
+| below-surface | 0.059 | **0.043 (73%)** | 0.016 (27%) |
+| thermocline | 0.106 | **0.057 (54%)** | 0.049 (46%) |
+
+**What survives, and whether it is real.** All three seeds beat the smoothed
+control on both aggregates. But below the surface the margin is 0.018 against a
+seed sem of 0.010 — **1.8 standard errors, not significant**. The thermocline
+is better at 3.3 sem, which is suggestive and still not conclusive at n = 3.
+
+**So the claim does not survive in its strong form.** "The reconstruction is
+closer to the floats than the reanalysis" is true of the raw comparison and
+mostly explained by roughness. What is supportable:
+
+> Against independent ARGO floats over 24 contemporaneous months, the
+> reconstruction scored at least as close as the reanalysis. Roughly
+> three-quarters of its apparent below-surface advantage is attributable to its
+> lower grid-scale variability; a roughness-matched reanalysis closes most of
+> the gap. A residual advantage remains in the thermocline that roughness does
+> not explain, at the limit of what three seeds can resolve.
+
+**A separate finding worth carrying: the ARGO score is 15x noisier across seeds
+than the GLORYS score** — sd 0.0179 against 0.0012. Seed choice matters far more
+when scoring against independent observations than against the training target,
+which makes sense (disagreement with ARGO includes the part of GLORYS the model
+fails to learn, and that part varies) and means **no single-seed ARGO number
+should ever be quoted as a margin.** Every ARGO comparison in this repository
+before today was single-seed.
+
+### 6.12 `mask.npy` is the *surface* mask, and two diagnostics assumed otherwise
+*4 September 2026 · found by an impossible number*
+
+GLORYS is NaN below the sea floor: 277 cells at 10 m, **2,916 of 12,068 ocean
+cells at 1000 m — 24%**. `data/processed/mask.npy` marks surface ocean and says
+nothing about it.
+
+Two consequences, both silent:
+
+* `smooth_control.smooth_masked` ran `nan_to_num` before smoothing, putting
+  0 degC holes into a 25 degC ocean. Smoothing then **raised** the grid-scale
+  gradient — 0.2168 to 0.7022 at sigma 1 — which is impossible for a smoothing
+  operator, and is the only reason the bug was noticed. Sigma saturated at its
+  ceiling for 13 of 15 levels and the "matched" control was not matched. It now
+  raises rather than returning an unmatched field;
+* `variance.grid_gradient` and its neighbours evaluated the prediction (finite
+  everywhere) and the truth (not) over **each field's own valid cells**, which
+  are different sets, most different at depth — exactly where the ratio looked
+  worst. Every statistic now uses one shared per-level mask built from the
+  truth. The corrected ratios move by 0.02-0.03 at depth, so the conclusion
+  held, but it held by luck.
+
+The general lesson is in `CLAUDE.md`'s traps list already: a mask is a claim
+about one surface, not about a volume. Check which.
+
+---
+
 ## 7. What is currently void
 
 Nothing, as of 3 September 2026 — but the rule that made things void is worth
