@@ -164,6 +164,14 @@ dropped — `kernels pull` returns metadata without it, and the run was assigned
 a P100 twice in a row. So a fully automated run gets whatever Kaggle hands it.
 A notebook whose accelerator was set once in the UI keeps that setting across
 API pushes, which is the practical workaround.
+
+**The consequence is a rule about *new* kernels.** An existing notebook is
+safe to push and launch blind, because its UI setting persists. A slug being
+created for the first time has no setting to persist, so its first run is a
+coin flip — `okeanos-seeds` drew a P100 on version 1 and died 25 seconds in.
+**After the first `kernels push` of a new slug, open it and set the accelerator
+before letting it run.** The matmul probe makes this cheap rather than
+expensive: it fails immediately instead of at the end of a wasted hour.
 - *Settings → Internet →* **on** (needed for the clone; not needed to train).
 - *Add Data →* your `okeanos-processed` dataset.
 
