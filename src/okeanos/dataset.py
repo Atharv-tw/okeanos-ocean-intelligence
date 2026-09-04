@@ -241,10 +241,15 @@ class OceanDataset(Dataset):
         stride: int = 1,
         max_days: int | None = None,
         history: int = 0,
+        climatology: np.ndarray | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.split = split
         self.norm = norm
+        # When set, the target becomes departure-from-climatology. It must have
+        # been fitted on the *training* years whatever split this is, or the
+        # evaluation target carries information from the evaluation period.
+        self.climatology = climatology
         self.mask = load_mask(self.data_dir) if mask is None else mask.astype(bool)
 
         from okeanos.data.build_dataset import check_build_stamp
@@ -388,7 +393,14 @@ class OceanDataset(Dataset):
 
         # Deeper levels are land wherever the sea floor is shallower than the
         # level, so validity is per level, not the 2D surface mask alone.
+        # Computed on the absolute field, before any climatology is removed:
+        # the climatology is finite over cells the target is not, so deriving
+        # validity from the anomaly would silently change which cells count.
         valid = self.mask[None, :, :] & np.isfinite(y)
+
+        if self.climatology is not None:
+            from okeanos.anomaly import doy_index
+            y = y - self.climatology[doy_index(self.dates[i])]
 
         if self.norm is not None:
             x = self.norm.prepare_x(x, self.mask[None, :, :])
@@ -411,14 +423,28 @@ class OceanDataset(Dataset):
 
         Grouped by year so each read stays contiguous in the memmap.
         """
-        by_year: dict[int, list[int]] = {}
-        for yi, j in self.index:
-            by_year.setdefault(yi, []).append(j)
-        for yi, days in by_year.items():
+        # Carry the item position with each day so the climatology can be
+        # looked up without rescanning the index.
+        by_year: dict[int, list[tuple[int, int]]] = {}
+        for i, (yi, j) in enumerate(self.index):
+            by_year.setdefault(yi, []).append((j, i))
+        for yi, pairs in by_year.items():
             X, Y = self._open(yi)
-            for s in range(0, len(days), block):
-                sel = days[s:s + block]
-                yield np.asarray(X[sel], dtype="float32"), np.asarray(Y[sel], dtype="float32")
+            for s in range(0, len(pairs), block):
+                chunk = pairs[s:s + block]
+                sel = [j for j, _ in chunk]
+                xb = np.asarray(X[sel], dtype="float32")
+                yb = np.asarray(Y[sel], dtype="float32")
+                if self.climatology is not None:
+                    # Normalisation statistics have to describe the quantity
+                    # actually regressed. Anomalies are roughly a tenth the
+                    # spread of absolute temperature, so statistics taken on
+                    # the absolute field would scale the target to near zero.
+                    from okeanos.anomaly import doy_index
+                    dts = np.array([self.dates[i] for _, i in chunk],
+                                   dtype="datetime64[D]")
+                    yb = yb - self.climatology[doy_index(dts)]
+                yield xb, yb
 
     def raw_targets(self) -> np.ndarray:
         """All targets for this dataset in degC, (n_days, 15, 101, 241).

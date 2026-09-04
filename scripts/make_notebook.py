@@ -482,9 +482,89 @@ speaks to sufficiency and it is 0.709 on Stage A.""",
     ],
 }
 
+ANOMALY = {
+    "slug": "atharvtw/okeanos-anomaly-target",
+    "title": "okeanos anomaly target",
+    # The gate is expected to be tight. The anomaly target has had the large,
+    # easily-fitted seasonal and mean structure removed, so what is left on one
+    # batch is the hard residual: measured locally, 40 epochs reach 3.0x on
+    # anomalies where the absolute target reaches 5.3x. The training loop is
+    # verified instead by tests/test_anomaly.py, which round-trips the real
+    # dataset against the absolute target exactly - stronger evidence than the
+    # gate provides. Run it for the number.
+    "gate_may_fail": True,
+    "datasets": ["atharvtw/okeanos-processed-b", "atharvtw/okeanos-code"],
+    "channels": 7,
+    "marker": "Stage B",
+    "intro": """# OceanEmbed - anomaly target, as a 2x2
+
+Every experiment so far has changed the *model*. This changes the **learning
+problem**: instead of absolute temperature, the network regresses departure
+from a day-of-year climatology, so it no longer spends capacity re-learning the
+seasonal cycle and the mean stratification. We already have both in closed
+form - climatology alone scores 0.951 degC below-surface knowing nothing but
+the calendar and the cell.
+
+**Crossed with the bottleneck, not sequenced after it.** Architecture and target
+are separate axes, and running them in sequence could conclude "32-channel is
+best" when that depends on the absolute-temperature target. The two absolute
+cells are already measured at three seeds each:
+
+| | absolute T | anomaly T |
+|---|---|---|
+| full 768 | 0.6850 +- 0.0012 | *this notebook* |
+| latent 32 | 0.6830 +- 0.0019 | *this notebook* |
+
+**Three seeds per cell**, because the below-surface difference-sd for two
+single runs is 0.0017 and the effects being looked for are of that order.
+
+### Three things that keep this honest
+
+* the climatology is fitted on the **training years only** (2010-2019) and
+  applied unchanged to 2020-21. Fitting it over whatever is on disk would put
+  validation information into the target and the model would look excellent for
+  a reason unrelated to skill;
+* **every metric is computed in absolute space** - the climatology is added
+  back before scoring - so these numbers are the same quantity as every other
+  row in `reports/`. Without that, an anomaly run's error is against a much
+  smaller quantity and reads as a huge improvement;
+* the climatology is **fingerprinted, not stored**, and recomputed at load
+  time, so a stale one cannot be reused in silence.
+
+### One confound, stated rather than hidden
+
+Anomaly variance is largest in the thermocline and small at the surface and at
+depth, so switching the target re-weights the levels on its own, on top of the
+explicit `depth_weighting` in the config. **A thermocline gain here belongs to
+the pair, not to the target change alone.**""",
+    "runs": [
+        ("Gate. Expected to be tight - the anomaly target's easy structure has "
+         "already been removed, and 40 epochs reach 3.0x locally where the "
+         "absolute target reaches 5.3x. The loop is verified by "
+         "tests/test_anomaly.py instead; run this for the number.",
+         ["--config", "configs/run_h_anomaly_full.yaml", "--out-dir",
+          "/kaggle/working/overfit_h", "--overfit-batches", "1",
+          "--epochs", "200", "--batch-size", "4"]),
+    ] + [
+        (f"Full 768, anomaly, seed {s}.",
+         ["--config", "configs/run_h_anomaly_full.yaml", "--out-dir",
+          f"/kaggle/working/checkpoints_anom_full_s{s}", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", str(s)])
+        for s in (42, 43, 44)
+    ] + [
+        (f"Latent 32, anomaly, seed {s}.",
+         ["--config", "configs/run_i_anomaly_latent32.yaml", "--out-dir",
+          f"/kaggle/working/checkpoints_anom_lat32_s{s}", "--batch-size", "16",
+          "--accum-steps", "1", "--num-workers", "2", "--epochs", "20",
+          "--seed", str(s)])
+        for s in (42, 43, 44)
+    ],
+}
+
 SPECS = {"arms": ARMS, "stage_b": STAGE_B, "schedule": SCHEDULE,
          "avgpool": AVGPOOL, "zeroskip": ZEROSKIP, "seeds": SEEDS,
-         "latent32_b": LATENT32_B}
+         "latent32_b": LATENT32_B, "anomaly": ANOMALY}
 
 
 def build(kind: str) -> Path:

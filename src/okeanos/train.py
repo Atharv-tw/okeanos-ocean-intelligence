@@ -380,16 +380,31 @@ def predict_split(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Predictions and truth in degC for a (subsampled) split.
 
+    **Always absolute temperature, even when the model regresses anomalies.**
+    An anomaly run's raw output is a departure from climatology, and scoring
+    that against an anomaly truth would put a number in `reports/` that is not
+    the same quantity as every other row - the RMSE would look far better while
+    measuring something else. The climatology is added back to both sides here,
+    so the target formulation never changes what the metric means.
+
     Holds both volumes in RAM, so only ever call this on a dataset built with
     `stride`/`max_days`. A full validation split is ~21 GB.
     """
     model.eval()
     loader = make_loader(dataset, batch_size=batch_size)
+    clim = dataset.climatology
     preds, trues = [], []
     for batch in loader:
         out = model(batch["x"].to(device)).float().cpu()
-        preds.append(norm.denormalize_y(out).numpy())
+        p = norm.denormalize_y(out).numpy()
         truth = norm.denormalize_y(batch["y"]).numpy()
+        if clim is not None:
+            from okeanos.anomaly import doy_index
+            dates = batch["date"].numpy().astype("datetime64[D]")
+            back = clim[doy_index(dates)]
+            p = p + back
+            truth = truth + back
+        preds.append(p)
         # Metrics must not see the zeros we substituted for land.
         trues.append(np.where(batch["valid"].numpy(), truth, np.nan))
     return np.concatenate(preds), np.concatenate(trues)
@@ -450,7 +465,27 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     # curve further down, and reusing the name meant the evaluation dataset was
     # constructed with a list of epoch dicts where an integer was expected.
     history_days = int(cfg.get("data", {}).get("history", 0))
-    train_ds = OceanDataset(data_dir, "train", mask=mask, history=history_days)
+
+    # Target formulation. "anomaly" hands the model the seasonal cycle and the
+    # mean stratification for free and asks only for the departure; the
+    # climatology is fitted on the *training* years and applied unchanged to
+    # every split, and every metric is still computed in absolute space (see
+    # predict_split), so an anomaly run stays comparable with every other row.
+    target = str(cfg.get("target", "absolute")).strip().lower()
+    if target not in {"absolute", "anomaly"}:
+        raise ValueError(f"target must be 'absolute' or 'anomaly', got {target!r}")
+    clim = clim_fp = None
+    if target == "anomaly":
+        from okeanos.anomaly import fingerprint, fit_climatology
+        from okeanos.dataset import available_years
+        train_years = available_years(data_dir, "train")
+        clim = fit_climatology(data_dir, train_years)
+        clim_fp = fingerprint(clim, train_years)
+        log.info("target=anomaly, climatology from %s..%s, fingerprint %s",
+                 train_years[0], train_years[-1], clim_fp)
+
+    train_ds = OceanDataset(data_dir, "train", mask=mask, history=history_days,
+                            climatology=clim)
 
     last_path = out_dir / "last.pt"
     best_path = out_dir / "best.pt"
@@ -492,7 +527,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     val_ds = None
     try:
         val_ds = OceanDataset(data_dir, "val", norm=norm, mask=mask,
-                              history=history_days)
+                              history=history_days, climatology=clim)
     except (FileNotFoundError, ValueError) as exc:
         log.warning("no validation split available (%s); selecting on train loss", exc)
 
@@ -653,7 +688,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     if val_ds is not None and ecfg.get("save_figures", True):
         metric_days = int(ecfg.get("metric_days", 0)) or None
         sub = OceanDataset(data_dir, ecfg.get("split", "val"), norm=norm,
-                           history=history_days,
+                           history=history_days, climatology=clim,
                            mask=mask, max_days=metric_days)
         pred, true = predict_split(model, sub, device, norm, batch_size)
         res = evaluate(pred, true, mask)
@@ -710,6 +745,8 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             # rows and the run-to-run spread cannot be recovered from the file -
             # which is the whole point of running them.
             "seed": seed,
+            "target": target,
+            "clim_fingerprint": clim_fp,
             "best_metric": best,
             "mean_rmse": res["rmse_mean"],
             "mean_corr": res["corr_mean"],
