@@ -669,6 +669,60 @@ PS and copies drift.
 
 ---
 
+### 6.10 The network is half as rough as GLORYS, and the ARGO test is unresolved
+*4 September 2026 · `okeanos.variance`, 731 days of the validation split*
+
+**What the network reproduces, as a fraction of GLORYS:**
+
+| | 0-30 m | thermocline | below 300 m |
+|---|---:|---:|---:|
+| total spatial sd | 0.86-0.97 | 0.92-1.05 | 0.95-0.98 |
+| **grid-scale gradient** | **0.46-0.49** | **0.46-0.54** | **0.22-0.33** |
+| temporal sd | 0.91-0.97 | 0.81-0.94 | 0.42-0.59 |
+
+This is a finding in its own right and belongs in the write-up regardless of
+the ARGO question. The reconstruction gets the **basin-scale field right** —
+total spatial variability is within a few percent of the reanalysis at every
+level — and captures day-to-day variability well near the surface. What it does
+not do is **eddy-scale structure**: it produces about half of GLORYS's
+grid-scale gradient in the upper ocean and about a quarter below 300 m, and its
+temporal variability collapses to 0.42 at 1000 m.
+
+That is what an MSE-trained model is supposed to do — regress the conditional
+mean — but "our reconstruction resolves mesoscale features" is not a claim this
+supports, and nothing in a slide should imply it.
+
+**The ARGO smoothness test did not resolve.** The hypothesis was the double
+penalty: a smooth field scored against a smooth 1 deg monthly reference beats
+one carrying correct eddy variance, so the network's 0.784 against GLORYS's
+0.843 might be an artefact rather than skill. The test was whether the
+advantage concentrates at the depths where the model is smoothest.
+
+| deficiency measure | vs absolute advantage | vs relative advantage |
+|---|---:|---:|
+| grid gradient | -0.185 | +0.236 |
+| spatial sd | -0.625 | -0.514 |
+| temporal sd | +0.047 | +0.385 |
+
+r runs from -0.625 to +0.385 across six reasonable specifications, over 15
+levels that are not independent. **That is the diagnostic failing, not the
+hypothesis being refuted** — and it would have been easy to quote the -0.185
+alone and call the model cleared.
+
+**The decisive experiment, not yet run:** smooth GLORYS until its grid-scale
+gradient matches the network's, then score *that* against ARGO. Smoothing
+removes the double penalty GLORYS pays. If smoothed GLORYS then wins, the
+advantage was smoothness and the claim shrinks to "competitive with the
+reanalysis, with a variance caveat". If the network still wins against a GLORYS
+matched to its own roughness, the advantage is skill and can be stated plainly.
+A spatial filter and a re-score; no retraining.
+
+**Until then, do not say the reconstruction beats the reanalysis.** Say it
+scores closer to the floats than the reanalysis does on the tested 24 months,
+and that whether this reflects skill or smoothing is not yet settled.
+
+---
+
 ## 7. What is currently void
 
 Nothing, as of 3 September 2026 — but the rule that made things void is worth
