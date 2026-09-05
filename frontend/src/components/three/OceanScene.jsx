@@ -117,9 +117,14 @@ export default function OceanScene({ meta }) {
   }, [state.playing, dispatch]);
 
   useEffect(() => {
+    let scrollAcc = 0;
     const onWheel = (e) => {
-      const dir = e.deltaY > 0 ? 1 : -1;
-      dispatch({ type: "SET_DEPTH_INDEX", value: state.depthIndex + dir });
+      scrollAcc += e.deltaY;
+      if (Math.abs(scrollAcc) > 50) {
+        const dir = scrollAcc > 0 ? 1 : -1;
+        dispatch({ type: "SET_DEPTH_INDEX", value: state.depthIndex + dir });
+        scrollAcc = 0;
+      }
     };
     window.addEventListener("wheel", onWheel, { passive: true });
     return () => window.removeEventListener("wheel", onWheel);
