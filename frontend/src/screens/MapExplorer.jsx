@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import Map from 'react-map-gl';
-import maplibregl from 'maplibre-gl';
+import { Map } from 'react-map-gl/maplibre';
 import DeckGL from '@deck.gl/react';
 import { createOceanLayers } from '../components/OceanDeckGLLayer';
 import MapSidebar from '../components/MapSidebar';
@@ -101,7 +100,6 @@ export default function MapExplorer({ onSelectPoint }) {
           getCursor={({ isHovering }) => isHovering ? 'pointer' : 'grab'}
         >
           <Map
-            mapLib={maplibregl}
             mapStyle={MAP_STYLE}
             reuseMaps
             preventStyleDiffing
