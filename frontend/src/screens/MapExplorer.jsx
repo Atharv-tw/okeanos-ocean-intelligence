@@ -92,7 +92,7 @@ export default function MapExplorer({ onSelectPoint }) {
         <DeckGL
           style={{ width: '100%', height: '100%' }}
           layers={layers}
-          initialViewState={viewState}
+          viewState={viewState}
           onViewStateChange={({ viewState }) => setViewState(viewState)}
           controller={true}
           onClick={onClick}
@@ -103,6 +103,7 @@ export default function MapExplorer({ onSelectPoint }) {
             mapStyle={MAP_STYLE}
             reuseMaps
             preventStyleDiffing
+            style={{ width: '100%', height: '100%' }}
           />
         </DeckGL>
         
