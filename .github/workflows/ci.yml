@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          # torch is installed from the CPU index deliberately. The default
+          # wheel pulls the CUDA runtime - about 2.5 GB - for no benefit on a
+          # runner with no GPU; the CPU build is a tenth of that.
+          #
+          # It has to be here at all because the tests that matter most need it.
+          # This step once installed no torch, with a comment saying the unit
+          # tests covered "the grid, metrics and baseline, none of which need
+          # the network or a GPU". True when written; the training loop, model,
+          # dataset and scorer tests came later and import torch at module
+          # scope, so CI was failing to collect four files and testing none of
+          # the machine learning code.
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install numpy xarray matplotlib PyYAML pytest ruff
+          # fastapi and httpx are for tests/test_api.py, which calls
+          # importorskip("fastapi") and has therefore been skipping in CI since
+          # Track C landed - green, and testing nothing. httpx is what
+          # FastAPI's TestClient runs on.
+          pip install fastapi httpx
+          # gsw is TEOS-10, for tests/test_validate_argo.py, which calls
+          # importorskip("gsw"). Track E merged with a green tick and its tests
+          # never ran once - the third time an importorskip has quietly emptied
+          # a file in CI. If you add a dependency to requirements.txt, add it
+          # here too, or the tests that need it are decorative.
+          pip install gsw
+          pip install -e . --no-deps
+
+      - name: Refuse to pass on skipped test files
+        run: |
+          # A skipped file is indistinguishable from a passing one in the
+          # summary line, which is how test_api.py and test_validate_argo.py
+          # both went unnoticed. This fails the build if any whole module is
+          # skipped for a missing import.
+          python -m pytest tests -q -p no:warnings -rs 2>&1 | tee /tmp/pytest.out
+          if grep -qE "^SKIPPED .*could not import" /tmp/pytest.out; then
+            echo "::error::a test module was skipped for a missing import"
+            grep -E "^SKIPPED" /tmp/pytest.out
+            exit 1
+          fi
+
+      - name: Lint
+        run: ruff check src tests
+
+      - name: Test
+        run: pytest tests -q
+
+  # The viewer is merged but not yet wired to the API (docs/FRONTEND_BACKEND_PLAN.md
+  # stage 1). This job only proves it still installs and builds - without it, a
+  # broken frontend would sit on main looking green, because the job above lints
+  # `src tests` and never sees a .jsx file.
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Enable corepack
+        # package.json pins packageManager: yarn@1.22.22; corepack honours it.
+        run: corepack enable
+
+      - name: Install
+        working-directory: frontend
+        run: yarn install --frozen-lockfile
+
+      - name: Build
+        working-directory: frontend
+        run: yarn build

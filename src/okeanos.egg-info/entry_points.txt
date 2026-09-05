@@ -1,3 +1,0 @@
-[console_scripts]
-okeanos-baseline = okeanos.baselines.climatology:main
-okeanos-ingest = okeanos.data.ingest:main
