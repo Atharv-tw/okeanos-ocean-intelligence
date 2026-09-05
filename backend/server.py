@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 from typing import List
 from datetime import datetime, timezone, timedelta
+from api.routes.predict import predict_router
 
 
 ROOT_DIR = Path(__file__).parent
@@ -168,6 +169,7 @@ async def get_float(float_id: str):
         raise HTTPException(status_code=404, detail="Float not found")
     return doc
 
+api_router.include_router(predict_router)
 
 app.include_router(api_router)
 
