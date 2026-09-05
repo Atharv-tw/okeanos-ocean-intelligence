@@ -4,9 +4,16 @@
 will be reported on the held-out 2022 split, and nothing that can be changed
 without invalidating it.
 
-> **2022 has not been looked at.** Not scored, not plotted, not inspected. It is
-> excluded from the Kaggle upload and `okeanos.score` refuses it without
-> `--confirm-final` and refuses a second scoring outright.
+> **SCORED 5 September 2026**, event `f2b52a5cee83`. The result is in
+> `DECISIONS.md` §6.14 and the guard now refuses a second attempt. Everything
+> below is the state it was scored in, kept so the number can be reproduced.
+>
+> | | below-surface | thermocline |
+> |---|---:|---:|
+> | Climatology | 0.9040 | 1.3780 |
+> | Ridge | 0.8770 | 1.2570 |
+> | Gradient boosting | 0.6880 | 0.9920 |
+> | **U-Net, 3 seeds** | **0.6923 ± 0.0067** | **0.9788 ± 0.0166** |
 
 ---
 

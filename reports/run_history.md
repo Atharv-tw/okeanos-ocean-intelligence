@@ -67,3 +67,12 @@ are indistinguishable here.
 | 2026-09-04T15:04:27Z | unet | B | unet-latent32-anomaly | 10 | 2020-2021 | 0.743 | 1.088 |
 | 2026-09-04T15:24:31Z | unet | B | unet-latent32-seed43-anomaly | 10 | 2020-2021 | 0.735 | 1.081 |
 | 2026-09-04T15:44:35Z | unet | B | unet-latent32-seed44-anomaly | 10 | 2020-2021 | 0.752 | 1.100 |
+| 2026-09-05T06:38:26Z | unet | B | - | 10 | 2022-2022 | 0.699 | 0.998 |
+| 2026-09-05T06:38:38Z | unet | B | - | 10 | 2022-2022 | 0.685 | 0.966 |
+| 2026-09-05T06:38:49Z | unet | B | - | 10 | 2022-2022 | 0.693 | 0.973 |
+| 2026-09-05T06:43:30Z | climatology | B | climatology-stageB | 10 | 2022-2022 | 0.904 | 1.378 |
+| 2026-09-05T06:44:40Z | ridge | B | ridge-stageB | 10 | 2022-2022 | 0.877 | 1.257 |
+| 2026-09-05T06:56:37Z | gbm | B | gbm-stageB | 10 | 2022-2022 | 0.688 | 0.992 |
+
+> **Warning:** the latest run of each model did not use the
+> same years. Rerun them together before quoting a comparison.

@@ -259,10 +259,39 @@ def write_training_curve() -> bool:
     return True
 
 
+def _split_disagreement(found: list[tuple[str, dict]]) -> str | None:
+    """Which split each model's stored result came from, if they disagree.
+
+    Scoring the baselines on `test` overwrites `results/baseline_<stem>.json`,
+    so a table built afterwards puts test baselines next to whatever split the
+    network was last scored on. That happened on 2026-09-05: three test
+    baselines against a validation U-Net, rendered as one ladder, with only a
+    warning underneath. A table that cannot be read correctly should not be
+    written at all.
+    """
+    splits: dict[str, set[str]] = {}
+    for label, _ in found:
+        meta = _meta(dict(MODELS)[label])
+        splits.setdefault(str(meta.get("eval_split", "?")), set()).add(label)
+    if len(splits) < 2:
+        return None
+    return "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in sorted(splits.items()))
+
+
 def write_baseline_report() -> bool:
     found = _load_results()
     if not found:
         log.warning("no results in %s yet", RESULTS)
+        return False
+
+    mixed = _split_disagreement(found)
+    if mixed:
+        log.error(
+            "REFUSING to write baseline_comparison: the stored results are from "
+            "different splits (%s). Re-score every model on one split before "
+            "quoting a comparison - see CLAUDE.md, 'results are comparable or "
+            "they are not reported'. The existing report is left untouched.",
+            mixed)
         return False
 
     REPORTS.mkdir(exist_ok=True)

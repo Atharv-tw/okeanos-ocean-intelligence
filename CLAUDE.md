@@ -63,12 +63,12 @@ of which the largest is that every margin quoted anywhere is a single seed.
 is authoritative and regenerates from `python -m okeanos.report`. Two things
 about the current state that are worth carrying in your head:
 
-- **The network and gradient boosting are tied below the surface**, on both
-  stages: 0.589 vs 0.592 on Stage A, 0.688 vs 0.689 on Stage B. Both margins
-  are smaller than the validation curve's movement between adjacent epochs. The
-  network's real advantage is in the **thermocline** — 3.5% then, 2.1% now.
-  Two independent input sets agreeing is what makes it a finding rather than an
-  anecdote.
+- **The network and gradient boosting are level.** Tied below the surface on
+  both stages, and on the **held-out 2022 year** gradient boosting is very
+  slightly ahead there (0.688 against 0.6923 ± 0.0067). The thermocline
+  advantage that looked like the network's real edge — 3.5% on validation —
+  fell to **1.3%, under one seed standard deviation**, on 2022. It did not
+  replicate at that size, and the write-up says so. `DECISIONS.md` §6.14.
 - **Quote Stage B, never Stage A.** Stage A's inputs come from the target's own
   model, so 0 m is a pointwise copy and every per-cell model gets an unearned
   advantage. Stage B costs ~17% and is the honest number.

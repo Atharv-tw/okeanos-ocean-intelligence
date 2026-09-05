@@ -8,7 +8,7 @@ It exists because the reasoning was spread across a research log, four other
 documents, and a hundred commit messages — recoverable, but not in the time
 anyone actually has.
 
-Last updated **3 September 2026**.
+Last updated **5 September 2026**.
 
 ---
 
@@ -90,7 +90,8 @@ Train 2010–19 · validate 2020–21 · **test 2022**. Adjacent days are
 near-identical, so a shuffled split leaks and inflates every score.
 
 `--split test` requires `--confirm-final` and refuses a second scoring.
-**2022 has never been scored** and is excluded from the Kaggle upload.
+**2022 was scored once, on 5 September 2026** — see §6.14. It was excluded from
+the Kaggle upload until then, and the guard now refuses a second attempt.
 
 ---
 
@@ -891,6 +892,61 @@ The defensible sentence: *the absence of improvement from anomaly targets,
 together with the observed overfitting and the stability across architectures,
 suggests that changing the target formulation alone is unlikely to address the
 current performance ceiling.*
+
+---
+
+### 6.14 The held-out year: 2022, scored once
+*5 September 2026 · scoring event `f2b52a5cee83` · this number does not change*
+
+The frozen latent-32 configuration, three seeds, scored on 2022 in a single
+invocation before any result was visible. All four models fitted on 2010-2019
+only; the network's normalisation came from inside its checkpoints and was
+never recomputed.
+
+| model | below-surface | thermocline |
+|---|---:|---:|
+| Climatology | 0.9040 | 1.3780 |
+| Ridge | 0.8770 | 1.2570 |
+| Gradient boosting | **0.6880** | 0.9920 |
+| **U-Net, 3 seeds** | **0.6923 +- 0.0067** | **0.9788 +- 0.0166** |
+
+**It generalises.** Validation 0.6830 to test 0.6923 is +1.4% below-surface and
++0.6% in the thermocline. A small, healthy gap in the expected direction: the
+architecture was chosen on validation, and it cost about a percent.
+
+**It does not beat gradient boosting on the held-out year.**
+
+| | validation | test |
+|---|---|---|
+| below-surface, vs GBM | U-Net ahead by 0.006 | **GBM ahead by 0.004** (0.6 sd) |
+| thermocline, vs GBM | U-Net ahead by 0.036, **3.5%** | U-Net ahead by 0.013, **1.3%** (0.8 sd) |
+
+Below the surface the sign flips; in the thermocline the margin shrinks to
+under one standard deviation of the network's own seed spread. **On 2022 the
+two are indistinguishable on both aggregates.**
+
+The thermocline advantage was the network's headline claim and `CLAUDE.md`
+called it "the network's real advantage - 3.5% then, 2.1% now", noting that two
+independent input sets agreeing made it a finding rather than an anecdote. A
+third evaluation on an unseen year does not reproduce it at that size. It is
+still positive, on all three seeds, in the right direction - but 1.3% at 0.8 sd
+is not a claim, and the honest statement is that the two methods are level.
+
+**Both still beat the baselines convincingly**: 23.4% below-surface and 29.0%
+in the thermocline over day-of-year climatology, and comfortably past ridge.
+That part replicates.
+
+**What this is not.** It is not evidence that the U-Net is the wrong
+architecture, and not evidence that deep learning is unnecessary here - one
+architecture at one resolution on one region, against a gradient-boosting model
+that receives latitude, longitude and annual harmonics the network never sees
+(`CLAUDE.md`, "compare models on equal information"). That asymmetry was never
+resolved and it cuts in the baseline's favour. The feature-parity experiment
+would have addressed it and was never run.
+
+**Why it is reported anyway.** A negative result stated at the width it earns
+is publishable; quietly reporting the validation margin instead is not. The
+number is what the frozen model produced on a year it had never seen.
 
 ---
 
