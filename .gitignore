@@ -46,3 +46,13 @@ logs/
 # redirect that meant /dev/null. Git refuses to index it ("invalid path"), so
 # it blocks every `git add -A` until ignored or removed.
 nul
+
+# --- frontend (node) ---
+node_modules/
+frontend/build/
+frontend/coverage/
+.env.local
+.env.*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

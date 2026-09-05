@@ -1,0 +1,164 @@
+{
+  "project_title": "Ocean Explorer 3D — Subsurface Temperature Reconstruction",
+  "theme": "Dark Scientific HUD",
+  "context_type": "3D Scientific Data Visualization Dashboard",
+  "archetype": "THE PERFORMANCE PRO / SCIENTIFIC COMMAND CENTER",
+  "typography": {
+    "font_family_heading": "Chivo, 'Space Mono', 'JetBrains Mono', sans-serif",
+    "font_family_body": "'IBM Plex Sans', 'Inter', sans-serif",
+    "font_family_mono": "'JetBrains Mono', 'Fira Code', monospace",
+    "hierarchy": {
+      "h1_hero": "text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight font-mono",
+      "h2_section": "text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight font-mono text-cyan-400",
+      "h3_subsection": "text-lg sm:text-xl font-semibold text-slate-200",
+      "h4_card": "text-sm sm:text-base font-semibold tracking-wider uppercase text-cyan-300/90 font-mono",
+      "body": "text-xs sm:text-sm text-slate-300 leading-relaxed",
+      "mono_data": "text-xs font-mono font-medium tracking-tight text-emerald-400",
+      "label_overline": "text-[10px] uppercase font-mono tracking-widest text-slate-400 font-semibold"
+    }
+  },
+  "colors": {
+    "background_dark": "#030712",
+    "background_canvas": "#070d1e",
+    "surface_panel": "rgba(11, 19, 41, 0.85)",
+    "surface_panel_border": "rgba(56, 189, 248, 0.2)",
+    "surface_card": "#0f172a",
+    "primary_cyan": "#00f2fe",
+    "primary_glow": "rgba(0, 242, 254, 0.4)",
+    "accent_amber": "#f59e0b",
+    "accent_emerald": "#10b981",
+    "accent_rose": "#f43f5e",
+    "temperature_ramp_turbo": [
+      "#30123b",
+      "#4662d8",
+      "#38aaf8",
+      "#1ae4b6",
+      "#a2fc3c",
+      "#faba39",
+      "#e65d0f",
+      "#7a0403"
+    ],
+    "temperature_ramp_viridis": [
+      "#440154",
+      "#46327e",
+      "#365c8d",
+      "#277f8e",
+      "#1fa187",
+      "#4ac16d",
+      "#a0da39",
+      "#fde725"
+    ],
+    "salinity_ramp_haline": [
+      "#2b83ba",
+      "#abdda4",
+      "#ffffbf",
+      "#fdae61",
+      "#d7191c"
+    ]
+  },
+  "visual_enhancers": {
+    "hud_grid": "bg-[linear-gradient(to_right,#1f293715_1px,transparent_1px),linear-gradient(to_bottom,#1f293715_1px,transparent_1px)] bg-[size:24px_24px]",
+    "hud_border": "border border-cyan-500/30 shadow-[0_0_15px_rgba(0,242,254,0.1)] backdrop-blur-md bg-slate-950/80 rounded-sm",
+    "scanner_line": "animate-pulse border-b border-cyan-400/50 shadow-[0_0_8px_#00f2fe]",
+    "reticle_corner": "relative before:absolute before:top-0 before:left-0 before:w-2 before:h-2 before:border-t-2 before:border-l-2 before:border-cyan-400 after:absolute after:bottom-0 after:right-0 after:w-2 after:h-2 after:border-b-2 after:border-r-2 after:border-cyan-400"
+  },
+  "screen_architecture": {
+    "screen_1": {
+      "name": "Landing & Region Map",
+      "description": "Interactive map of North Indian Ocean (5°N–30°N, 45°E–105°E) with graticule grid, bounding box, SST color ramp, clicking ocean point flies into Screen 2",
+      "key_elements": [
+        "Header HUD with PoC badge, observation date indicator, and onboarding guide trigger",
+        "2D/2.5D North Indian Ocean spatial Canvas map with graticule lines (lat/long grid lines every 5 degrees)",
+        "Bounding box outline around 5°N–30°N, 45°E–105°E with pulsing corner crosshairs",
+        "SST color map mesh layer with interactive hover point query showing (Lat, Long, SST °C)",
+        "Floating ARGO buoy indicators across the basin",
+        "Color legend for SST (15°C to 32°C) with Turbo/Viridis ramp toggle",
+        "Floating Region Info Card ('North Indian Ocean Basin - Arabian Sea & Bay of Bengal')",
+        "Clicking anywhere on the ocean surface triggers a cinematic fly-in transition to Screen 2 Explorer"
+      ]
+    },
+    "screen_2": {
+      "name": "3D Ocean Explorer",
+      "description": "Full 3D ocean canvas with floating ARGO float orbs, depth slices, and HUD controls",
+      "key_elements": [
+        "3D WebGL / Canvas ocean water column with underwater particle bathymetry and floating ARGO buoy orbs",
+        "Left Navigation & Control Panel: Dataset Selector (AI Reconstruction, GLORYS Reference, Satellite Input), Surface Variable Selector (SST, SSS, SSH, U-V Current, U-V Wind), Layer Toggles (Bathymetry Mesh, ARGO Float Vectors, Uncertainty Bounds)",
+        "Vertical DEPTH Slider (0m surface to 1000m deep sea bed) with depth markers (0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000m)",
+        "Floating ZONE Control (Epipelagic 0-200m, Mesopelagic 200-1000m, Bathypelagic >1000m) with ambient depth lighting state",
+        "Observation Date Selector (DatePicker / Timeline player with Play/Pause button for time animation)",
+        "Top Header Navigation Tabs (Overview, 3D Spatial Grid, Float Telemetry, Model Performance)",
+        "Right Instrument List Panel: List of active ARGO Floats with Float ID, Lat/Long, Last Transmission, Deepest Profile, Status Badge, Quick Fly-To button",
+        "Clicking any ARGO float orb opens Screen 3 (Depth Cuboid Analyzer)"
+      ]
+    },
+    "screen_3": {
+      "name": "Depth Cuboid Analyzer",
+      "description": "3D expanded cuboid/column ocean slice broken into discrete depth layers with layer-by-layer inspection and profile metrics",
+      "key_elements": [
+        "Selected Float Detail Header (e.g., 'ARGO Float #5906234 - Arabian Sea Deep Station')",
+        "Interactive 3D Depth Cuboid / Column segmented into standard depth layers (0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000m)",
+        "Active Layer Highlight with glowing depth boundary line and temperature color fill",
+        "Active Layer Panel: Temperature value, depth interval, reconstruction skill score vs ARGO",
+        "Temperature-vs-Depth Profile Chart (0m to 1000m continuous curve comparing AI Reconstruction vs GLORYS vs ARGO Observation)",
+        "Reconstruction Skill Metrics Panel: Layer-by-layer RMSE, Pearson Correlation (r), and Mean Bias",
+        "Model vs ARGO Validation Scatter Plot & Error-by-Depth vertical error range bar chart",
+        "Export Data button (JSON/CSV mock download) and Back to 3D Explorer button"
+      ]
+    }
+  },
+  "3d_and_canvas_strategy": {
+    "rendering_method": "HTML5 Canvas 2D/3D Shader Mesh + Three.js/Lucide SVG layer fallback for ultra-fluid performance",
+    "lighting": "Bioluminescent point lights (Cyan #00f2fe, Amber #f59e0b) + ambient ocean dark blue tint",
+    "interaction": "Orbit drag, scroll zoom, hover mesh highlighting, float click target lock"
+  },
+  "image_urls": {
+    "satellite_ocean_bg": "https://images.unsplash.com/photo-1549074862-6173e20d02a8?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzV8MHwxfHNlYXJjaHwzfHxkZWVwJTIwb2NlYW4lMjB3YXRlciUyMHVuZGVyd2F0ZXIlMjBiYXRoeW1ldHJ5JTIwc2F0ZWxsaXRlfGVufDB8fHx8MTc4ODM0MTA4N3ww&ixlib=rb-4.1.0&q=85",
+    "underwater_texture": "https://images.unsplash.com/photo-1465634836201-1d5651b9b6d6?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMzV8MHwxfHNlYXJjaHw0fHxkZWVwJTIwb2NlYW4lMjB3YXRlciUyMHVuZGVyd2F0ZXIlMjBiYXRoeW1ldHJ5JTIwc2F0ZWxsaXRlfGVufDB8fHx8MTc4ODM0MTA4N3ww&ixlib=rb-4.1.0&q=85",
+    "earth_satellite_space": "https://images.unsplash.com/photo-1460186136353-977e9d6085a1?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAxODF8MHwxfHNlYXJjaHwxfHxzYXRlbGxpdGUlMjBlYXJ0aCUyMG9jZWFuJTIwdmlldyUyMGRhcmslMjBzcGFjZXxlbnwwfHx8fDE3ODgzNDEwOTR8MA&ixlib=rb-4.1.0&q=85"
+  },
+  "component_guidelines": {
+    "use_js_files": true,
+    "file_extension": ".js",
+    "shadcn_customizations": "Override default dark styling to HUD high-contrast slate-950/border-cyan-500/30. Ensure tabs, dropdowns, inputs have solid dark backgrounds (no opacity text occlusion).",
+    "toast_library": "sonner"
+  },
+  "testing_and_data_testids": {
+    "rule": "All interactive elements (buttons, sliders, select inputs, tabs, float list items, cuboid layers) MUST include data-testid attributes.",
+    "sample_testids": [
+      "landing-region-map-canvas",
+      "dataset-selector",
+      "surface-variable-selector",
+      "depth-slider",
+      "zone-control-epipelagic",
+      "zone-control-mesopelagic",
+      "zone-control-bathypelagic",
+      "observation-date-picker",
+      "argo-float-card-5906234",
+      "depth-cuboid-canvas",
+      "depth-layer-item-100m",
+      "temperature-profile-chart",
+      "reconstruction-skill-panel",
+      "validation-scatter-chart",
+      "onboarding-tooltip-trigger",
+      "nav-tab-explorer",
+      "nav-tab-cuboid",
+      "btn-fly-to-explorer",
+      "btn-back-to-map"
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Build a 3-screen flow in React using JS files (.js, .jsx). Ensure seamless view toggling between Landing/Region Map (Screen 1), 3D Ocean Explorer (Screen 2), and Depth Cuboid Analyzer (Screen 3).",
+    "Implement high-impact dark scientific HUD styling with glowing cyan borders, monospaced lat/long counters, and live metric indicators.",
+    "Use hardcoded realistic oceanographic data for North Indian Ocean (Arabian Sea & Bay of Bengal) with temperature values between 4°C (deep 1000m) and 31°C (surface 0m).",
+    "Provide interactive depth sliders, zone controls, dataset switchers (AI Reconstruction vs GLORYS Reference vs Satellite Input), variable switchers (SST, SSS, SSH, Current, Wind), and color map toggles (Turbo vs Viridis).",
+    "Include continuous interactive charts using Recharts for Temperature Profile vs Depth, Skill Metrics (RMSE/Correlation/Bias per layer), and Validation Scatter plots.",
+    "Include guided onboarding tooltips for research demo workflow and cinematic fly-in camera transitions when navigating into float profile details.",
+    "Ensure every interactive control has a data-testid attribute for automated verification."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": {
+    "anti_slop": "Do not create basic centered rounded cards with low contrast. Use tactical scientific panels, thin neon borders, corner crosshairs, and rich color scales.",
+    "color_discipline": "Deep Navy/Void Black base (#030712). Neon cyan (#00f2fe) for active highlights. Viridis/Turbo scales for scientific metrics.",
+    "spacing": "Use precise HUD padding (p-3, p-4, gap-3) for high-density scientific readability.",
+    "transitions": "Use Framer Motion or smooth WebGL camera interpolations. Never use generic 'transition: all'."
+  }
+}

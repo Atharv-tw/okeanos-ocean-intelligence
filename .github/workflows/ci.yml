@@ -63,3 +63,30 @@ jobs:
 
       - name: Test
         run: pytest tests -q
+
+  # The viewer is merged but not yet wired to the API (docs/FRONTEND_BACKEND_PLAN.md
+  # stage 1). This job only proves it still installs and builds - without it, a
+  # broken frontend would sit on main looking green, because the job above lints
+  # `src tests` and never sees a .jsx file.
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Enable corepack
+        # package.json pins packageManager: yarn@1.22.22; corepack honours it.
+        run: corepack enable
+
+      - name: Install
+        working-directory: frontend
+        run: yarn install --frozen-lockfile
+
+      - name: Build
+        working-directory: frontend
+        run: yarn build

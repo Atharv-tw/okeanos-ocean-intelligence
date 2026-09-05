@@ -8,7 +8,13 @@ repos:
     rev: v4.6.0
     hooks:
       - id: trailing-whitespace
+        # The frontend is prettier-formatted; these hooks would rewrite
+        # every .jsx and .css file on the next run.
+        exclude: ^frontend/
       - id: end-of-file-fixer
+        # The frontend is prettier-formatted; these hooks would rewrite
+        # every .jsx and .css file on the next run.
+        exclude: ^frontend/
       - id: check-yaml
       - id: check-added-large-files
         args: [--maxkb=2000]
