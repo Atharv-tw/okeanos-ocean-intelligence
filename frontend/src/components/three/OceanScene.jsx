@@ -43,7 +43,6 @@ function DepthFog({ day, depth }) {
   return (
     <>
       <fogExp2 attach="fog" args={[finalCol.getHex(), density]} />
-      <color attach="background" args={[finalCol.getHex()]} />
     </>
   );
 }
@@ -130,10 +129,9 @@ export default function OceanScene({ meta }) {
       data-testid="ocean-canvas"
       dpr={[1, 1.9]}
       camera={{ position: [30, 10, 30], fov: 55, near: 0.1, far: 600 }}
-      gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping }}
+      gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping }}
     >
       <DepthFog day={state.day} depth={state.depth} />
-      <SkyDome day={state.day} />
 
       <TimeOfDayLights day={state.day} />
 
