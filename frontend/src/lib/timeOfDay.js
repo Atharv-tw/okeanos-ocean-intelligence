@@ -6,21 +6,21 @@ import { DEPTHS } from "@/state/store";
  * see a shift as they scrub. `phase` = 0.0 → dawn, 0.25 → noon, 0.5 → dusk, 0.75 → midnight.
  */
 export function dayPhase(day) {
-  // Force phase to 0.5 so timeLabel returns "Dusk"
-  return 0.5;
+  // Force phase to 0.25 so timeLabel returns "Day"
+  return 0.25;
 }
 
 /**
  * 0 = midnight, 1 = noon. Smoothly derived from phase.
  */
 export function sunHeight(day) {
-  // Force sunHeight to 0.35, which maximizes dusk colors in SkyDome shader
-  return 0.35;
+  // Force sunHeight to 1.0, which maximizes daytime colors in SkyDome shader
+  return 1.0;
 }
 
 export function sunPosition(day, radius = 120) {
-  // Force sun position to the horizon for dusk
-  return [-radius, radius * 0.2, 40];
+  // Force sun position high in the sky for noon
+  return [0, radius, 40];
 }
 
 // Region geographic centers → world coords (matches OceanScene mapping)
