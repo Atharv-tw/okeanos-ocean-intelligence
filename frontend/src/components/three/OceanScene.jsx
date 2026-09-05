@@ -89,7 +89,7 @@ function DiveCameraRig() {
   return null;
 }
 
-export default function OceanScene({ meta }) {
+export default function OceanScene({ meta, selectedPoint }) {
   const { state, dispatch } = useStore();
   const [volume, setVolume] = useState(null);
   const [surface, setSurface] = useState(null);
