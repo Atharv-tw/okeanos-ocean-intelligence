@@ -6,7 +6,7 @@ import { WORLD } from "@/components/three/OceanScene";
 import { sunHeight } from "@/lib/timeOfDay";
 
 const WATER_NORMALS_URL = "https://threejs.org/examples/textures/waternormals.jpg";
-const EXTEND = 5;
+const EXTEND = 1;
 
 function buildTexture(data, nx, ny, palette, min, max) {
   const buf = new Uint8Array(nx * ny * 4);

@@ -1,14 +1,13 @@
 import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 import { StoreProvider } from "@/state/store";
-import Splash from "@/components/Splash";
 import OceanExperience from "@/components/OceanExperience";
 import CuboidAnalyzer from "@/screens/CuboidAnalyzer";
 import { AnimatePresence } from "framer-motion";
 import "@/App.css";
 
 export default function App() {
-  const [booted, setBooted] = useState(false);
+  const [booted, setBooted] = useState(true);
   const [ready, setReady] = useState(false);
   const [screen, setScreen] = useState("ocean");
   const [selectedFloatId, setSelectedFloatId] = useState(null);
@@ -26,9 +25,6 @@ export default function App() {
   return (
     <StoreProvider>
       <div className="w-screen h-screen relative overflow-hidden bg-[#01050a]">
-        {!booted && (
-          <Splash ready={ready} onEnter={() => setBooted(true)} />
-        )}
         <AnimatePresence mode="wait">
           {screen === "ocean" && (
             <div key="ocean" className="w-full h-full relative">
