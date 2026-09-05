@@ -154,7 +154,8 @@ RMSE. Lead with them in questions.
 
 | claim | file | regenerate |
 |---|---|---|
-| baseline ladder | `reports/baseline_comparison.md` | `python -m okeanos.report` |
+| **held-out 2022** | **`reports/held_out_2022.md`** | `python -m okeanos.report` |
+| baseline ladder (validation) | `reports/baseline_comparison.md` | `python -m okeanos.report` |
 | ARGO + roughness control | `reports/argo_final_table.md` | `python -m okeanos.argo_final` |
 | structure retained | `reports/variance_diagnostic.md` | `python -m okeanos.variance` |
 | every scored run | `results/history.jsonl` | append-only |

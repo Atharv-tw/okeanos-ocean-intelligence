@@ -73,6 +73,9 @@ are indistinguishable here.
 | 2026-09-05T06:43:30Z | climatology | B | climatology-stageB | 10 | 2022-2022 | 0.904 | 1.378 |
 | 2026-09-05T06:44:40Z | ridge | B | ridge-stageB | 10 | 2022-2022 | 0.877 | 1.257 |
 | 2026-09-05T06:56:37Z | gbm | B | gbm-stageB | 10 | 2022-2022 | 0.688 | 0.992 |
+| 2026-09-05T07:25:02Z | climatology | B | climatology-stageB | 10 | 2020-2021 | 0.951 | 1.463 |
+| 2026-09-05T07:30:54Z | ridge | B | ridge-stageB | 10 | 2020-2021 | 0.871 | 1.245 |
+| 2026-09-05T07:42:14Z | gbm | B | gbm-stageB | 10 | 2020-2021 | 0.689 | 1.009 |
 
 > **Warning:** the latest run of each model did not use the
 > same years. Rerun them together before quoting a comparison.

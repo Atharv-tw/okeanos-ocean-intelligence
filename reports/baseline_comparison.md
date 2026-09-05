@@ -65,7 +65,7 @@ Thermocline levels in bold.
 ## Method
 
 - **Climatology** - trained on [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019], evaluated on [2020, 2021] (val); 3,652 training days; features: day_of_year, location.
-- **Ridge** - trained on [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019], evaluated on [2020, 2021] (val); 4,192,367 sampled rows; features: sst, sss, sla, ucur, vcur, lat, lon, sin_doy, cos_doy.
+- **Ridge** - trained on [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019], evaluated on [2020, 2021] (val); 4,192,367 sampled rows; features: sst, sss, sla, ucur, vcur, uwnd, vwnd, lat, lon, sin_doy, cos_doy.
 - **Gradient boosting** - trained on [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019], evaluated on [2020, 2021] (val); 4,192,367 sampled rows; features: sst, sss, sla, ucur, vcur, uwnd, vwnd, lat, lon, sin_doy, cos_doy.
   - top features: sst 0.305, sla 0.209, lon 0.195, sss 0.122, lat 0.094
 - **U-Net** - trained on [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019], evaluated on [2020, 2021] (val); 0 training days; features: .

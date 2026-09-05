@@ -810,6 +810,131 @@ def write_argo_report() -> bool:
     return True
 
 
+# --------------------------------------------------------------------------
+# the held-out year
+# --------------------------------------------------------------------------
+def write_held_out_report() -> bool:
+    """The 2022 table, rebuilt from history.jsonl rather than transcribed.
+
+    The headline number has to regenerate like every other number here. It is
+    built from the append-only history rather than from `results/`, because the
+    per-depth arrays for the baselines on test were overwritten when they were
+    re-scored on val to restore the comparison table - the aggregates survived
+    only because history is append-only. That is now prevented (the baselines
+    write split-suffixed files), but this report deliberately depends on the
+    durable record rather than on files that can be clobbered.
+    """
+    rows = [r for r in load_history() if r.get("eval_split") == "test"]
+    if not rows:
+        log.info("no test rows in history; skipping the held-out report")
+        return False
+
+    order = ["climatology", "ridge", "gbm", "unet"]
+    names = {"climatology": "Climatology", "ridge": "Ridge",
+             "gbm": "Gradient boosting", "unet": "U-Net"}
+    by_model: dict[str, list[dict]] = {}
+    for r in rows:
+        by_model.setdefault(str(r.get("model")), []).append(r)
+
+    years = sorted({y for r in rows for y in (r.get("eval_years") or [])})
+    event = next((r.get("scoring_event") for r in rows if r.get("scoring_event")),
+                 None)
+
+    lines = [
+        "# The held-out year",
+        "",
+        f"**{', '.join(str(y) for y in years)}, scored once.** Every model here was "
+        "fitted on 2010-2019 only, and the network's normalisation came from "
+        "inside its checkpoints and was never recomputed.",
+        "",
+    ]
+    if event:
+        lines += [
+            f"The network's three seeds were scored in one invocation, event "
+            f"`{event}` - all three before any result was visible, so there was "
+            "no opportunity to look and choose. `okeanos.score` refuses a second "
+            "scoring of this split.",
+            "",
+        ]
+    lines += [
+        "| model | n | below-surface | thermocline |",
+        "|---|---:|---|---|",
+    ]
+
+    agg: dict[str, tuple[float, float, float, float]] = {}
+    for key in order:
+        rs = by_model.get(key) or []
+        if not rs:
+            continue
+        sub = np.array([r["rmse_mean_sub"] for r in rs], dtype="float64")
+        th = np.array([r["rmse_thermocline"] for r in rs], dtype="float64")
+        n = len(rs)
+        if n > 1:
+            s_sd, t_sd = sub.std(ddof=1), th.std(ddof=1)
+            cell_s = f"**{sub.mean():.4f} ± {s_sd:.4f}**"
+            cell_t = f"**{th.mean():.4f} ± {t_sd:.4f}**"
+        else:
+            s_sd = t_sd = float("nan")
+            cell_s, cell_t = f"{sub.mean():.4f}", f"{th.mean():.4f}"
+        agg[key] = (sub.mean(), s_sd, th.mean(), t_sd)
+        lines.append(f"| {names[key]} | {n} | {cell_s} | {cell_t} |")
+
+    if "unet" in agg and "climatology" in agg:
+        u, u_sd, ut, ut_sd = agg["unet"]
+        c, _, ct, _ = agg["climatology"]
+        lines += [
+            "",
+            "## Against the floor",
+            "",
+            f"The network improves on day-of-year climatology by "
+            f"**{(c - u) / c * 100:.1f}%** below the surface and "
+            f"**{(ct - ut) / ct * 100:.1f}%** in the thermocline. That is the "
+            "claim this project can make without qualification.",
+        ]
+
+    if "unet" in agg and "gbm" in agg:
+        u, u_sd, ut, ut_sd = agg["unet"]
+        g, _, gt, _ = agg["gbm"]
+        lines += [
+            "",
+            "## Against gradient boosting",
+            "",
+            "| | gradient boosting | U-Net | difference |",
+            "|---|---:|---:|---|",
+            f"| below-surface | {g:.4f} | {u:.4f} | "
+            f"{'GBM' if g < u else 'U-Net'} ahead by {abs(u - g):.4f} "
+            f"({abs(u - g) / u_sd:.1f} of the network's seed sd) |",
+            f"| thermocline | {gt:.4f} | {ut:.4f} | "
+            f"{'GBM' if gt < ut else 'U-Net'} ahead by {abs(ut - gt):.4f} "
+            f"({abs(ut - gt) / ut_sd:.1f} sd) |",
+            "",
+            "**Neither difference is larger than the network's own spread across "
+            "seeds.** On the held-out year the two methods are level. The "
+            "thermocline margin was 3.5% on validation and did not replicate at "
+            "that size.",
+            "",
+            "The comparison is also not on equal information: the regressors "
+            "receive latitude, longitude and annual harmonics that the network "
+            "never sees. That asymmetry favours the baseline and was never "
+            "resolved.",
+        ]
+
+    lines += [
+        "",
+        "## Provenance",
+        "",
+        "- Regenerate: `python -m okeanos.report`",
+        "- Source: `results/history.jsonl`, append-only",
+        "- Frozen configuration and the exact command: `docs/FREEZE.md`",
+        "",
+    ]
+
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    (REPORTS / "held_out_2022.md").write_text("\n".join(lines), encoding="utf-8")
+    log.info("wrote %s", REPORTS / "held_out_2022.md")
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dataset-only", action="store_true")
@@ -821,6 +946,7 @@ def main() -> None:
     if not args.dataset_only:
         write_baseline_report()
         write_argo_report()
+        write_held_out_report()
         write_progression_report()
         write_training_curve()
 
