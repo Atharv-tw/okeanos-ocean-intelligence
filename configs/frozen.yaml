@@ -1,0 +1,59 @@
+# THE FROZEN CONFIGURATION - do not edit.
+#
+# This is the configuration scored once against the 2022 test split. It is a
+# copy of run_g_latent32_stage_b.yaml with **every value written out**, because
+# that file leaves use_skips, zero_skips and pool unset and they fall back to
+# constructor defaults. A frozen configuration that depends on a default is not
+# frozen: change UNet's signature and this file silently means something else.
+# `tests/test_freeze.py` pins that this config builds the same architecture as
+# the checkpoints it describes.
+#
+# Chosen on the evidence in DECISIONS.md:
+#
+#   * latent 32 over the full 768 bottleneck - no detectable penalty under
+#     either target formulation (0.3 sem, interaction 0.6-0.8 sem), and it is
+#     the compact representation the problem statement is named for;
+#   * absolute temperature over anomalies - anomalies were 8.6% worse
+#     below-surface and 11.8% worse in the thermocline, 32 and 36 sem;
+#   * skips ON - zeroing them at a bit-identical parameter count costs 8.0%,
+#     32 sd. They are the single load-bearing architectural choice here;
+#   * max pooling - average pooling was recommended and then withdrawn (§6.9);
+#     against three control seeds its thermocline gain is 0.1 sd.
+#
+# Frozen at commit: see docs/FREEZE.md.
+
+stage: B
+target: absolute
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed_b
+  history: 0
+
+model:
+  arch: unet
+  base_channels: 48
+  depth: 4
+  dropout: 0.2
+  latent_channels: 32
+  use_skips: true        # explicit: the default, and load-bearing
+  zero_skips: false      # explicit: the default
+  pool: max              # explicit: the default
+
+train:
+  epochs: 20
+  batch_size: 4
+  accum_steps: 4
+  lr: 3.0e-4
+  weight_decay: 1.0e-3
+  grad_clip: 1.0
+  amp: true
+  num_workers: 2
+  seed: 42
+  depth_weighting: true
+  depth_weight_alpha: 1.0
+
+eval:
+  split: val
+  save_figures: true
+  metric_days: 0

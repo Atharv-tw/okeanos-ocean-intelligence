@@ -1,0 +1,21 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+        # The frontend is prettier-formatted; these hooks would rewrite
+        # every .jsx and .css file on the next run.
+        exclude: ^frontend/
+      - id: end-of-file-fixer
+        # The frontend is prettier-formatted; these hooks would rewrite
+        # every .jsx and .css file on the next run.
+        exclude: ^frontend/
+      - id: check-yaml
+      - id: check-added-large-files
+        args: [--maxkb=2000]
+      - id: check-merge-conflict
