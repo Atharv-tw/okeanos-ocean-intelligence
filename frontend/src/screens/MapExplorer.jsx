@@ -88,8 +88,9 @@ export default function MapExplorer({ onSelectPoint }) {
       />
 
       {/* Map Area */}
-      <div className="flex-1 relative">
+      <div className="flex-1 relative" style={{ minWidth: 0 }}>
         <DeckGL
+          style={{ width: '100%', height: '100%' }}
           layers={layers}
           initialViewState={viewState}
           onViewStateChange={({ viewState }) => setViewState(viewState)}
