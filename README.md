@@ -73,6 +73,18 @@ python -m okeanos.baselines.climatology         # first measurable result
 
 Add `--keep-raw` to retain the NetCDF after building (needs ~6.3 GB per year).
 
+### The API and the viewer
+
+```bash
+uvicorn okeanos.api.main:app --port 8000    # /health /metadata /predict /profile
+cd frontend && yarn install && yarn start   # http://localhost:3000
+```
+
+The viewer still reads `frontend/src/lib/api.js`, which generates its own
+numbers - it is not yet connected to the API above, so nothing it displays is a
+model output. Wiring it up is stage 1 of
+[`docs/FRONTEND_BACKEND_PLAN.md`](docs/FRONTEND_BACKEND_PLAN.md).
+
 ## Development
 
 ```bash
@@ -127,7 +139,9 @@ src/okeanos/
   baselines/
     climatology.py        day-of-year climatology (the floor to beat)
   models/                 U-Net encoder-decoder
+  api/                    FastAPI service over the frozen checkpoint
 configs/                  run configuration
+frontend/                 3D viewer (React + three.js), still on mock data
 tests/                    unit + integration tests
 data/                     raw / interim / processed  (gitignored)
 results/                  metrics and figures        (gitignored)

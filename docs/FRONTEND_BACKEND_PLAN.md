@@ -162,6 +162,18 @@ visual available and it is already what `ObservationMarkers.jsx` and
 
 ## Cruft on that branch to resolve first
 
+> **Settled 5 September 2026.** The branch is merged
+> (`--allow-unrelated-histories`; it had no common ancestor). Everything listed
+> below was left behind, along with `backend/`, the emergent.sh telemetry in
+> `public/index.html`, and a `data/raw/argo/RG_ArgoClim_Temperature.nc` that was
+> a 12-month subset rather than the 180-month source. The `data/` and `results/`
+> collision this section warned about is real and did happen: `git merge`
+> overwrites gitignored files without complaint, so the branch's copies of
+> `logs/okeanos.log`, `results/rmse_by_depth_unet.png` and that ARGO file
+> replaced the local ones. `RG_extended.npz`, which `validate_argo.py` prefers,
+> was untouched.
+
+
 The branch carries artefacts of a three-way merge that should not reach `main`:
 
 ```
