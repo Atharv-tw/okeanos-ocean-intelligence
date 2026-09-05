@@ -174,7 +174,7 @@ export default function OceanScene({ meta }) {
       </Suspense>
 
       <DiveCameraRig />
-      <CameraController controlsRef={controlsRef} meta={meta} />
+      <CameraController controlsRef={controlsRef} meta={{ ...meta, selectedPoint }} />
       <OrbitControls
         ref={controlsRef}
         enablePan enableZoom enableRotate
