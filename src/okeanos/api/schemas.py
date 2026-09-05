@@ -93,6 +93,16 @@ class PredictProfileResponse(BaseModel):
     profile: list[DepthPointValue] = Field(..., description="15-level vertical temperature profile")
 
 
+class ValidateResponse(BaseModel):
+    """Validation response providing ground truth data (e.g. Argo Climatology)."""
+    date: str = Field(..., description="Date of the profile (YYYY-MM-DD)")
+    lat: float
+    lon: float
+    is_synthetic: bool = Field(..., description="True if the validation data was generated instead of read from disk")
+    source: str = Field(..., description="Source of the validation data (e.g. RG_ArgoClim)")
+    profile: list[DepthPointValue] = Field(..., description="15-level vertical temperature validation profile")
+
+
 class PredictResponse(BaseModel):
     """Full 3D temperature prediction volume response."""
     date: str | None = Field(None, description="Target date (YYYY-MM-DD) if loaded from disk")
