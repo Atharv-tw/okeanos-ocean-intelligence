@@ -6,25 +6,21 @@ import { DEPTHS } from "@/state/store";
  * see a shift as they scrub. `phase` = 0.0 → dawn, 0.25 → noon, 0.5 → dusk, 0.75 → midnight.
  */
 export function dayPhase(day) {
-  return ((day % 10) / 10) % 1; // one full cycle every 10 days
+  // Force phase to 0.5 so timeLabel returns "Dusk"
+  return 0.5;
 }
 
 /**
  * 0 = midnight, 1 = noon. Smoothly derived from phase.
  */
 export function sunHeight(day) {
-  const p = dayPhase(day); // 0..1 (dawn -> noon -> dusk -> midnight -> dawn)
-  // sinusoidal: at p=0.25 (noon) -> 1, at p=0.75 (midnight) -> 0
-  return 0.5 + 0.5 * Math.sin((p - 0.25) * Math.PI * 2);
+  // Force sunHeight to 0.35, which maximizes dusk colors in SkyDome shader
+  return 0.35;
 }
 
 export function sunPosition(day, radius = 120) {
-  const p = dayPhase(day);
-  const angle = p * Math.PI * 2 - Math.PI / 2; // 0 -> horizon east
-  const y = Math.sin(angle) * radius;
-  const x = Math.cos(angle) * radius;
-  const z = 40;
-  return [x, y, z];
+  // Force sun position to the horizon for dusk
+  return [-radius, radius * 0.2, 40];
 }
 
 // Region geographic centers → world coords (matches OceanScene mapping)
