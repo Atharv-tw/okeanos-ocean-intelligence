@@ -28,25 +28,39 @@ export default function MapExplorer({ onSelectPoint }) {
   const [hoverInfo, setHoverInfo] = useState(null);
 
   useEffect(() => {
-    // Fetch data for the selected date
-    const fetchData = async () => {
+    // Generate dummy data instead of fetching from backend
+    const generateDummyData = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`http://localhost:8000/api/predict/${currentDate}`);
-        if (!res.ok) throw new Error('Failed to fetch data');
-        const json = await res.json();
+        // simulate network delay
+        await new Promise(r => setTimeout(r, 500));
         
         // Data format: data[depth][lat][lon]
-        if (json && json.data) {
-          setGridData(json.data);
+        // Bounding box: Lon 45E-105E, Lat 5N-30N (resolution 0.25 deg)
+        // 101 lats, 241 lons
+        const dummyData = [];
+        for (let d = 0; d < 15; d++) {
+          const depthLayer = [];
+          for (let i = 0; i < 101; i++) {
+            const row = [];
+            for (let j = 0; j < 241; j++) {
+              // Create a spatial pattern with values roughly between 15 and 32
+              const val = 20 + Math.sin(i * 0.1) * 5 + Math.cos(j * 0.1) * 5 - (d * 0.5);
+              row.push(val);
+            }
+            depthLayer.push(row);
+          }
+          dummyData.push(depthLayer);
         }
+        
+        setGridData(dummyData);
       } catch (err) {
-        console.error("Error fetching map data:", err);
+        console.error("Error generating dummy data:", err);
       } finally {
         setLoading(false);
       }
     };
-    fetchData();
+    generateDummyData();
   }, [currentDate]);
 
   const handleLocationSubmit = (lat, lon) => {
