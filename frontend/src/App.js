@@ -27,7 +27,7 @@ export default function App() {
 
   const handleMapPointSelect = (pointInfo) => {
     setSelectedPoint(pointInfo);
-    setScreen("ocean"); // Transition to 3D Ocean Experience
+    // Don't auto-transition so user can see 2D profile in sidebar
   };
 
   return (
@@ -57,7 +57,7 @@ export default function App() {
         <AnimatePresence mode="wait">
           {screen === "map" && (
             <div key="map" className="w-full h-full relative">
-              <MapExplorer onSelectPoint={handleMapPointSelect} />
+              <MapExplorer onSelectPoint={handleMapPointSelect} selectedPoint={selectedPoint} />
             </div>
           )}
           {screen === "ocean" && (

@@ -1,35 +1,93 @@
-import { ScatterplotLayer } from '@deck.gl/layers';
+import { ScatterplotLayer, BitmapLayer, IconLayer } from '@deck.gl/layers';
 
-/**
- * Creates the DeckGL layers for the Ocean Map.
- * 
- * @param {Object} props
- * @param {Array} props.gridData - 3D Volume data array [depth][lat][lon] from backend.
- * @param {Number} props.depthIndex - Which depth index to slice (0..14).
- * @param {Object} props.variable - Current variable config (e.g. {key: 'sst', min: 15, max: 32, ramp: 'turbo'}).
- * @param {Number} props.zoom - Current map zoom level, to control point density LOD.
- */
+let cachedCanvas = null;
+let lastSlice = null;
+let lastVar = null;
+
+function getColormapColor(val, min, max) {
+  const t = Math.max(0, Math.min(1, (val - min) / (max - min)));
+  if (t < 0.33) return [0, Math.floor(t * 3 * 255), 255];
+  if (t < 0.66) return [0, 255, Math.floor((1 - (t - 0.33) * 3) * 255)];
+  return [255, Math.floor((1 - (t - 0.66) * 3) * 255), 0];
+}
+
+function getGridCanvas(slice, variable) {
+  if (!slice || slice.length === 0) return null;
+  if (slice === lastSlice && variable?.key === lastVar?.key) return cachedCanvas;
+
+  const lats = slice.length;
+  const lons = slice[0].length;
+  const canvas = document.createElement('canvas');
+  canvas.width = lons;
+  canvas.height = lats;
+  const ctx = canvas.getContext('2d');
+  const imgData = ctx.createImageData(lons, lats);
+
+  const min = variable?.min || 15;
+  const max = variable?.max || 32;
+
+  for (let i = 0; i < lats; i++) {
+    for (let j = 0; j < lons; j++) {
+      // MapLibre bounds: [45, 5] (bottom-left) to [105, 30] (top-right)
+      // i=0 is lat 5 (bottom), i=100 is lat 30 (top)
+      // Canvas y=0 is top, so we flip i.
+      const canvasY = lats - 1 - i;
+      const idx = (canvasY * lons + j) * 4;
+      const val = slice[i][j];
+      
+      if (val != null) {
+        const color = getColormapColor(val, min, max);
+        imgData.data[idx] = color[0];
+        imgData.data[idx+1] = color[1];
+        imgData.data[idx+2] = color[2];
+        imgData.data[idx+3] = 200; // Opacity 0-255
+      }
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  cachedCanvas = canvas;
+  lastSlice = slice;
+  lastVar = variable;
+  return canvas;
+}
+
 export function createOceanLayers({ gridData, depthIndex, variable, zoom }) {
   if (!gridData || gridData.length === 0) return [];
 
-  // Implement the zoom-dependent point-density logic.
-  // The NIO bounding box is Lon 45E-105E, Lat 5N-30N
-  // Resolution is 0.25 deg -> 101 lats, 241 lons
   const latMin = 5;
   const lonMin = 45;
+  const latMax = 30;
+  const lonMax = 105;
   const resolution = 0.25;
 
-  const points = [];
-  const slice = gridData[depthIndex]; // [lat][lon]
+  const slice = gridData[depthIndex];
+  if (!slice) return [];
 
-  // Zoom-dependent LOD logic:
-  let step = 4;
-  if (zoom >= 6) step = 1;
-  else if (zoom >= 5) step = 2;
-  else if (zoom >= 4) step = 4;
-  else step = 8; // Sparse at high level
+  const layers = [];
 
-  if (slice) {
+  // Far Zoom (< 5): Show continuous raster (BitmapLayer)
+  if (zoom < 5) {
+    const canvas = getGridCanvas(slice, variable);
+    if (canvas) {
+      layers.push(
+        new BitmapLayer({
+          id: 'ocean-bitmap-layer',
+          bounds: [lonMin, latMin, lonMax, latMax],
+          image: canvas,
+          opacity: 0.85,
+          pickable: true,
+        })
+      );
+    }
+  } 
+  // Medium/Close Zoom (>= 5): Show discrete grid points (ScatterplotLayer)
+  else {
+    const points = [];
+    let step = 1;
+    if (zoom < 6) step = 4;
+    else if (zoom < 7) step = 2;
+
     for (let i = 0; i < slice.length; i += step) {
       if (!slice[i]) continue;
       for (let j = 0; j < slice[i].length; j += step) {
@@ -38,46 +96,36 @@ export function createOceanLayers({ gridData, depthIndex, variable, zoom }) {
           points.push({
             position: [lonMin + j * resolution, latMin + i * resolution],
             value: val,
-            depth_m: depthIndex, // index for now
+            depth_m: depthIndex,
           });
         }
       }
     }
+
+    layers.push(
+      new ScatterplotLayer({
+        id: 'ocean-data-points',
+        data: points,
+        pickable: true,
+        opacity: 0.9,
+        stroked: false,
+        filled: true,
+        radiusScale: 1,
+        radiusMinPixels: zoom > 6 ? 6 : 3,
+        radiusMaxPixels: 20,
+        getPosition: d => d.position,
+        getFillColor: d => getColormapColor(d.value, variable?.min || 15, variable?.max || 32),
+        getRadius: zoom > 6 ? 12000 : 15000,
+        updateTriggers: {
+          getFillColor: [variable],
+          getRadius: [zoom]
+        },
+        transitions: {
+          getFillColor: 200,
+        }
+      })
+    );
   }
 
-  const getColor = (val) => {
-    const min = variable?.min || 15;
-    const max = variable?.max || 32;
-    const t = Math.max(0, Math.min(1, (val - min) / (max - min)));
-    
-    // Simple interpolation from blue -> cyan -> yellow -> red
-    if (t < 0.33) return [0, Math.floor(t * 3 * 255), 255];
-    if (t < 0.66) return [0, 255, Math.floor((1 - (t - 0.33) * 3) * 255)];
-    return [255, Math.floor((1 - (t - 0.66) * 3) * 255), 0];
-  };
-
-  const scatterLayer = new ScatterplotLayer({
-    id: 'ocean-data-points',
-    data: points,
-    pickable: true,
-    opacity: 0.8,
-    stroked: false,
-    filled: true,
-    radiusScale: 1,
-    radiusMinPixels: 3,
-    radiusMaxPixels: 15,
-    lineWidthMinPixels: 0,
-    getPosition: d => d.position,
-    getFillColor: d => getColor(d.value),
-    getRadius: zoom > 5 ? 8000 : 15000,
-    updateTriggers: {
-      getFillColor: [variable],
-      getRadius: [zoom]
-    },
-    transitions: {
-      getFillColor: 300,
-    }
-  });
-
-  return [scatterLayer];
+  return layers;
 }
