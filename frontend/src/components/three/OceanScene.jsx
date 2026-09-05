@@ -119,6 +119,9 @@ export default function OceanScene({ meta }) {
   useEffect(() => {
     let scrollAcc = 0;
     const onWheel = (e) => {
+      // Only change depth if the cursor is directly over the 3D canvas (not over UI panels)
+      if (e.target.tagName !== "CANVAS") return;
+      
       scrollAcc += e.deltaY;
       if (Math.abs(scrollAcc) > 50) {
         const dir = scrollAcc > 0 ? 1 : -1;
