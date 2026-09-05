@@ -104,7 +104,7 @@ def set_seed(seed: int) -> None:
     torch.cuda.manual_seed_all(seed)
 
 
-def resolve_stage(cfg: dict, in_channels: int) -> str:
+def resolve_stage(cfg: dict, in_channels: int, history: int = 0) -> str:
     """Which experiment this is: A (GLORYS inputs) or B (real satellite inputs).
 
     Stage is a property of *where the inputs came from*, not how many there are,
@@ -123,17 +123,25 @@ def resolve_stage(cfg: dict, in_channels: int) -> str:
     stage = str(cfg.get("stage", "A")).strip().upper()
     if stage not in {"A", "B"}:
         raise ValueError(f"config stage must be A or B, got {stage!r}")
-    if stage == "B" and in_channels < len(INPUT_VARS):
+
+    # History stacking repeats the same variables once per prior day, so the
+    # channel count is (history + 1) times the number of variables. Comparing
+    # the stacked count against INPUT_VARS would let three days of Stage A's
+    # five channels - fifteen - look like Stage B, which is precisely the
+    # inference this function exists to refuse.
+    per_day = in_channels // (history + 1)
+    if stage == "B" and per_day < len(INPUT_VARS):
         raise ValueError(
-            f"config says stage B but the data has {in_channels} input channels, "
+            f"config says stage B but the data has {per_day} variables "
+            f"({in_channels} channels over {history + 1} day(s)), "
             f"and stage B requires the {len(INPUT_VARS)} in grid.INPUT_VARS - "
             "GLORYS carries no winds, so fewer than that is Stage A by "
             "definition. Fix the config or point --data-dir at Stage B arrays."
         )
-    if stage == "A" and in_channels >= len(INPUT_VARS):
+    if stage == "A" and per_day >= len(INPUT_VARS):
         log.warning("config says stage A but there are %d input channels; "
                     "if these are real satellite inputs, set stage: B",
-                    in_channels)
+                    per_day)
     return stage
 
 
@@ -193,18 +201,33 @@ def masked_mse_loss(
 # --------------------------------------------------------------------------
 # model
 # --------------------------------------------------------------------------
-def describe_variant(model: nn.Module) -> str:
+def describe_variant(model: nn.Module, seed: int | None = None) -> str:
     """Short label separating the architecture arms in the run history.
 
     "unet" alone stopped being a sufficient identifier once the bottleneck
     became something we vary: a full-width run, a 32-channel embedding run and
     a skip-free run all record as the same model otherwise.
+
+    `seed` is appended only when it is not the default 42, so the existing rows
+    keep their labels and a replicate is visibly a replicate.
     """
     latent = getattr(model, "latent_channels", None)
-    if latent is None:
-        return "unet-full"
-    return f"unet-latent{latent}" + ("" if getattr(model, "use_skips", True)
-                                     else "-noskip")
+    parts = ["unet-full" if latent is None else f"unet-latent{latent}"]
+
+    # Every knob that changes the architecture has to appear, and "-noskip"
+    # used to be emitted only on the latent branch - so a full-width skip-free
+    # run recorded as plain "unet-full", identical to the control it was meant
+    # to be compared against. A label that silently collides is worse than none.
+    if not getattr(model, "use_skips", True):
+        parts.append("noskip")
+    if getattr(model, "zero_skips", False):
+        parts.append("zeroskip")
+    pool = getattr(model, "pool", "max")
+    if pool != "max":
+        parts.append(f"{pool}pool")
+    if seed is not None and seed != 42:
+        parts.append(f"seed{seed}")
+    return "-".join(parts)
 
 
 def build_model(cfg: dict, in_channels: int) -> nn.Module:
@@ -221,6 +244,8 @@ def build_model(cfg: dict, in_channels: int) -> nn.Module:
         dropout=float(m.get("dropout", 0.1)),
         latent_channels=None if latent in (None, "", "none") else int(latent),
         use_skips=bool(m.get("use_skips", True)),
+        zero_skips=bool(m.get("zero_skips", False)),
+        pool=str(m.get("pool", "max")),
     )
 
 
@@ -355,16 +380,31 @@ def predict_split(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Predictions and truth in degC for a (subsampled) split.
 
+    **Always absolute temperature, even when the model regresses anomalies.**
+    An anomaly run's raw output is a departure from climatology, and scoring
+    that against an anomaly truth would put a number in `reports/` that is not
+    the same quantity as every other row - the RMSE would look far better while
+    measuring something else. The climatology is added back to both sides here,
+    so the target formulation never changes what the metric means.
+
     Holds both volumes in RAM, so only ever call this on a dataset built with
     `stride`/`max_days`. A full validation split is ~21 GB.
     """
     model.eval()
     loader = make_loader(dataset, batch_size=batch_size)
+    clim = dataset.climatology
     preds, trues = [], []
     for batch in loader:
         out = model(batch["x"].to(device)).float().cpu()
-        preds.append(norm.denormalize_y(out).numpy())
+        p = norm.denormalize_y(out).numpy()
         truth = norm.denormalize_y(batch["y"]).numpy()
+        if clim is not None:
+            from okeanos.anomaly import doy_index
+            dates = batch["date"].numpy().astype("datetime64[D]")
+            back = clim[doy_index(dates)]
+            p = p + back
+            truth = truth + back
+        preds.append(p)
         # Metrics must not see the zeros we substituted for land.
         trues.append(np.where(batch["valid"].numpy(), truth, np.nan))
     return np.concatenate(preds), np.concatenate(trues)
@@ -417,7 +457,35 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     amp = bool(tcfg.get("amp", True)) and device.type == "cuda"
 
     mask = load_mask(data_dir)
-    train_ds = OceanDataset(data_dir, "train", mask=mask)
+    # History is a data property, so it has to reach every split identically
+    # - a model trained on stacked inputs and validated on single-day ones
+    # would fail on a channel-count mismatch, and one that silently did not
+    # would be scored on inputs it never saw.
+    # `history_days`, not `history` - the latter is already the per-epoch loss
+    # curve further down, and reusing the name meant the evaluation dataset was
+    # constructed with a list of epoch dicts where an integer was expected.
+    history_days = int(cfg.get("data", {}).get("history", 0))
+
+    # Target formulation. "anomaly" hands the model the seasonal cycle and the
+    # mean stratification for free and asks only for the departure; the
+    # climatology is fitted on the *training* years and applied unchanged to
+    # every split, and every metric is still computed in absolute space (see
+    # predict_split), so an anomaly run stays comparable with every other row.
+    target = str(cfg.get("target", "absolute")).strip().lower()
+    if target not in {"absolute", "anomaly"}:
+        raise ValueError(f"target must be 'absolute' or 'anomaly', got {target!r}")
+    clim = clim_fp = None
+    if target == "anomaly":
+        from okeanos.anomaly import fingerprint, fit_climatology
+        from okeanos.dataset import available_years
+        train_years = available_years(data_dir, "train")
+        clim = fit_climatology(data_dir, train_years)
+        clim_fp = fingerprint(clim, train_years)
+        log.info("target=anomaly, climatology from %s..%s, fingerprint %s",
+                 train_years[0], train_years[-1], clim_fp)
+
+    train_ds = OceanDataset(data_dir, "train", mask=mask, history=history_days,
+                            climatology=clim)
 
     last_path = out_dir / "last.pt"
     best_path = out_dir / "best.pt"
@@ -458,7 +526,8 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
 
     val_ds = None
     try:
-        val_ds = OceanDataset(data_dir, "val", norm=norm, mask=mask)
+        val_ds = OceanDataset(data_dir, "val", norm=norm, mask=mask,
+                              history=history_days, climatology=clim)
     except (FileNotFoundError, ValueError) as exc:
         log.warning("no validation split available (%s); selecting on train loss", exc)
 
@@ -619,6 +688,7 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
     if val_ds is not None and ecfg.get("save_figures", True):
         metric_days = int(ecfg.get("metric_days", 0)) or None
         sub = OceanDataset(data_dir, ecfg.get("split", "val"), norm=norm,
+                           history=history_days, climatology=clim,
                            mask=mask, max_days=metric_days)
         pred, true = predict_split(model, sub, device, norm, batch_size)
         res = evaluate(pred, true, mask)
@@ -640,7 +710,8 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "eval_years": sub.years,
             "eval_days": len(sub),
             "in_channels": in_channels,
-            "stage": resolve_stage(cfg, in_channels),
+            "history": history_days,
+            "stage": resolve_stage(cfg, in_channels, history_days),
             "params": sum(p.numel() for p in model.parameters()),
             # Architecture variant. Three runs of "unet" that differ only in
             # their bottleneck are indistinguishable in history.jsonl without
@@ -648,7 +719,9 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             # whole point of keeping the file.
             "latent_channels": getattr(model, "latent_channels", None),
             "use_skips": getattr(model, "use_skips", True),
-            "variant": describe_variant(model),
+            "pool": getattr(model, "pool", "max"),
+            "zero_skips": getattr(model, "zero_skips", False),
+            "variant": describe_variant(model, seed),
             # Which epoch the reported numbers came from. The scored checkpoint
             # is the best one, not the last, and on the 2026-09-02 run that was
             # epoch 8 of 60 - a fact worth having in the record rather than
@@ -668,6 +741,12 @@ def train(cfg: dict, args: argparse.Namespace) -> dict:
             "accum_steps": accum_steps,
             "lr": float(tcfg.get("lr", 3e-4)),
             "amp": amp,
+            # Without this, replicates of one configuration are indistinguishable
+            # rows and the run-to-run spread cannot be recovered from the file -
+            # which is the whole point of running them.
+            "seed": seed,
+            "target": target,
+            "clim_fingerprint": clim_fp,
             "best_metric": best,
             "mean_rmse": res["rmse_mean"],
             "mean_corr": res["corr_mean"],

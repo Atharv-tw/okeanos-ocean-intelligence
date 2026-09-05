@@ -193,10 +193,32 @@ def write_training_curve() -> bool:
     import matplotlib.pyplot as plt
     import torch
 
-    ckpt = REPO_ROOT / "checkpoints" / "last.pt"
-    if not ckpt.exists():
-        log.info("no checkpoint yet; skipping the training curve")
+    # Find the checkpoint that produced the *reported* run, not whatever is in
+    # checkpoints/. Several runs now coexist - Stage A, two embedding arms,
+    # Stage B on two devices - each in its own directory, and the reported
+    # numbers come from results/baseline_unet.json. Drawing checkpoints/last.pt
+    # regardless put a Stage A curve inside a report labelled Stage B, which is
+    # the mixed-provenance failure this report is otherwise careful about.
+    #
+    # best_metric is the identity key: it is a float written by the same run
+    # that wrote the json, so a match is not a coincidence.
+    meta = _meta("unet")
+    want = meta.get("best_metric")
+    ckpt = None
+    for cand in sorted(REPO_ROOT.glob("checkpoints*/last.pt")):
+        try:
+            with cand.open("rb") as fh:
+                probe = torch.load(fh, map_location="cpu", weights_only=False)
+        except Exception:
+            continue
+        if want is None or abs(float(probe.get("best_metric", -1)) - want) < 1e-9:
+            ckpt = cand
+            break
+    if ckpt is None:
+        log.info("no checkpoint matching the reported run (best_metric=%s); "
+                 "skipping the training curve", want)
         return False
+    log.info("training curve from %s", ckpt.parent.name)
     with ckpt.open("rb") as fh:
         state = torch.load(fh, map_location="cpu", weights_only=False)
     history = state.get("history") or []
@@ -237,10 +259,39 @@ def write_training_curve() -> bool:
     return True
 
 
+def _split_disagreement(found: list[tuple[str, dict]]) -> str | None:
+    """Which split each model's stored result came from, if they disagree.
+
+    Scoring the baselines on `test` overwrites `results/baseline_<stem>.json`,
+    so a table built afterwards puts test baselines next to whatever split the
+    network was last scored on. That happened on 2026-09-05: three test
+    baselines against a validation U-Net, rendered as one ladder, with only a
+    warning underneath. A table that cannot be read correctly should not be
+    written at all.
+    """
+    splits: dict[str, set[str]] = {}
+    for label, _ in found:
+        meta = _meta(dict(MODELS)[label])
+        splits.setdefault(str(meta.get("eval_split", "?")), set()).add(label)
+    if len(splits) < 2:
+        return None
+    return "; ".join(f"{k}: {', '.join(sorted(v))}" for k, v in sorted(splits.items()))
+
+
 def write_baseline_report() -> bool:
     found = _load_results()
     if not found:
         log.warning("no results in %s yet", RESULTS)
+        return False
+
+    mixed = _split_disagreement(found)
+    if mixed:
+        log.error(
+            "REFUSING to write baseline_comparison: the stored results are from "
+            "different splits (%s). Re-score every model on one split before "
+            "quoting a comparison - see CLAUDE.md, 'results are comparable or "
+            "they are not reported'. The existing report is left untouched.",
+            mixed)
         return False
 
     REPORTS.mkdir(exist_ok=True)
@@ -291,6 +342,13 @@ def write_baseline_report() -> bool:
         "The thermocline (50-200 m) column is where reconstruction carries",
         "operational value: upper-ocean heat content for cyclone intensification,",
         "and the thermal structure that drives fish aggregation.",
+        "",
+        "**Every number on this page is scored against GLORYS**, which is the",
+        "training target - so a held-out year is held-out data, not an",
+        "independent observation. `argo_validation.md` is the comparison against",
+        "actual floats. Neither table substitutes for the other, and their",
+        "numbers are not on the same footing: read that one before quoting this",
+        "one as evidence the reconstruction is right.",
         "",
         "## Headline",
         "",
@@ -535,6 +593,348 @@ def write_progression_report() -> bool:
     return True
 
 
+
+
+# --------------------------------------------------------------------------
+# ARGO validation (Gap 2)
+# --------------------------------------------------------------------------
+# Deliberately a separate report from the baseline ladder. Those numbers are
+# scored against GLORYS on the 0.25 deg grid daily; these are scored against
+# floats on ARGO's 1 deg grid monthly. Putting them in one table would imply a
+# comparability that is not there - the two answer different questions, and
+# only this one is an observation.
+ARGO_MODELS = [
+    ("GLORYS (target)", "glorys"),
+    ("Climatology (floor)", "climatology"),
+    ("U-Net (Stage B)", "unet"),
+]
+
+ARGO_PALETTE = {
+    "GLORYS (target)": "#7A4E8C",
+    "Climatology (floor)": "#B0561A",
+    "U-Net (Stage B)": "#21295C",
+}
+
+
+def _relative(path: str | None) -> str:
+    """Repo-relative, so a committed report does not carry someone's home dir."""
+    if not path:
+        return "unknown"
+    try:
+        return Path(path).resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return Path(path).as_posix()
+
+
+def _load_argo() -> list[tuple[str, dict, dict]]:
+    """(label, arrays, metadata) for every ARGO model that has been scored."""
+    out = []
+    for label, stem in ARGO_MODELS:
+        npz = RESULTS / f"argo_{stem}.npz"
+        if not npz.exists():
+            continue
+        with np.load(npz) as z:
+            arrays = {k: z[k] for k in z.files}
+        meta_p = RESULTS / f"argo_{stem}.json"
+        meta = {}
+        if meta_p.exists():
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        out.append((label, arrays, meta))
+    return out
+
+
+def argo_figure(found: list[tuple[str, dict, dict]], path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(11, 6.8), sharey=True)
+    for label, res, _ in found:
+        colour = ARGO_PALETTE.get(label, "#333333")
+        style = "o--" if label.startswith("GLORYS") else "o-"
+        axes[0].plot(res["rmse"], DEPTHS, style, color=colour, lw=2, ms=4, label=label)
+        axes[1].plot(res["corr"], DEPTHS, style, color=colour, lw=2, ms=4, label=label)
+
+    for ax, xlabel in ((axes[0], "RMSE (degC)  - lower is better"),
+                       (axes[1], "Correlation  - higher is better")):
+        ax.axhspan(50, 200, color="#B0561A", alpha=0.07)
+        ax.invert_yaxis()
+        ax.set_yscale("symlog", linthresh=100)
+        ax.set_yticks([0, 10, 30, 50, 100, 200, 300, 500, 700, 1000])
+        ax.get_yaxis().set_major_formatter(matplotlib.ticker.ScalarFormatter())
+        ax.set_xlabel(xlabel)
+        ax.grid(alpha=0.25, lw=0.6)
+    axes[0].set_ylabel("depth (m)")
+    axes[0].legend(fontsize=9, frameon=False)
+    axes[1].text(axes[1].get_xlim()[0], 125, " thermocline", va="center",
+                 fontsize=8, color="#B0561A")
+
+    months = next((m.get("matched_months") for _, _, m in found if m), None)
+    span = next(((m.get("first_month"), m.get("last_month"))
+                 for _, _, m in found if m.get("first_month")), None)
+    sub = f"{months} matched months" if months else "matched months"
+    if span:
+        sub += f", {span[0]} to {span[1]}"
+    fig.suptitle("Validated against independent ARGO floats\n"
+                 f"North Indian Ocean, on ARGO's 1 deg grid - {sub}", fontsize=12)
+    fig.tight_layout()
+    fig.savefig(path, dpi=170)
+    plt.close(fig)
+    log.info("figure -> %s", path)
+
+
+def write_argo_report() -> bool:
+    found = _load_argo()
+    if not found:
+        log.info("no results/argo_*.npz; skipping the ARGO report "
+                 "(run python -m okeanos.validate_argo)")
+        return False
+
+    argo_figure(found, REPORTS / "argo_validation.png")
+
+    agg = {label: _aggregates(res["rmse"], res["corr"]) for label, res, _ in found}
+    meta = next((m for _, _, m in found if m), {})
+
+    lines = [
+        "# Validation against independent ARGO observations",
+        "",
+        "The problem statement asks for this twice, and it is the one number",
+        "here that is not circular: held-out years of GLORYS are held-out years",
+        "of the *training target*, not observations. These rows compare against",
+        "the Roemmich-Gilson gridded float product on its own 1 degree grid.",
+        "",
+        "**Do not read these against `baseline_comparison.md`.** Those are daily,",
+        "0.25 degree, scored against GLORYS; these are monthly, 1 degree, scored",
+        "against floats. Aggregating our output up to ARGO is the honest",
+        "direction - it never invents resolution the observations do not have -",
+        "but it also smooths, so the absolute numbers are not comparable.",
+        "",
+    ]
+    if meta.get("matched_months"):
+        lines += [
+            f"**{meta['matched_months']} matched months**, "
+            f"{meta.get('first_month', '?')} to {meta.get('last_month', '?')}, "
+            f"on the `{meta.get('eval_split', '?')}` split. Month against matching",
+            "month - not climatology against climatology, which compared our",
+            "2020-21 years against a 2004-2018 mean and produced the retracted",
+            "result where climatology beat the reanalysis.",
+            "",
+        ]
+
+    lines += [
+        "## Headline",
+        "",
+        "| Model | Below-surface RMSE | Below-surface r | Thermocline RMSE | Thermocline r |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for label, _, _ in found:
+        a = agg[label]
+        lines.append(f"| {label} | {a['rmse_sub']:.3f} | {a['corr_sub']:.3f} | "
+                     f"{a['rmse_thermo']:.3f} | {a['corr_thermo']:.3f} |")
+
+    if "GLORYS (target)" in agg and "U-Net (Stage B)" in agg:
+        g = agg["GLORYS (target)"]["rmse_sub"]
+        u = agg["U-Net (Stage B)"]["rmse_sub"]
+        lines += [
+            "",
+            "## On the network scoring below its own target",
+            "",
+            f"The network is {u:.3f} where GLORYS is {g:.3f}. This was once",
+            "described here as impossible - a *ceiling* - on the reasoning that a",
+            "model trained on GLORYS cannot be closer to the floats than GLORYS",
+            "is. That reasoning is wrong. A model does not merely approach its",
+            "target: it learns the part of GLORYS predictable from surface fields",
+            "and discards the rest, and the discarded part is disproportionately",
+            "GLORYS's own disagreement with the floats. Smoothing toward a 1",
+            "degree monthly reference pushes the same way. Treat the GLORYS row",
+            "as a reference point, not a bound.",
+        ]
+
+    lines += [
+        "",
+        "## RMSE by depth (degC)",
+        "",
+        "Thermocline levels in bold. The 0 m row is `nan` for every model, and",
+        "that is the observations talking: RG's shallowest pressure bin is 2.5",
+        "dbar, so interpolating it to 0 m would be extrapolation and is left",
+        "empty. The aggregates above exclude that level regardless.",
+        "",
+        "| Depth (m) | " + " | ".join(f"{lab} RMSE" for lab, _, _ in found) + " |",
+        "|---:|" + "---:|" * len(found),
+    ]
+    for i, d in enumerate(DEPTHS):
+        cells = " | ".join(f"{res['rmse'][i]:.3f}" for _, res, _ in found)
+        bold = 50.0 <= d <= 200.0
+        depth = f"**{d:.0f}**" if bold else f"{d:.0f}"
+        lines.append(f"| {depth} | {cells} |")
+
+    lines += [
+        "",
+        "## Bias by depth (degC)",
+        "",
+        "Positive is warm. Reported because it is where the network is weakest,",
+        "and because an RMSE column alone hides a systematic offset.",
+        "",
+        "| Depth (m) | " + " | ".join(f"{lab} bias" for lab, _, _ in found) + " |",
+        "|---:|" + "---:|" * len(found),
+    ]
+    for i, d in enumerate(DEPTHS):
+        cells = " | ".join(f"{res['bias'][i]:+.3f}" for _, res, _ in found)
+        bold = 50.0 <= d <= 200.0
+        depth = f"**{d:.0f}**" if bold else f"{d:.0f}"
+        lines.append(f"| {depth} | {cells} |")
+
+    lines += [
+        "",
+        "## Provenance",
+        "",
+        "- Source: Roemmich-Gilson gridded Argo (sio-argo.ucsd.edu), plus the"
+        " monthly updates fetched by `scripts/argo_extend.py`",
+        f"- Inputs: `{_relative(meta.get('data_dir'))}`",
+        "- Regenerate: `python -m okeanos.validate_argo`, then `python -m okeanos.report`",
+        "",
+    ]
+
+    csv = ["depth_m," + ",".join(f"{lab}_rmse,{lab}_bias,{lab}_corr"
+                                 for lab, _, _ in found)]
+    for i, d in enumerate(DEPTHS):
+        row = [f"{d:.0f}"]
+        for _, res, _ in found:
+            row += [f"{res['rmse'][i]:.4f}", f"{res['bias'][i]:.4f}",
+                    f"{res['corr'][i]:.4f}"]
+        csv.append(",".join(row))
+    (REPORTS / "argo_validation.csv").write_text("\n".join(csv) + "\n",
+                                                 encoding="utf-8")
+    (REPORTS / "argo_validation.md").write_text("\n".join(lines), encoding="utf-8")
+    log.info("wrote %s", REPORTS / "argo_validation.md")
+    return True
+
+
+# --------------------------------------------------------------------------
+# the held-out year
+# --------------------------------------------------------------------------
+def write_held_out_report() -> bool:
+    """The 2022 table, rebuilt from history.jsonl rather than transcribed.
+
+    The headline number has to regenerate like every other number here. It is
+    built from the append-only history rather than from `results/`, because the
+    per-depth arrays for the baselines on test were overwritten when they were
+    re-scored on val to restore the comparison table - the aggregates survived
+    only because history is append-only. That is now prevented (the baselines
+    write split-suffixed files), but this report deliberately depends on the
+    durable record rather than on files that can be clobbered.
+    """
+    rows = [r for r in load_history() if r.get("eval_split") == "test"]
+    if not rows:
+        log.info("no test rows in history; skipping the held-out report")
+        return False
+
+    order = ["climatology", "ridge", "gbm", "unet"]
+    names = {"climatology": "Climatology", "ridge": "Ridge",
+             "gbm": "Gradient boosting", "unet": "U-Net"}
+    by_model: dict[str, list[dict]] = {}
+    for r in rows:
+        by_model.setdefault(str(r.get("model")), []).append(r)
+
+    years = sorted({y for r in rows for y in (r.get("eval_years") or [])})
+    event = next((r.get("scoring_event") for r in rows if r.get("scoring_event")),
+                 None)
+
+    lines = [
+        "# The held-out year",
+        "",
+        f"**{', '.join(str(y) for y in years)}, scored once.** Every model here was "
+        "fitted on 2010-2019 only, and the network's normalisation came from "
+        "inside its checkpoints and was never recomputed.",
+        "",
+    ]
+    if event:
+        lines += [
+            f"The network's three seeds were scored in one invocation, event "
+            f"`{event}` - all three before any result was visible, so there was "
+            "no opportunity to look and choose. `okeanos.score` refuses a second "
+            "scoring of this split.",
+            "",
+        ]
+    lines += [
+        "| model | n | below-surface | thermocline |",
+        "|---|---:|---|---|",
+    ]
+
+    agg: dict[str, tuple[float, float, float, float]] = {}
+    for key in order:
+        rs = by_model.get(key) or []
+        if not rs:
+            continue
+        sub = np.array([r["rmse_mean_sub"] for r in rs], dtype="float64")
+        th = np.array([r["rmse_thermocline"] for r in rs], dtype="float64")
+        n = len(rs)
+        if n > 1:
+            s_sd, t_sd = sub.std(ddof=1), th.std(ddof=1)
+            cell_s = f"**{sub.mean():.4f} ± {s_sd:.4f}**"
+            cell_t = f"**{th.mean():.4f} ± {t_sd:.4f}**"
+        else:
+            s_sd = t_sd = float("nan")
+            cell_s, cell_t = f"{sub.mean():.4f}", f"{th.mean():.4f}"
+        agg[key] = (sub.mean(), s_sd, th.mean(), t_sd)
+        lines.append(f"| {names[key]} | {n} | {cell_s} | {cell_t} |")
+
+    if "unet" in agg and "climatology" in agg:
+        u, u_sd, ut, ut_sd = agg["unet"]
+        c, _, ct, _ = agg["climatology"]
+        lines += [
+            "",
+            "## Against the floor",
+            "",
+            f"The network improves on day-of-year climatology by "
+            f"**{(c - u) / c * 100:.1f}%** below the surface and "
+            f"**{(ct - ut) / ct * 100:.1f}%** in the thermocline. That is the "
+            "claim this project can make without qualification.",
+        ]
+
+    if "unet" in agg and "gbm" in agg:
+        u, u_sd, ut, ut_sd = agg["unet"]
+        g, _, gt, _ = agg["gbm"]
+        lines += [
+            "",
+            "## Against gradient boosting",
+            "",
+            "| | gradient boosting | U-Net | difference |",
+            "|---|---:|---:|---|",
+            f"| below-surface | {g:.4f} | {u:.4f} | "
+            f"{'GBM' if g < u else 'U-Net'} ahead by {abs(u - g):.4f} "
+            f"({abs(u - g) / u_sd:.1f} of the network's seed sd) |",
+            f"| thermocline | {gt:.4f} | {ut:.4f} | "
+            f"{'GBM' if gt < ut else 'U-Net'} ahead by {abs(ut - gt):.4f} "
+            f"({abs(ut - gt) / ut_sd:.1f} sd) |",
+            "",
+            "**Neither difference is larger than the network's own spread across "
+            "seeds.** On the held-out year the two methods are level. The "
+            "thermocline margin was 3.5% on validation and did not replicate at "
+            "that size.",
+            "",
+            "The comparison is also not on equal information: the regressors "
+            "receive latitude, longitude and annual harmonics that the network "
+            "never sees. That asymmetry favours the baseline and was never "
+            "resolved.",
+        ]
+
+    lines += [
+        "",
+        "## Provenance",
+        "",
+        "- Regenerate: `python -m okeanos.report`",
+        "- Source: `results/history.jsonl`, append-only",
+        "- Frozen configuration and the exact command: `docs/FREEZE.md`",
+        "",
+    ]
+
+    REPORTS.mkdir(parents=True, exist_ok=True)
+    (REPORTS / "held_out_2022.md").write_text("\n".join(lines), encoding="utf-8")
+    log.info("wrote %s", REPORTS / "held_out_2022.md")
+    return True
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dataset-only", action="store_true")
@@ -545,6 +945,8 @@ def main() -> None:
         write_dataset_report()
     if not args.dataset_only:
         write_baseline_report()
+        write_argo_report()
+        write_held_out_report()
         write_progression_report()
         write_training_curve()
 

@@ -62,7 +62,7 @@ def trained(processed_dir, tmp_path):
 def test_scoring_records_a_comparable_row(trained):
     data_dir, ckpt = trained
     before = len(sc.load_history())
-    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"))
+    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"), ckpt)
     rows = sc.load_history()
 
     assert len(rows) == before + 1
@@ -78,7 +78,7 @@ def test_scoring_records_a_comparable_row(trained):
 
 def test_report_artifacts_are_written(trained):
     data_dir, ckpt = trained
-    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"))
+    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"), ckpt)
     out = results_dir()
     assert (out / "baseline_unet.npz").exists()
     meta = json.loads((out / "baseline_unet.json").read_text(encoding="utf-8"))
@@ -101,7 +101,7 @@ def test_normalisation_comes_from_the_checkpoint_not_the_split(trained, monkeypa
 
     monkeypatch.setattr("okeanos.dataset.compute_norm_stats", explode)
     monkeypatch.setattr("okeanos.train.compute_norm_stats", explode)
-    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"))
+    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"), ckpt)
 
     stored = NormStats.from_dict(tr.load_checkpoint(ckpt)["norm"])
     assert stored.split == "train"
@@ -127,7 +127,7 @@ def test_force_is_recorded_so_the_override_is_visible(trained, monkeypatch):
     data_dir, ckpt = trained
     captured = {}
     monkeypatch.setattr(sc, "record", lambda row: captured.update(row) or row)
-    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val", force=True))
+    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val", force=True), ckpt)
     assert captured["forced_rescore"] is True
 
 
@@ -149,7 +149,7 @@ def test_fingerprint_distinguishes_different_weights(trained, tmp_path):
 
 def test_missing_checkpoint_exits_rather_than_guessing(processed_dir, tmp_path):
     with pytest.raises(SystemExit, match="no checkpoint"):
-        sc.score(_args(checkpoint=tmp_path / "nope.pt", data_dir=processed_dir))
+        sc.score(_args(checkpoint=tmp_path / "nope.pt", data_dir=processed_dir), tmp_path / "nope.pt")
 
 
 def test_train_years_survive_into_the_checkpoint(trained):
@@ -165,20 +165,20 @@ def test_scoring_a_checkpoint_without_train_years_still_works(trained, tmp_path)
     old = tmp_path / "old.pt"
     tr.save_checkpoint(old, **ck)
 
-    sc.score(_args(checkpoint=old, data_dir=data_dir, split="val"))
+    sc.score(_args(checkpoint=old, data_dir=data_dir, split="val"), old)
     assert sc.load_history()[-1]["train_years"] is None
 
 
 def test_predictions_are_finite_over_ocean(trained):
     data_dir, ckpt = trained
-    res = sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"))
+    res = sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"), ckpt)
     assert np.isfinite(res["rmse"][~np.isnan(res["rmse"])]).all()
     assert res["depths"].shape == (15,)
 
 
 def test_no_gradients_are_tracked_while_scoring(trained):
     data_dir, ckpt = trained
-    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"))
+    sc.score(_args(checkpoint=ckpt, data_dir=data_dir, split="val"), ckpt)
     assert torch.is_grad_enabled()   # score() must not leak a disabled state
 
 
@@ -197,3 +197,44 @@ def test_history_refuses_to_write_into_the_real_results_dir(monkeypatch, tmp_pat
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "fake::test")
     with pytest.raises(RuntimeError, match="refusing to write"):
         history.record({"model": "unet", "train_years": [2010], "eval_years": [2020]})
+
+
+def test_several_checkpoints_score_as_one_event(processed_dir, tmp_path, capsys):
+    """Seed replicates must be one scoring event, not several attempts.
+
+    The test guard refuses a second invocation, which is right - scoring twice
+    and keeping the better answer is how a held-out split stops being held out.
+    But three seeds of one frozen configuration are a single experiment, and
+    reporting their mean and spread is more honest than picking one checkpoint
+    on validation. They are all scored before any result is visible, so there
+    is no opportunity to look and choose.
+    """
+    ckpts = []
+    for seed in (0, 1, 2):
+        out = tmp_path / f"seed{seed}"
+        tr.train(_cfg(seed=seed),
+                 _train_args(data_dir=processed_dir, out_dir=out))
+        ckpts.append(out / "last.pt")
+
+    before = len(sc.load_history())
+    sc.main(["--checkpoint", *[str(c) for c in ckpts],
+             "--data-dir", str(processed_dir), "--split", "val",
+             "--max-days", "4", "--device", "cpu"])
+
+    rows = sc.load_history()[before:]
+    events = {r.get("scoring_event") for r in rows}
+    assert len(events) == 1 and None not in events,         "the three rows must share one scoring_event id"
+    assert len({r["checkpoint_sha"] for r in rows}) == 3,         "each checkpoint must be recorded separately"
+
+    out = capsys.readouterr().out
+    assert "one scoring event" in out
+    assert "mean" in out and "sd" in out
+
+
+def test_a_single_checkpoint_records_no_event(trained):
+    """One checkpoint is not an event - the field would be noise in the row."""
+    data_dir, ckpt = trained
+    before = len(sc.load_history())
+    sc.main(["--checkpoint", str(ckpt), "--data-dir", str(data_dir),
+             "--split", "val", "--max-days", "4", "--device", "cpu"])
+    assert sc.load_history()[before:][0].get("scoring_event") is None

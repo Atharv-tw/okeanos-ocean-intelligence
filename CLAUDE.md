@@ -16,7 +16,7 @@ Read `README.md` for what the project is. This file is for how to work in it.
 | [`docs/PS_COMPLIANCE.md`](docs/PS_COMPLIANCE.md) | Every requirement against what actually exists. Check before claiming anything is done. |
 | [`docs/RESEARCH_LOG.md`](docs/RESEARCH_LOG.md) | Findings, decisions and why. Start here for a write-up. |
 | [`docs/TEAM_TASKS.md`](docs/TEAM_TASKS.md) | Parallel workstreams and file ownership. |
-| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, unblocked, owned by Yash. |
+| [`docs/TRACK_E_ARGO.md`](docs/TRACK_E_ARGO.md) | Brief for the ARGO validation track — Gap 2, **closed**; `reports/argo_validation.md` is the output. |
 | [`docs/KAGGLE.md`](docs/KAGGLE.md) | Runbook for training on a free T4. The 4 GB laptop GPU is for debugging only. |
 
 ## Where we stand against SIH26066
@@ -42,17 +42,20 @@ ever raising an error:
    already on the grid (`RESEARCH_LOG.md` §3.10), and the network plus all
    three baselines have been trained and scored on them. `reports/` is now a
    Stage B table and says so at the top.
-2. **"validation framework using independent ARGO observations"** — held-out
-   years of the training target are not independent observations. The PS asks
-   for this twice. No `validate_argo.py` exists. Track E, **owned by Yash**,
-   blocked on nothing at all.
+2. **"validation framework using independent ARGO observations"** — **closed.**
+   `okeanos.validate_argo` scores GLORYS, climatology and the network against
+   Roemmich-Gilson floats over 24 contemporaneous months, and
+   `reports/argo_validation.md` regenerates from it. Read that file before
+   quoting `baseline_comparison.md` as evidence the reconstruction is right:
+   everything in the latter is scored against the training target.
+   `DECISIONS.md` §6.7 has the two silent failures this went through.
 3. **"satellite embeddings" / "embedding engine"** — `UNet.encode()` now exposes
    it and three arms measured what it carries. See `PS_COMPLIANCE.md` Gap 3;
    the structure analysis is `okeanos.embedding`.
 
-Until Gap 1 is trained on and Gap 2 exists, nothing measured here is a
-scientific result: the system predicts a reanalysis from itself and has never
-been compared against an observation.
+All three are closed, so the results are no longer circular by construction.
+That is not the same as being right — see the open debts in `DECISIONS.md` §6,
+of which the largest is that every margin quoted anywhere is a single seed.
 
 ### Current standing
 
@@ -60,12 +63,12 @@ been compared against an observation.
 is authoritative and regenerates from `python -m okeanos.report`. Two things
 about the current state that are worth carrying in your head:
 
-- **The network and gradient boosting are tied below the surface**, on both
-  stages: 0.589 vs 0.592 on Stage A, 0.688 vs 0.689 on Stage B. Both margins
-  are smaller than the validation curve's movement between adjacent epochs. The
-  network's real advantage is in the **thermocline** — 3.5% then, 2.1% now.
-  Two independent input sets agreeing is what makes it a finding rather than an
-  anecdote.
+- **The network and gradient boosting are level.** Tied below the surface on
+  both stages, and on the **held-out 2022 year** gradient boosting is very
+  slightly ahead there (0.688 against 0.6923 ± 0.0067). The thermocline
+  advantage that looked like the network's real edge — 3.5% on validation —
+  fell to **1.3%, under one seed standard deviation**, on 2022. It did not
+  replicate at that size, and the write-up says so. `DECISIONS.md` §6.14.
 - **Quote Stage B, never Stage A.** Stage A's inputs come from the target's own
   model, so 0 m is a pointwise copy and every per-cell model gets an unearned
   advantage. Stage B costs ~17% and is the honest number.

@@ -225,3 +225,54 @@ def test_variant_label_separates_the_arms_in_the_run_history():
     assert describe_variant(
         UNet(in_channels=5, latent_channels=32, use_skips=False)
     ) == "unet-latent32-noskip"
+
+
+def test_zeroed_skips_keep_the_parameter_count_exactly():
+    """The decomposition depends on this and nothing else.
+
+    use_skips=False removes the skips *and* 1.76M parameters, because the
+    decoder convolutions stop taking a concatenated input - so it cannot
+    separate "the decoder needs the skips' information" from "the decoder needs
+    the parameters that consuming them brings". Zeroing the skip tensors
+    changes the information and leaves the architecture untouched.
+    """
+    full = UNet(in_channels=7, base_channels=48, depth=4)
+    zeroed = UNet(in_channels=7, base_channels=48, depth=4, zero_skips=True)
+    dropped = UNet(in_channels=7, base_channels=48, depth=4, use_skips=False)
+
+    assert zeroed.num_parameters() == full.num_parameters()
+    assert dropped.num_parameters() < full.num_parameters()
+
+
+def test_zeroed_skips_actually_remove_the_information():
+    """Two inputs sharing a bottleneck must give the same output.
+
+    If any encoder detail still reached the decoder, they would not.
+    """
+    torch.manual_seed(0)
+    m = UNet(in_channels=5, base_channels=16, depth=4, zero_skips=True).eval()
+    a = torch.randn(1, 5, N_LAT, N_LON)
+    b = torch.randn(1, 5, N_LAT, N_LON)
+    with torch.no_grad():
+        assert not torch.allclose(m(a), m(b))
+        za = m.encode(a)
+        m.to_latent = _Constant(za)
+        assert torch.allclose(m(a), m(b), atol=1e-5)
+
+
+def test_every_architecture_knob_appears_in_the_variant_label():
+    """A label that silently collides is worse than no label.
+
+    "-noskip" was emitted only on the latent branch, so a full-width skip-free
+    run recorded as plain "unet-full" - identical to the control it existed to
+    be compared against.
+    """
+    from okeanos.train import describe_variant
+    labels = {
+        describe_variant(UNet(in_channels=7)),
+        describe_variant(UNet(in_channels=7, zero_skips=True)),
+        describe_variant(UNet(in_channels=7, use_skips=False)),
+        describe_variant(UNet(in_channels=7, pool="avg")),
+        describe_variant(UNet(in_channels=7, latent_channels=32, use_skips=False)),
+    }
+    assert len(labels) == 5, f"labels collide: {sorted(labels)}"

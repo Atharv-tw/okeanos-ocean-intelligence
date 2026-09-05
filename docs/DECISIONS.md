@@ -8,7 +8,7 @@ It exists because the reasoning was spread across a research log, four other
 documents, and a hundred commit messages — recoverable, but not in the time
 anyone actually has.
 
-Last updated **3 September 2026**.
+Last updated **5 September 2026**.
 
 ---
 
@@ -90,7 +90,8 @@ Train 2010–19 · validate 2020–21 · **test 2022**. Adjacent days are
 near-identical, so a shuffled split leaks and inflates every score.
 
 `--split test` requires `--confirm-final` and refuses a second scoring.
-**2022 has never been scored** and is excluded from the Kaggle upload.
+**2022 was scored once, on 5 September 2026** — see §6.14. It was excluded from
+the Kaggle upload until then, and the guard now refuses a second attempt.
 
 ---
 
@@ -282,6 +283,56 @@ floor by **~1%**. The regularisation is doing almost nothing.
 
 ---
 
+### 3.4 The compact bottleneck survives the move to real inputs
+*4 September 2026 · three seeds per arm · the strongest OceanEmbed result*
+
+The 32-channel bottleneck had only ever been measured on Stage A, where it cost
+0.004 below-surface (0.593 against 0.589) and where the inputs come from the
+target's own model. Rebuilt on the Stage B satellite path, three seeds each:
+
+| | below-surface | thermocline |
+|---|---|---|
+| full 768 ch | 0.6850 +- 0.0012 | 0.9762 +- 0.0093 |
+| **latent 32 ch** | **0.6830 +- 0.0019** | **0.9733 +- 0.0052** |
+| difference | **-0.0020**, t = -1.58 | **-0.0029**, t = -0.48 |
+
+Welch on 3 v 3 needs |t| > 4.3 for p < 0.05, so neither is significant. The
+ranges overlap: [0.6812, 0.6849] against [0.6837, 0.6861].
+
+**State it as a bound, not as "no difference".** n = 3 has little power, so
+"indistinguishable" would be hiding the width. The 95% interval on the
+below-surface difference is about [-0.0060, +0.0020]: **the bottleneck costs at
+most 0.002 (0.3%), and may well help.** That is the defensible sentence.
+
+**The Stage A penalty did not carry across, and probably never existed.** It
+was one seed against one seed, 0.004 apart, against a spread since measured at
+sd 0.0012-0.0019 — around two standard deviations, which was never enough to
+call. The Stage B measurement supersedes it.
+
+**What is compressed, at Stage B:**
+
+| | floats/day | vs input |
+|---|---:|---:|
+| input, 7 x 101 x 241 | 170,387 | 1x |
+| full bottleneck, 768 ch | 86,016 | 1.98x |
+| **latent 32** | **3,584** | **47.5x** |
+
+Two things this does **not** say, and both belong next to the number wherever
+it appears:
+
+* **The model does not get smaller.** 16,339,487 parameters against the
+  control's 16,288,767 — the two 1x1 projections cost more than the narrowing
+  saves. The compression is of the representation, not of the network.
+* **The latent is not sufficient.** The skips still carry full-resolution
+  detail around the bottleneck, so this measures how narrow the central path
+  can be while the shortcuts remain. What 3,584 floats can reconstruct *alone*
+  is arm C, and that is 0.709 on Stage A — losing to gradient boosting. See
+  §6.9's neighbouring claim split: "the U-Net learns a 32-channel central
+  latent while retaining high-resolution skip pathways" is supported; "the
+  32-channel embedding contains the ocean state" is not.
+
+---
+
 ## 4. Protocol — the rules that keep numbers honest
 
 These exist because each was violated once.
@@ -358,11 +409,48 @@ It carries ADT. The name was already wrong for Stage A (`zos`). `ssh` is correct
 for both. Renaming touches `grid.py` — the single source of truth — and every
 checkpoint's recorded channel list. **Flagged, not done. Your call.**
 
-### 6.2 Margins are under-characterised — no seeds
-Every comparison rests on single runs. The U-Net's 0.589 against gradient
-boosting's 0.592 is **0.5%**, and the validation curve moves more than that
-between adjacent epochs (plateau sd 0.0025). **Below the surface they are tied**,
-and the write-up should say so. Three to five seeds would settle it.
+### 6.2 The noise floor — measured
+*3 September 2026 · closed for the control; every comparison now has a width*
+
+Three replicates of the 20-epoch Stage B control, identical but for the seed:
+
+| seed | below-surface | thermocline | best epoch |
+|---|---:|---:|---:|
+| 42 | 0.6861 | 0.9868 | 5 |
+| 43 | 0.6837 | 0.9697 | 6 |
+| 44 | 0.6852 | 0.9721 | 6 |
+| **mean** | **0.6850** | **0.9762** | |
+| **sd** | **0.0012** | **0.0093** | |
+
+**Seed 42 reproduced.** 0.686143 against the 0.686076 already on record — a
+gap of 6.7e-5, some 18x smaller than the seed-to-seed sd. The runs are near
+deterministic given a seed, so what follows is seed variance and not drift.
+
+**The thermocline is 8x noisier than the below-surface aggregate** (sd 0.0093
+against 0.0012, or 0.95% against 0.18%). It is also the headline metric. That
+asymmetry is the single most useful thing here: a thermocline margin needs to
+be roughly eight times larger than a below-surface one to mean the same thing,
+and nothing in this repository was reading them that way.
+
+Scoring every margin against the difference of two single runs (sd x sqrt 2 —
+0.0017 below-surface, 0.0131 thermocline):
+
+| comparison | below-surface | thermocline | verdict |
+|---|---:|---:|---|
+| zeroed skips | 32.3 sd | 6.8 sd | **overwhelming** |
+| gradient boosting | 2.3 sd | 2.5 sd | suggestive, not settled |
+| 60 epochs vs 20 | 1.8 sd | 0.0 sd | **null, as reported** |
+| average pooling | 1.2 sd | **0.1 sd** | **not a result — see §6.9** |
+
+**What this costs going forward.** An effect smaller than about 0.005
+below-surface cannot be resolved by one run per arm. Stage A's latent-32 cost
+0.004, which is exactly at that edge — so the Stage B latent-32 run must be
+three seeds, not one, or it will answer nothing. Budget three seeds per arm
+from here: 22 minutes each, about an hour per arm on a T4.
+
+Still unmeasured: gradient boosting's own seed spread. The 2.3 sd above
+accounts for the network's variance only, so the tie-or-win question against
+GBM is narrower than it looks, not settled.
 
 ### 6.3 Does history help? — the unanswered architectural question
 Thermocline depth integrates weeks of wind forcing. Our formulation is strictly
@@ -371,35 +459,144 @@ previous *k* days as extra input channels** — a dataset change, no new
 architecture. If skill improves, ConvLSTM or temporal attention is justified;
 if not, it is not.
 
-### 6.4 The schedule is mismatched to the useful window
-*config written, not yet run: `configs/run_d_short_schedule.yaml`*
+### 6.4 The schedule was *not* the limitation — hypothesis rejected
+*resolved 3 September 2026 · `configs/run_d_short_schedule.yaml`*
 
-Every run bottoms early and spends the rest of its budget getting worse:
+Every run bottoms at epoch 5–8 of 60, so the hypothesis was that `epochs` is
+also `T_max` for the cosine schedule and the model reaches its best point
+before annealing has done anything. Tested on Stage B, T4, everything frozen
+but `epochs`:
 
-| run | best epoch of 60 |
-|---|---:|
-| Stage A, 768 ch, skips | 8 |
-| arm B, 32 ch, skips | 5 |
-| arm C, 32 ch, **no skips** | **24** |
-| Stage B, 7 channels | 5 |
+| | epochs | best epoch | LR there | below-surface | thermocline |
+|---|---:|---:|---:|---:|---:|
+| control | 60 | 6 | 2.90e-4 (97%) | 0.688 | 0.976 |
+| short | 20 | 5 | 2.38e-4 (79%) | **0.686** | 0.987 |
 
-Three architectures and two input sets, all turning between 5 and 8 — except
-the one with a load-bearing information bottleneck. That is a property of the
-setup, not a quirk of a run, and roughly 90% of every run is spent making the
-model worse.
+A 3× shorter schedule puts the learning rate 18 points lower at the minimum and
+reaches the same answer — 0.3% apart, inside the noise, thermocline moving the
+other way. **The premise was right and the fix does not work:** the model does
+reach its best point before annealing matters, but moving the annealing earlier
+does not move the minimum.
 
-The hypothesis: `epochs` is also `T_max` for `CosineAnnealingLR`, so a
-60-epoch schedule is still at ~2.8e-4 when validation bottoms at epoch 5. The
-model reaches its best point while the learning rate is essentially untouched
-and never gets an annealed phase anywhere near it. Annealing over 20 epochs
-puts the low-rate phase where the useful window is.
+**The useful finding is negative and practical.** This trains in ~6 epochs
+rather than 60 at no cost in skill — 5 minutes instead of 55. Use the short
+schedule for iteration; there is no reason to pay for 60.
 
-**This is not early stopping.** Early stopping keeps the trajectory and
-truncates it; this changes the trajectory. Both are worth knowing, and
-conflating them in a write-up would misattribute whatever is found.
+### 6.9 Average pooling — the recommendation is withdrawn
+*3 September 2026 · measured one seed, retracted the same day against §6.2*
 
-### 6.5 The Stage A → Stage B gap has a device confound
-*open · a T4 Stage B run closes it*
+The mechanism is still sound. Max pooling keeps the warmest cell of each 2x2
+and discards three, at every one of four downsampling steps — the
+classification question, *is the feature present anywhere here*, and the wrong
+one when the answer being regressed is a smooth field whose mean is the
+quantity of interest. Parameter count is identical at 16,288,767, so the
+operation is genuinely all that changes.
+
+**What was reported, and what it was measured against:**
+
+| | vs GLORYS | vs ARGO |
+|---|---|---|
+| max, seed 42 alone | 0.686 / 0.987 | 0.784 / 1.200 |
+| avg, one seed | 0.683 / 0.975 | 0.771 / 1.187 |
+
+**The control it was compared against was a single seed, and it was the worst
+of three on the thermocline.** With the spread now measured:
+
+| | avg | control, 3 seeds | verdict |
+|---|---:|---|---|
+| below-surface | 0.6830 | 0.6850 +- 0.0012 | 1.2 sd — outside all three, barely |
+| thermocline | 0.9750 | 0.9762 +- 0.0093 | **0.1 sd — dead centre** |
+
+The thermocline gain was 0.987 against 0.975. The control's three seeds are
+0.9868, 0.9697, 0.9721 — so 0.987 was the unluckiest of them, and the entire
+advantage was the draw. Against the mean it is 0.0012, a tenth of one standard
+deviation.
+
+Below the surface avg does beat all three control seeds, but by 0.0007 —
+smaller than the control's own range. That is where the evidence sits: a hint,
+not a finding.
+
+**The bias structure is the part still worth chasing.** The near-surface warm
+bias roughly halves (+0.177 to +0.095 degC at 0 m) and the thermocline cold
+bias deepens (-0.189 to -0.295 at 125 m). A systematic change in the *shape* of
+the bias is less easily produced by seed noise than a change in a scalar RMSE,
+and it is the direction the mechanism predicts. The ARGO comparison points the
+same way, but both sides of it are one seed.
+
+**Status: not established.** Three seeds of avgpool would settle it, about an
+hour. Until then the control stays max pooling, and nothing in a slide should
+say average pooling helps.
+
+**The lesson is more valuable than the arm.** This recommendation was made,
+written into the register, and committed, on a comparison against one control
+run — and it did not survive the control being run twice more. Everything
+compared against a single control before 2026-09-03 is under the same
+suspicion.
+
+### 6.4b Capacity and information flow — half decomposed
+*measured 3 September 2026 · the information leg is closed, the capacity leg is not*
+
+**Result: the skips' *information* is worth 8.0%, at bit-identical capacity.**
+Stage B, 20 epochs, T4, everything held constant except that the skip tensors
+are replaced with `torch.zeros_like(skip)` before concatenation:
+
+| | params | skips | below-surface | thermocline |
+|---|---:|---|---:|---:|
+| control | 16,288,767 | on | **0.686** | 0.987 |
+| zeroed | 16,288,767 | **zeroed** | **0.741** | 1.065 |
+
+The parameter counts are equal to the digit — the concatenation still happens,
+the decoder convolutions still take the same input width — so the 8.0% is
+information and nothing else. The overfit gate says the same thing more
+sharply: on one batch, the control drives the loss down about tenfold, the
+zeroed model only 4.26× (1.267 → 0.297) and *fails* the gate. Two models with
+identical parameter counts, one of which cannot memorise a single batch. That
+is an information bottleneck by definition.
+
+**The capacity leg is still open.** Completing it needs a Stage B run with
+`use_skips: false` (params drop to 14,526,207). Then control → zeroed is pure
+information and zeroed → no-skips is pure capacity, with information already
+absent from both. Arm C cannot fill that slot: it is **Stage A**, so the
+comparison below spans two different input sets and two different targets.
+
+| | stage | params | bottleneck | skips | below-surface |
+|---|---|---:|---|---|---:|
+| A | A | 16,287,903 | 768 ch | yes | 0.589 |
+| B | A | 16,338,623 | 32 ch | yes | 0.593 |
+| C | A | 14,576,063 | 32 ch | **no** | 0.709 |
+
+The original reasoning below is kept because it turned out to be right, and
+because it is a worked example of an argument standing in for a measurement.
+
+---
+
+*Superseded reasoning, retained:*
+
+It is tempting to conclude from arm C that information flow is the remaining
+lever. **Arm C does not establish that**, because removing the skips also
+removes 1.76M parameters (11%) — the decoder convolutions stop taking a
+concatenated input:
+
+| | params | bottleneck | skips | below-surface |
+|---|---:|---|---|---:|
+| A | 16,287,903 | 768 ch | yes | 0.589 |
+| B | 16,338,623 | 32 ch | yes | 0.593 |
+| C | 14,576,063 | 32 ch | **no** | 0.709 |
+
+One argument narrows it: this model overfits hard (train 0.037 against val
+0.15), so removing 11% of parameters should *help* validation. Arm C was 20%
+worse, so the capacity change and the observed effect have opposite signs,
+making information loss the likelier explanation. That is an argument, not a
+measurement.
+
+**The clean experiment:** keep arm A's architecture exactly — same parameter
+count, same concatenation — and feed **zeros** into the skip tensors.
+Information flow changes; capacity cannot, by construction. A vs A-zeroed
+isolates information at fixed capacity; C vs A-zeroed isolates capacity at
+fixed information. At 6 epochs each, this is minutes.
+
+### 6.5 The Stage A → Stage B gap had a device confound — now closed
+*resolved 3 September 2026 · measured at zero*
 
 Stage B costs about 17% against Stage A on every model, and the natural reading
 is that this is the price of inputs that do not come from the target's own
@@ -411,9 +608,10 @@ model. That is very probably right, but it is not the only thing that changed:
 | **Stage B U-Net** | **GTX 1650** | **fp32** (AMP fell back) |
 | every baseline, both stages | CPU | — |
 
-AMP against fp32 typically moves a final metric by well under 1%, so a 17%
-effect is overwhelmingly the inputs. But the attribution is not airtight and
-should not be stated as though it were.
+**Measured, rather than argued.** The same configuration was trained on both:
+below-surface 0.688 on the GTX 1650 in fp32 and 0.688 on the T4 in fp16 -
+identical to three decimals - with the thermocline 0.988 against 0.976. The
+fp32 fallback was worth essentially nothing, and the 17% is the inputs.
 
 **The Stage B table itself is unaffected** — all four models ran on this
 machine, and the three baselines are scikit-learn, where precision is not in
@@ -425,13 +623,330 @@ GLORYS carries no winds, so `uwnd`/`vwnd` are the only Stage B channels with no
 counterpart already on the target grid. They are verified for coverage and
 plausibility only.
 
-### 6.7 Gap 2 — ARGO validation — has not started
-Owned by Yash. The PS asks for it twice. Until it exists, the model has never
-been compared against a real measurement. `TRACK_E_ARGO.md`.
+### 6.7 Gap 2 — ARGO validation — closed, and the reporting with it
+*closed 3 September 2026*
+
+24 matched months, 2020-01 to 2021-12, on ARGO's own 1° grid:
+
+| | below-surface | thermocline |
+|---|---:|---:|
+| Climatology (floor) | 0.965 | 1.326 |
+| GLORYS (the training target) | 0.843 | 1.306 |
+| **U-Net (Stage B)** | **0.784** | **1.200** |
+
+Two corrections were needed along the way, both of which had produced numbers
+that looked fine:
+
+**The comparison was climatological, and the periods did not overlap.** Both
+sides were collapsed to a 12-month climatology while the base RG file covered
+2004-2018 and the validation split is 2020-21 — so our specific years were
+scored against a fifteen-year mean from a different period, anything carrying
+an interannual signal was penalised for having one, and day-of-year climatology
+came out *ahead* of the reanalysis, 0.540 to 0.825. `scripts/argo_extend.py`
+fetches the monthly updates that carry the record to 2021; `load_argo_series`
+folds them in; and an empty month intersection now raises instead of falling
+back. Nothing about this ever failed loudly.
+
+**The numbers and the figures came from different code.** The correct
+contemporaneous comparison lived in a script that wrote no report, while
+`okeanos.validate_argo` — which wrote the three `reports/rmse_by_depth_*_argo.png`
+figures — still ran the artefact version. So the retracted result was sitting
+in the reports directory looking like a result, ready to be picked up by
+anyone building a slide. The logic now lives in the module, the script is a
+thin forwarder, and `okeanos.report` writes `reports/argo_validation.md`
+alongside the figure so the ARGO table regenerates like every other number.
+
+**On the network beating its own target** (0.784 against GLORYS's 0.843): this
+was once called a ceiling, on the reasoning that a model trained on GLORYS
+cannot be closer to the floats than GLORYS is. That is wrong. The model learns
+the part of GLORYS predictable from surface fields and discards the rest, and
+the discarded part is disproportionately GLORYS's own disagreement with the
+floats; smoothing toward a 1° monthly reference pushes the same way. It is a
+reference point, not a bound. See `reports/argo_validation.md`.
 
 ### 6.8 `docs/NEW PS.md` is a raw paste
 Superseded by `PROBLEM_STATEMENT.md`. Harmless, but it is a second copy of the
 PS and copies drift.
+
+---
+
+### 6.10 The network is half as rough as GLORYS, and the ARGO test is unresolved
+*4 September 2026 · `okeanos.variance`, 731 days of the validation split*
+
+**What the network reproduces, as a fraction of GLORYS:**
+
+| | 0-30 m | thermocline | below 300 m |
+|---|---:|---:|---:|
+| total spatial sd | 0.86-0.97 | 0.92-1.05 | 0.95-0.98 |
+| **grid-scale gradient** | **0.46-0.49** | **0.46-0.54** | **0.22-0.33** |
+| temporal sd | 0.91-0.97 | 0.81-0.94 | 0.42-0.59 |
+
+This is a finding in its own right and belongs in the write-up regardless of
+the ARGO question. The reconstruction gets the **basin-scale field right** —
+total spatial variability is within a few percent of the reanalysis at every
+level — and captures day-to-day variability well near the surface. What it does
+not do is **eddy-scale structure**: it produces about half of GLORYS's
+grid-scale gradient in the upper ocean and about a quarter below 300 m, and its
+temporal variability collapses to 0.42 at 1000 m.
+
+That is what an MSE-trained model is supposed to do — regress the conditional
+mean — but "our reconstruction resolves mesoscale features" is not a claim this
+supports, and nothing in a slide should imply it.
+
+**The ARGO smoothness test did not resolve.** The hypothesis was the double
+penalty: a smooth field scored against a smooth 1 deg monthly reference beats
+one carrying correct eddy variance, so the network's 0.784 against GLORYS's
+0.843 might be an artefact rather than skill. The test was whether the
+advantage concentrates at the depths where the model is smoothest.
+
+| deficiency measure | vs absolute advantage | vs relative advantage |
+|---|---:|---:|
+| grid gradient | -0.185 | +0.236 |
+| spatial sd | -0.625 | -0.514 |
+| temporal sd | +0.047 | +0.385 |
+
+r runs from -0.625 to +0.385 across six reasonable specifications, over 15
+levels that are not independent. **That is the diagnostic failing, not the
+hypothesis being refuted** — and it would have been easy to quote the -0.185
+alone and call the model cleared.
+
+**The decisive experiment, not yet run:** smooth GLORYS until its grid-scale
+gradient matches the network's, then score *that* against ARGO. Smoothing
+removes the double penalty GLORYS pays. If smoothed GLORYS then wins, the
+advantage was smoothness and the claim shrinks to "competitive with the
+reanalysis, with a variance caveat". If the network still wins against a GLORYS
+matched to its own roughness, the advantage is skill and can be stated plainly.
+A spatial filter and a re-score; no retraining.
+
+**Until then, do not say the reconstruction beats the reanalysis.** Say it
+scores closer to the floats than the reanalysis does on the tested 24 months,
+and that whether this reflects skill or smoothing is not yet settled.
+
+---
+
+### 6.11 Most of the ARGO advantage was smoothness
+*4 September 2026 · `okeanos.smooth_control`, three seeds*
+
+The control the evaluator asked for. GLORYS is smoothed until its grid-scale
+gradient matches the network's, then re-scored against the floats. **Sigma is
+solved from the gradient diagnostic alone** — GLORYS and the network, ARGO
+nowhere in it — because picking sigma by which value scores best would make the
+external validation a tuning set. Matched to 0.4%: smoothed 0.0840 against the
+network's 0.0843 at 0.25 degrees, and the match survives aggregation to 1
+degree (0.2475 against 0.2482).
+
+| | below-surface | thermocline |
+|---|---:|---:|
+| GLORYS | 0.843 | 1.306 |
+| **GLORYS smoothed to match** | **0.800** | **1.248** |
+| U-Net, 3 seeds | 0.7817 +- 0.0179 | 1.2020 +- 0.0243 |
+
+**Smoothing GLORYS accounts for most of the gap:**
+
+| | total advantage | explained by smoothness | survives |
+|---|---:|---:|---:|
+| below-surface | 0.059 | **0.043 (73%)** | 0.016 (27%) |
+| thermocline | 0.106 | **0.057 (54%)** | 0.049 (46%) |
+
+**What survives, and whether it is real.** All three seeds beat the smoothed
+control on both aggregates. But below the surface the margin is 0.018 against a
+seed sem of 0.010 — **1.8 standard errors, not significant**. The thermocline
+is better at 3.3 sem, which is suggestive and still not conclusive at n = 3.
+
+**So the claim does not survive in its strong form.** "The reconstruction is
+closer to the floats than the reanalysis" is true of the raw comparison and
+mostly explained by roughness. What is supportable:
+
+> Against independent ARGO floats over 24 contemporaneous months, the
+> reconstruction scored at least as close as the reanalysis. Roughly
+> three-quarters of its apparent below-surface advantage is attributable to its
+> lower grid-scale variability; a roughness-matched reanalysis closes most of
+> the gap. A residual advantage remains in the thermocline that roughness does
+> not explain, at the limit of what three seeds can resolve.
+
+**A separate finding worth carrying: the ARGO score is 15x noisier across seeds
+than the GLORYS score** — sd 0.0179 against 0.0012. Seed choice matters far more
+when scoring against independent observations than against the training target,
+which makes sense (disagreement with ARGO includes the part of GLORYS the model
+fails to learn, and that part varies) and means **no single-seed ARGO number
+should ever be quoted as a margin.** Every ARGO comparison in this repository
+before today was single-seed.
+
+### 6.11b The table that says which checkpoint every number came from
+*4 September 2026 · `reports/argo_final_table.md`*
+
+Numbers quoted on 3-4 September came from at least three different
+checkpoints - a 60-epoch full-width run, three 20-epoch full-width seeds, three
+20-epoch latent-32 seeds - and the prose did not always say which. The 0.784
+carried through most of that period is the *60-epoch* checkpoint; the
+three-seed mean of the 20-epoch control is 0.7816. `okeanos.argo_final` now
+emits one table with architecture, seed, scored epoch, training years, input
+channels, data directory and a normalisation fingerprint beside every number,
+and states whether the protocol columns agree rather than leaving it assumed.
+They do: stage B, 7 channels, `data/processed_b`, 2010-2019 training, 20
+epochs, fingerprint `7ed4e965`, 24 matched months.
+
+| arch | n | below-surface | vs smoothed GLORYS | thermocline | vs smoothed |
+|---|---:|---|---|---|---|
+| full 768 | 3 | 0.7816 +- 0.0182 | 0.800 (+1.7 sem) | 1.2017 +- 0.0243 | 1.248 (+3.3 sem) |
+| **latent 32** | 3 | **0.7764 +- 0.0095** | 0.800 (**+4.2 sem**) | **1.1902 +- 0.0309** | 1.246 (+3.2 sem) |
+
+Latent-32 is not worse against the floats either, and its seed spread is half
+the control's below the surface (0.0095 against 0.0182) - which is why its
+margin over the roughness-matched control reaches 4.2 sem where the full-width
+model reaches 1.7. Read that as the compact model being *more stable*, not as
+it being better: the means differ by 0.005, well inside either spread.
+
+### 6.12 `mask.npy` is the *surface* mask, and two diagnostics assumed otherwise
+*4 September 2026 · found by an impossible number*
+
+GLORYS is NaN below the sea floor: 277 cells at 10 m, **2,916 of 12,068 ocean
+cells at 1000 m — 24%**. `data/processed/mask.npy` marks surface ocean and says
+nothing about it.
+
+Two consequences, both silent:
+
+* `smooth_control.smooth_masked` ran `nan_to_num` before smoothing, putting
+  0 degC holes into a 25 degC ocean. Smoothing then **raised** the grid-scale
+  gradient — 0.2168 to 0.7022 at sigma 1 — which is impossible for a smoothing
+  operator, and is the only reason the bug was noticed. Sigma saturated at its
+  ceiling for 13 of 15 levels and the "matched" control was not matched. It now
+  raises rather than returning an unmatched field;
+* `variance.grid_gradient` and its neighbours evaluated the prediction (finite
+  everywhere) and the truth (not) over **each field's own valid cells**, which
+  are different sets, most different at depth — exactly where the ratio looked
+  worst. Every statistic now uses one shared per-level mask built from the
+  truth. The corrected ratios move by 0.02-0.03 at depth, so the conclusion
+  held, but it held by luck.
+
+The general lesson is in `CLAUDE.md`'s traps list already: a mask is a claim
+about one surface, not about a volume. Check which.
+
+---
+
+### 6.13 The anomaly target is decisively worse, and the bottleneck is free under both
+*4 September 2026 · 2x2, three seeds per cell, `configs/run_h_*`, `run_i_*`*
+
+Crossed rather than sequenced, so that an architecture conclusion cannot turn
+out to depend on the target formulation. All twelve runs share stage B, seven
+channels, `data/processed_b`, 2010-2019 training, 20 epochs and normalisation
+fingerprint `7ed4e965`; the six anomaly runs share climatology fingerprint
+`c90873aa48`.
+
+**Below-surface RMSE, absolute space:**
+
+| | full 768 | latent 32 |
+|---|---|---|
+| absolute T | **0.6850 +- 0.0012** | **0.6830 +- 0.0019** |
+| anomaly T | 0.7425 +- 0.0025 | 0.7434 +- 0.0083 |
+
+**Thermocline:**
+
+| | full 768 | latent 32 |
+|---|---|---|
+| absolute T | **0.9762 +- 0.0093** | **0.9733 +- 0.0052** |
+| anomaly T | 1.0890 +- 0.0070 | 1.0898 +- 0.0092 |
+
+| effect | below-surface | thermocline |
+|---|---|---|
+| **target** (anomaly - absolute) | **+0.0590, +8.6%, 32 sem** | **+0.1146, +11.8%, 36 sem** |
+| architecture (latent32 - full) | -0.0005, -0.1%, 0.3 sem | -0.0011, -0.1%, 0.3 sem |
+| interaction | +0.0030, 0.8 sem | +0.0037, 0.6 sem |
+
+Three readings, in order of how well supported they are.
+
+**The bottleneck is free under both targets.** The architecture effect is 0.3
+sem in both columns and the interaction is under 1 sem. That is what the
+crossed design was for: 768 -> 32 costs nothing whether the model regresses
+absolute temperature or departures, so the compact-representation result does
+not depend on the target formulation. This is the strongest thing in the table.
+
+**The anomaly target hurts, and it is not close.** 32 and 36 sem. Nothing else
+tested in this project has moved the metric by more than 1% except zeroing the
+skips; this moves it by 9-12% in the wrong direction.
+
+**Why is less certain, and two candidates are not separated.**
+
+*Irreducible climatology noise.* The target is `absolute - clim`, and `clim`
+carries sampling error from ten years of interannual variability. The +-5 day
+window gives 110 samples per day-of-year but only about **ten independent
+ones** - neighbouring days within a year are nearly the same field. That error
+is a fixed function of day-of-year, and the network receives **no date input**,
+so it cannot learn it. It becomes irreducible error in a way it never is for
+the absolute target. This is the leading explanation and it predicts the
+degradation shrinks with a longer record, which is testable and untested.
+
+*Under-training.* The anomaly arm turns later - best epochs 7, 9, 9, 10, 10, 11
+against the absolute arm's 4-9 - so 20 epochs, a budget chosen for the absolute
+arm, may not be its budget. None hit the last epoch, so all six did turn, but
+the comparison is not budget-matched in the sense of each arm getting its own
+optimum. A 40-epoch anomaly run would close this and has not been done.
+
+**What this does not license.** It says the target formulation tested here, at
+this budget, with a ten-year climatology, is worse. It does not say anomaly
+targets are a bad idea in general, and it says nothing about whether the
+information in the surface fields is the ceiling. Feature representation,
+temporal context, architecture and loss design are all untouched.
+
+The defensible sentence: *the absence of improvement from anomaly targets,
+together with the observed overfitting and the stability across architectures,
+suggests that changing the target formulation alone is unlikely to address the
+current performance ceiling.*
+
+---
+
+### 6.14 The held-out year: 2022, scored once
+*5 September 2026 · scoring event `f2b52a5cee83` · this number does not change*
+
+The frozen latent-32 configuration, three seeds, scored on 2022 in a single
+invocation before any result was visible. All four models fitted on 2010-2019
+only; the network's normalisation came from inside its checkpoints and was
+never recomputed.
+
+| model | below-surface | thermocline |
+|---|---:|---:|
+| Climatology | 0.9040 | 1.3780 |
+| Ridge | 0.8770 | 1.2570 |
+| Gradient boosting | **0.6880** | 0.9920 |
+| **U-Net, 3 seeds** | **0.6923 +- 0.0067** | **0.9788 +- 0.0166** |
+
+**It generalises.** Validation 0.6830 to test 0.6923 is +1.4% below-surface and
++0.6% in the thermocline. A small, healthy gap in the expected direction: the
+architecture was chosen on validation, and it cost about a percent.
+
+**It does not beat gradient boosting on the held-out year.**
+
+| | validation | test |
+|---|---|---|
+| below-surface, vs GBM | U-Net ahead by 0.006 | **GBM ahead by 0.004** (0.6 sd) |
+| thermocline, vs GBM | U-Net ahead by 0.036, **3.5%** | U-Net ahead by 0.013, **1.3%** (0.8 sd) |
+
+Below the surface the sign flips; in the thermocline the margin shrinks to
+under one standard deviation of the network's own seed spread. **On 2022 the
+two are indistinguishable on both aggregates.**
+
+The thermocline advantage was the network's headline claim and `CLAUDE.md`
+called it "the network's real advantage - 3.5% then, 2.1% now", noting that two
+independent input sets agreeing made it a finding rather than an anecdote. A
+third evaluation on an unseen year does not reproduce it at that size. It is
+still positive, on all three seeds, in the right direction - but 1.3% at 0.8 sd
+is not a claim, and the honest statement is that the two methods are level.
+
+**Both still beat the baselines convincingly**: 23.4% below-surface and 29.0%
+in the thermocline over day-of-year climatology, and comfortably past ridge.
+That part replicates.
+
+**What this is not.** It is not evidence that the U-Net is the wrong
+architecture, and not evidence that deep learning is unnecessary here - one
+architecture at one resolution on one region, against a gradient-boosting model
+that receives latitude, longitude and annual harmonics the network never sees
+(`CLAUDE.md`, "compare models on equal information"). That asymmetry was never
+resolved and it cuts in the baseline's favour. The feature-parity experiment
+would have addressed it and was never run.
+
+**Why it is reported anyway.** A negative result stated at the width it earns
+is publishable; quietly reporting the validation margin instead is not. The
+number is what the frozen model produced on a year it had never seen.
 
 ---
 

@@ -249,7 +249,12 @@ def main() -> None:
     print(report(res, name=f"{args.model}  [{args.eval_split}]"))
 
     RESULTS.mkdir(exist_ok=True)
-    np.savez(RESULTS / f"baseline_{args.model}.npz",
+    # Split-suffixed, so scoring "test" cannot overwrite the "val" arrays.
+    # It did once: the baselines were scored on test, then re-scored on val to
+    # restore the comparison table, and the test per-depth curves were lost.
+    # The aggregates survived only because history.jsonl is append-only.
+    suffix = "" if args.eval_split == "val" else f"_{args.eval_split}"
+    np.savez(RESULTS / f"baseline_{args.model}{suffix}.npz",
              **{k: v for k, v in res.items() if isinstance(v, np.ndarray)})
     save_curve(res, RESULTS / f"rmse_by_depth_{args.model}.png",
                title=f"{args.model} baseline")
@@ -277,7 +282,7 @@ def main() -> None:
         meta["feature_importance"] = dict(
             zip(feature_names(n_channels), [float(v) for v in imp],
                 strict=True))
-    with (RESULTS / f"baseline_{args.model}.json").open("w", encoding="utf-8") as fh:
+    with (RESULTS / f"baseline_{args.model}{suffix}.json").open("w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
 
     record({**{k: v for k, v in meta.items() if k != "feature_importance"},

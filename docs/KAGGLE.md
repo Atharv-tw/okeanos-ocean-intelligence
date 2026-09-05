@@ -158,12 +158,29 @@ only queries availability sails past the check and every training command then
 dies — while the run still reports COMPLETE, because `!cmd` failures do not
 fail a notebook. Probe with an actual matmul; the generated notebooks do.
 
-**The API cannot pin the accelerator.** An `"accelerator": "nvidiaTeslaT4"`
-field in `kernel-metadata.json` is accepted by `kernels push` and then silently
-dropped — `kernels pull` returns metadata without it, and the run was assigned
-a P100 twice in a row. So a fully automated run gets whatever Kaggle hands it.
-A notebook whose accelerator was set once in the UI keeps that setting across
-API pushes, which is the practical workaround.
+**The API cannot pin the accelerator, and a push clears it.** An
+`"accelerator": "nvidiaTeslaT4"` field in `kernel-metadata.json` is accepted by
+`kernels push` and then dropped — `kernels pull -m` returns
+`"accelerator": null` on a kernel that is *currently pinned to T4 in the UI*, so
+the field is not merely ignored on write, it does not round-trip at all.
+
+**Every `kernels push` resets the accelerator, including on an existing
+notebook.** This file previously claimed the UI setting survives an API push.
+It does not. `okeanos-anomaly-target` was pinned to T4 by hand, ran on a T4,
+and then drew a P100 on the very next push. Three new slugs and one re-push
+have now all drawn P100s, which is four for four.
+
+So the workflow is:
+
+    kernels push          # starts immediately, on whatever Kaggle picks
+    # check the log: if P100, set Accelerator to T4 x2 in the UI and re-run
+    # re-pin after EVERY push, not just the first
+
+There is no push-without-running, so the first attempt of any push is a
+throwaway whenever it draws a P100. The matmul probe keeps that cost at about
+25 seconds instead of a wasted hour, which is the only reason this is an
+annoyance rather than a problem.
+
 - *Settings → Internet →* **on** (needed for the clone; not needed to train).
 - *Add Data →* your `okeanos-processed` dataset.
 

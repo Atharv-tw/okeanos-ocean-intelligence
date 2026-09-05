@@ -121,12 +121,17 @@ def main() -> None:
     print(report(res, name=f"climatology  [{args.eval_split}]"))
 
     RESULTS.mkdir(exist_ok=True)
-    np.savez(RESULTS / "baseline_climatology.npz", **{
+    # Split-suffixed, so scoring "test" cannot overwrite the "val" arrays.
+    # It did once: the baselines were scored on test, then re-scored on val to
+    # restore the comparison table, and the test per-depth curves were lost.
+    # The aggregates survived only because history.jsonl is append-only.
+    suffix = "" if args.eval_split == "val" else f"_{args.eval_split}"
+    np.savez(RESULTS / f"baseline_climatology{suffix}.npz", **{
         k: v for k, v in res.items() if isinstance(v, np.ndarray)
     })
     # Recorded so the generated report can state how each number was produced.
     import json
-    with (RESULTS / "baseline_climatology.json").open("w", encoding="utf-8") as fh:
+    with (RESULTS / f"baseline_climatology{suffix}.json").open("w", encoding="utf-8") as fh:
         json.dump({
             "model": "climatology",
         # Climatology uses no inputs at all - only day-of-year and the target -

@@ -68,11 +68,22 @@ class DoubleConv(nn.Module):
 
 
 class Down(nn.Module):
-    """Halve the resolution, then double the channels."""
+    """Halve the resolution, then double the channels.
 
-    def __init__(self, in_ch: int, out_ch: int, dropout: float = 0.0) -> None:
+    `pool` is "max" or "avg", and the choice is physical rather than
+    incidental. Max-pooling a temperature field keeps the warmest cell of each
+    2 x 2 and discards the other three, at every one of the four downsampling
+    steps. That is the right operation when the question is "is the feature
+    present anywhere here", and the wrong one when the answer being regressed
+    is a smooth field whose mean matters - average pooling preserves it.
+    """
+
+    def __init__(self, in_ch: int, out_ch: int, dropout: float = 0.0,
+                 pool: str = "max") -> None:
         super().__init__()
-        self.pool = nn.MaxPool2d(2)
+        if pool not in {"max", "avg"}:
+            raise ValueError(f"pool must be 'max' or 'avg', got {pool!r}")
+        self.pool = nn.MaxPool2d(2) if pool == "max" else nn.AvgPool2d(2)
         self.conv = DoubleConv(in_ch, out_ch, dropout)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -87,9 +98,11 @@ class Up(nn.Module):
     sides of the concatenation.
     """
 
-    def __init__(self, in_ch: int, skip_ch: int, out_ch: int, dropout: float = 0.0) -> None:
+    def __init__(self, in_ch: int, skip_ch: int, out_ch: int, dropout: float = 0.0,
+                 zero_skip: bool = False) -> None:
         super().__init__()
         self.skip_ch = skip_ch
+        self.zero_skip = zero_skip
         self.reduce = nn.Conv2d(in_ch, out_ch, 1)
         self.conv = DoubleConv(out_ch + skip_ch, out_ch, dropout)
 
@@ -102,6 +115,15 @@ class Up(nn.Module):
         x = self.reduce(x)
         if self.skip_ch == 0:
             return self.conv(x)
+        if self.zero_skip:
+            # Concatenate zeros of the skip's shape rather than the skip. The
+            # architecture, the concatenation and the parameter count are all
+            # unchanged - only the information is removed. That is what
+            # separates "the decoder needs the skips' *information*" from "the
+            # decoder needs the parameters that consuming them brings", which
+            # use_skips=False cannot do: dropping the concatenation also drops
+            # 1.76M weights.
+            skip = torch.zeros_like(skip)
         return self.conv(torch.cat([x, skip], dim=1))
 
 
@@ -128,6 +150,8 @@ class UNet(nn.Module):
         dropout: float = 0.1,
         latent_channels: int | None = None,
         use_skips: bool = True,
+        zero_skips: bool = False,
+        pool: str = "max",
     ) -> None:
         super().__init__()
         if in_channels < 1:
@@ -143,6 +167,8 @@ class UNet(nn.Module):
         self.divisor = 2 ** depth
         self.latent_channels = latent_channels
         self.use_skips = use_skips
+        self.zero_skips = zero_skips
+        self.pool = pool
 
         chs = [base_channels * 2 ** i for i in range(depth + 1)]
 
@@ -150,7 +176,7 @@ class UNet(nn.Module):
         self.downs = nn.ModuleList(
             # Dropout only below the top level: dropping 2D channels at full
             # resolution throws away the fine detail the skips exist to carry.
-            [Down(chs[i], chs[i + 1], dropout) for i in range(depth)]
+            [Down(chs[i], chs[i + 1], dropout, pool) for i in range(depth)]
         )
 
         # The embedding, when one is asked for. A 1x1 convolution is a per-cell
@@ -171,7 +197,8 @@ class UNet(nn.Module):
 
         skip_chs = chs if use_skips else [0] * len(chs)
         self.ups = nn.ModuleList(
-            [Up(chs[i + 1], skip_chs[i], chs[i], dropout) for i in reversed(range(depth))]
+            [Up(chs[i + 1], skip_chs[i], chs[i], dropout, zero_skips)
+             for i in reversed(range(depth))]
         )
         self.outc = nn.Conv2d(chs[0], out_channels, 1)
 
@@ -250,6 +277,7 @@ class UNet(nn.Module):
         return (
             f"UNet  in={self.in_channels}  out={self.out_channels}  "
             f"depth={self.depth}  latent={latent}  "
-            f"skips={'on' if self.use_skips else 'OFF'}  "
+            f"skips={'ZEROED' if self.zero_skips else ('on' if self.use_skips else 'OFF')}  "
+            f"pool={self.pool}  "
             f"params={self.num_parameters():,}"
         )

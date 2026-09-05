@@ -32,6 +32,7 @@ import argparse
 import hashlib
 import json
 import sys
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -75,8 +76,9 @@ def already_scored(split: str) -> list[dict]:
             if r.get("model") == "unet" and r.get("eval_split") == split]
 
 
-def score(args: argparse.Namespace) -> dict:
-    ckpt = Path(args.checkpoint)
+def score(args: argparse.Namespace, ckpt: Path, stem_suffix: str = "",
+          event: str | None = None) -> dict:
+    ckpt = Path(ckpt)
     if not ckpt.exists():
         sys.exit(f"no checkpoint at {ckpt}")
 
@@ -110,7 +112,7 @@ def score(args: argparse.Namespace) -> dict:
 
     out = results_dir()
     out.mkdir(parents=True, exist_ok=True)
-    stem = "unet" if args.split == "val" else f"unet_{args.split}"
+    stem = ("unet" if args.split == "val" else f"unet_{args.split}") + stem_suffix
     np.savez(out / f"baseline_{stem}.npz",
              **{k: v for k, v in res.items() if isinstance(v, np.ndarray)})
 
@@ -135,6 +137,11 @@ def score(args: argparse.Namespace) -> dict:
     }
     if args.force:
         meta["forced_rescore"] = True
+    if event is not None:
+        # Checkpoints scored in one invocation share this. It is what
+        # distinguishes three seed replicates of a single frozen configuration
+        # from three separate attempts at the same split.
+        meta["scoring_event"] = event
     with (out / f"baseline_{stem}.json").open("w", encoding="utf-8") as fh:
         json.dump(meta, fh, indent=2)
     save_curve(res, out / f"rmse_by_depth_{stem}.png", title=f"U-Net ({args.split})")
@@ -149,7 +156,12 @@ def score(args: argparse.Namespace) -> dict:
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--checkpoint", type=Path, required=True)
+    ap.add_argument("--checkpoint", type=Path, required=True, nargs="+",
+                    help="one or more checkpoints. Several are scored as a "
+                         "single event, which is the honest way to score seed "
+                         "replicates of one frozen configuration: they are all "
+                         "scored before any result is seen, so there is no "
+                         "opportunity to look and choose.")
     ap.add_argument("--split", default="val", choices=["train", "val", "test"])
     ap.add_argument("--data-dir", type=Path, default=None)
     ap.add_argument("--device", default=None, help="cuda, cpu; default: auto")
@@ -185,8 +197,33 @@ def main(argv: list[str] | None = None) -> None:
             )
         log.warning("scoring the TEST split - this is the one-shot final number")
 
+    ckpts = [Path(c) for c in args.checkpoint]
+    for c in ckpts:
+        if not c.exists():
+            sys.exit(f"no checkpoint at {c}")
+
+    # One identifier for the whole invocation, so the rows say they came from a
+    # single event rather than from repeated attempts.
+    event = uuid.uuid4().hex[:12] if len(ckpts) > 1 else None
+    results = []
     with torch.no_grad():
-        score(args)
+        for c in ckpts:
+            suffix = "" if len(ckpts) == 1 else f"_{c.parent.name}"
+            results.append((c.parent.name, score(args, c, suffix, event)))
+
+    if len(results) > 1:
+        subs = np.array([r["rmse_mean_sub"] for _, r in results])
+        ths = np.array([r["rmse_thermocline"] for _, r in results])
+        print()
+        print(f"{len(results)} checkpoints, one scoring event {event}")
+        print(f"{'checkpoint':30s} {'below-surface':>14s} {'thermocline':>12s}")
+        for name, r in results:
+            print(f"{name:30s} {r['rmse_mean_sub']:14.4f} "
+                  f"{r['rmse_thermocline']:12.4f}")
+        print(f"{'mean':30s} {subs.mean():14.4f} {ths.mean():12.4f}")
+        if len(results) > 2:
+            print(f"{'sd':30s} {subs.std(ddof=1):14.4f} "
+                  f"{ths.std(ddof=1):12.4f}")
 
 
 if __name__ == "__main__":
