@@ -43,6 +43,7 @@ function DepthFog({ day, depth }) {
   return (
     <>
       <fogExp2 attach="fog" args={[finalCol.getHex(), density]} />
+      <color attach="background" args={[finalCol.getHex()]} />
     </>
   );
 }
