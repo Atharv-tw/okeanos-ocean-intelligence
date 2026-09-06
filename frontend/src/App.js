@@ -62,10 +62,10 @@ export default function App() {
           )}
           {screen === "ocean" && (
             <div key="ocean" className="w-full h-full relative">
-              <OceanExperience 
-                active={booted} 
-                onSelectFloat={goCuboid} 
-                selectedPoint={selectedPoint} 
+              <OceanExperience
+                active={booted}
+                onSelectFloat={goCuboid}
+                selectedPoint={selectedPoint}
               />
             </div>
           )}
