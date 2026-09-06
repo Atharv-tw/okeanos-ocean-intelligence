@@ -95,9 +95,15 @@ sea floor.** The API returns finite temperatures for every one of them, with
 `is_ocean: true` and no flag.
 
 This is the defect most likely to put a confidently wrong number on screen.
-Precompute `valid_<year>.npy` from `np.isfinite(Y_<year>.npy)` during the cache
-build and apply it in `predict`. Copy the rule from `dataset.py:399`; do not
-restate it.
+Precompute a single `valid.npy` and apply it in `predict`. Copy the rule from
+`dataset.py:399`; do not restate it.
+
+**It is one static file, not one per year.** The sea floor does not move: the
+`np.isfinite(Y)` pattern is byte-identical across days within a year and between
+2010 and 2022, checked. So the whole correction is **357 KB** — `(15, 101, 241)`
+bool — and computing it needs `Y` exactly once, after which no consumer of this
+fix needs the target archive at all. 12,068 ocean cells at 0 m, 9,765 at 200 m,
+9,152 at 1000 m.
 
 ### 0.3 Fail loudly instead of fabricating
 
@@ -147,7 +153,7 @@ hardcodes both. Honour them or delete them.
 ```
 data/cache/volume/<date>.f16     15 x 101 x 241    730 KB
 data/cache/embed/<date>.f16      32 x   7 x  16    ~7 KB     (Phase 3)
-data/cache/valid_<year>.npy      15 x 101 x 241    bool      (0.2)
+data/processed_b/valid.npy       15 x 101 x 241    357 KB    (0.2, static)
 ```
 
 Cover val + test, 2020–2022, 1096 days — **about 800 MB**.
@@ -251,6 +257,31 @@ variability falls to **0.42 at 1000 m**. A viewer that opens on the 0 m slice lo
 spectacular for the wrong reason.
 
 ---
+
+## Working on this without the full archive
+
+`data/processed_b/` is 9.5 GB and `checkpoints_frozen/` is 561 MB; both are
+gitignored, and the 187 MB checkpoint alone is over GitHub's 100 MB per-file
+limit, so neither can travel through the repo. Nobody picking up this work needs
+all of it. What each phase actually requires:
+
+| phase | needs | cumulative |
+|---|---|---|
+| 0 — correctness | `seed42/best.pt`, `mask.npy`, `valid.npy`, a few days of `X` | **195 MB** |
+| 1 — build the cache | `X_2020/21/22.npy` | +0.70 GB |
+| 2 — `/reference` | `Y_2020/21/22.npy` | +1.49 GB |
+| 2 — `/observations` | `data/raw/argo/RG_extended.npz` | +116 MB |
+| 3 — `/embedding` | nothing beyond phase 1 | — |
+
+**About 2.3 GB covers the entire plan.** The remaining 7.2 GB is 2010–2019, the
+training years, and serving those is something the plan avoids anyway — a
+reconstruction of a day the model memorised is not a demonstration. If they are
+ever wanted, `available_years` and the `split` field already exist to label them
+honestly.
+
+Transfer is out of band. `scripts/make_kaggle_dataset.py` already stages a
+hard-linked upload directory and excludes the test split unless asked; the
+measured link does 11.3 MB/s, so even the full archive is about fifteen minutes.
 
 ## Files
 
