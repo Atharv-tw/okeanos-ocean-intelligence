@@ -49,6 +49,7 @@ export default function App() {
                 active={booted}
                 onSelectFloat={goCuboid}
                 selectedPoint={selectedPoint}
+                onViewChange={setScreen}
               />
             </div>
           )}

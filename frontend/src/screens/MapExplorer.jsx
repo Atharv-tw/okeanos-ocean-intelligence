@@ -254,6 +254,9 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [hoverPoint, setHoverPoint] = useState(null);
+  const [latitudeInput, setLatitudeInput] = useState("");
+  const [longitudeInput, setLongitudeInput] = useState("");
+  const [coordinateError, setCoordinateError] = useState(null);
   const [wmtsLoading, setWmtsLoading] = useState(false);
   const [wmtsError, setWmtsError] = useState(false);
   const mapRef = useRef(null);
@@ -296,6 +299,12 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
   const depths = metadata?.depths || [];
   const domain = metadata?.domain;
   const depthM = depths[depthIndex];
+
+  useEffect(() => {
+    if (!selectedPoint) return;
+    setLatitudeInput(String(selectedPoint.lat));
+    setLongitudeInput(String(selectedPoint.lon));
+  }, [selectedPoint]);
 
   useEffect(() => {
     if (!domain) return undefined;
@@ -365,27 +374,43 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
   ];
 
 
-  const onClick = useCallback((e) => {
-    if (!mapRef.current) return;
-    const map = mapRef.current.getMap();
-    const features = map.queryRenderedFeatures(e.point, {
-      layers: ["demo-observations", "unclustered-point"]
-    });
-
-    if (features.length > 0) {
-      const feature = features[0];
-      if (feature.layer.id === "unclustered-point") {
-        const props = feature.properties;
-        const point = { lat: props.lat, lon: props.lon };
-        onSelectPoint({ ...point, date });
-      } else if (feature.layer.id === "demo-observations") {
-        // Just trigger selection for demo point too
-        const props = feature.properties;
-        const point = { lat: props.lat, lon: props.lon };
-        onSelectPoint({ ...point, date });
-      }
+  const selectCoordinate = useCallback((lat, lon) => {
+    if (!domain || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    if (lat < domain.lat_min || lat > domain.lat_max || lon < domain.lon_min || lon > domain.lon_max) {
+      setCoordinateError("Location is outside the Okeanos study region.");
+      return false;
     }
-  }, [date, onSelectPoint]);
+    setCoordinateError(null);
+    setLatitudeInput(String(lat));
+    setLongitudeInput(String(lon));
+    onSelectPoint({ lat, lon, date });
+    return true;
+  }, [date, domain, onSelectPoint]);
+
+  const onClick = useCallback((e) => {
+    if (e.lngLat) selectCoordinate(e.lngLat.lat, e.lngLat.lng);
+  }, [selectCoordinate]);
+
+  const submitCoordinate = useCallback((event) => {
+    event.preventDefault();
+    const latitude = Number(latitudeInput);
+    const longitude = Number(longitudeInput);
+    if (latitudeInput.trim() === "" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+      setCoordinateError("Enter a valid latitude between -90 and 90.");
+      return;
+    }
+    if (longitudeInput.trim() === "" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      setCoordinateError("Enter a valid longitude between -180 and 180.");
+      return;
+    }
+    if (!selectCoordinate(latitude, longitude)) return;
+    setViewState((current) => ({
+      ...current,
+      latitude,
+      longitude,
+      transitionDuration: 700,
+    }));
+  }, [latitudeInput, longitudeInput, selectCoordinate]);
 
   const onHover = useCallback((e) => {
     if (!mapRef.current) return;
@@ -559,7 +584,7 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
             </Source>
           )}
 
-          {observations && isDemoMode && (
+          {observations && dataSource === "demo" && (
             <Source id="observations-data" type="geojson" data={observations} cluster={true} clusterMaxZoom={7} clusterRadius={40}>
               <Layer {...obsClusterLayer} />
               <Layer {...obsClusterCountLayer} />
@@ -590,17 +615,49 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
           )}
         </Map>
 
-        {/* Live Coordinate Readout */}
-        <div className="absolute bottom-4 left-4 z-10 flex items-center gap-4 border border-white/10 bg-slate-950/80 px-3 py-1.5 font-mono text-[10px] text-slate-400 backdrop-blur-md">
-          {hoverPoint ? (
-            <>
-              <span>LAT: {hoverPoint.lat.toFixed(3)}°</span>
-              <span>LON: {hoverPoint.lon.toFixed(3)}°</span>
-            </>
-          ) : (
-            <span>Hover map for coordinates</span>
-          )}
-        </div>
+        {/* Selected coordinate control */}
+        <form
+          onSubmit={submitCoordinate}
+          onClick={(event) => event.stopPropagation()}
+          className="absolute bottom-4 left-4 z-10 w-[min(22rem,calc(100%-2rem))] border border-white/10 bg-slate-950/90 p-3 font-mono text-[10px] text-slate-300 shadow-xl backdrop-blur-md"
+          aria-label="Selected map location"
+        >
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <span className="font-semibold uppercase tracking-widest text-cyan-300">Select location</span>
+            {selectedPoint && <span className="text-slate-500">MARKER ACTIVE</span>}
+          </div>
+          <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+            <label className="min-w-0">
+              <span className="mb-1 block text-slate-500">Latitude</span>
+              <input
+                aria-describedby={coordinateError ? "coordinate-error" : undefined}
+                aria-label="Latitude"
+                type="text"
+                inputMode="decimal"
+                value={latitudeInput}
+                onChange={(event) => setLatitudeInput(event.target.value)}
+                className="w-full min-w-0 border border-white/15 bg-white/5 px-2 py-1.5 text-xs text-white outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400"
+                placeholder="18.250000"
+              />
+            </label>
+            <label className="min-w-0">
+              <span className="mb-1 block text-slate-500">Longitude</span>
+              <input
+                aria-describedby={coordinateError ? "coordinate-error" : undefined}
+                aria-label="Longitude"
+                type="text"
+                inputMode="decimal"
+                value={longitudeInput}
+                onChange={(event) => setLongitudeInput(event.target.value)}
+                className="w-full min-w-0 border border-white/15 bg-white/5 px-2 py-1.5 text-xs text-white outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400"
+                placeholder="72.750000"
+              />
+            </label>
+            <button type="submit" className="border border-cyan-400/50 bg-cyan-400/10 px-3 py-1.5 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/20 focus:outline-none focus:ring-1 focus:ring-cyan-400">Apply</button>
+          </div>
+          {selectedPoint && !coordinateError && <p className="mt-2 text-slate-400">Selected: {selectedPoint.lat.toFixed(6)}°N, {selectedPoint.lon.toFixed(6)}°E</p>}
+          {coordinateError && <p id="coordinate-error" role="alert" className="mt-2 text-rose-300">{coordinateError}</p>}
+        </form>
 
         {/* Temperature Legend */}
         <div className="absolute right-4 bottom-8 z-10 w-48 border border-cyan-400/30 bg-slate-950/90 p-3 backdrop-blur-md shadow-xl pointer-events-none rounded">
