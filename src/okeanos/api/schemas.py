@@ -63,6 +63,7 @@ class MetadataResponse(BaseModel):
     )
     model_arch: str = Field(..., description="Model architecture name")
     model_loaded: bool = Field(..., description="Whether a trained checkpoint is loaded")
+    stage: str | None = Field(None, description="Experiment stage; only Stage B uses satellite inputs")
     checkpoint_id: str | None = Field(None, description="Loaded checkpoint identifier or filename")
     training_years: list[int] = Field(default_factory=list, description="Years used for model training")
 
@@ -125,6 +126,7 @@ class PredictSliceResponse(BaseModel):
     )
     unit: str = Field("°C", description="Temperature unit")
     model_loaded: bool = Field(..., description="True only when a trained checkpoint produced the field")
+    stage: str | None = Field(None, description="Experiment stage that produced this field")
     is_synthetic: bool = Field(..., description="True when an untrained fallback produced the field")
     inference_time_ms: float = Field(..., description="Inference execution time in milliseconds")
     data: list[list[float | None]] = Field(

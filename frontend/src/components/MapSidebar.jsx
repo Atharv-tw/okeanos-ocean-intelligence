@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import * as Slider from "@radix-ui/react-slider";
 import * as Tabs from "@radix-ui/react-tabs";
-import { Activity, CalendarDays, MapPin, Search } from "lucide-react";
+import { Activity, CalendarDays, MapPin, Search, Menu, Thermometer, Droplets, Navigation, Leaf, Waves } from "lucide-react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { fetchTemperatureProfile } from "../lib/mapApi";
@@ -15,6 +15,12 @@ export default function MapSidebar({
   domain,
   selectedPoint,
   onLocationSubmit,
+  dataSource,
+  setDataSource,
+  selectedParam,
+  setSelectedParam,
+  isOpen,
+  setIsOpen,
 }) {
   const [latInput, setLatInput] = useState("");
   const [lonInput, setLonInput] = useState("");
@@ -29,7 +35,11 @@ export default function MapSidebar({
     setLonInput(String(selectedPoint.lon));
     setLoadingProfile(true);
     setProfileError(null);
-    fetchTemperatureProfile(selectedPoint)
+    
+    // Dynamic import based on mode to fetch profile
+    const fetchApi = dataSource === "demo" ? require("../lib/demoApi") : require("../lib/mapApi");
+    
+    fetchApi.fetchTemperatureProfile(selectedPoint)
       .then((payload) => {
         if (!active) return;
         setProfile(payload.profile.map((row) => ({ depth: row.depth_m, temperature: row.temp_c })));
@@ -37,7 +47,7 @@ export default function MapSidebar({
       .catch((error) => active && setProfileError(error.message))
       .finally(() => active && setLoadingProfile(false));
     return () => { active = false; };
-  }, [selectedPoint]);
+  }, [selectedPoint, dataSource]);
 
   const submit = (event) => {
     event.preventDefault();
@@ -55,12 +65,27 @@ export default function MapSidebar({
   const dateMin = domain ? "2010-01-01" : undefined;
   const dateMax = "2022-12-31";
 
+  if (!isOpen) {
+    return null;
+  }
+
   return (
-    <aside className="z-20 flex h-full w-80 flex-col overflow-y-auto border-r border-cyan-400/20 bg-slate-950/95 text-white shadow-2xl backdrop-blur-xl">
+    <aside className="z-20 flex h-full w-80 flex-col overflow-y-auto border-r border-cyan-400/20 bg-slate-950/95 text-white shadow-2xl backdrop-blur-xl transition-all duration-300">
       <div className="border-b border-cyan-400/20 p-5">
-        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-300">Satellite embedding framework</p>
-        <h2 className="mt-1 font-mono text-xl font-bold">2D Basin Explorer</h2>
-        <p className="mt-2 text-xs leading-5 text-slate-400">Daily reconstructed temperature over the North Indian Ocean. Drag to pan, scroll to zoom, and click an ocean cell for its profile.</p>
+        <div className="flex flex-col mb-4">
+          <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 mb-2">Data Source</label>
+          <div className="flex rounded-md border border-white/10 bg-black/40 p-1">
+            <button onClick={() => setDataSource("demo")} className={`flex-1 rounded py-1.5 text-[10px] font-semibold transition-colors ${dataSource === "demo" ? "bg-amber-900/50 text-amber-400 shadow border border-amber-500/30" : "text-slate-400 hover:text-white"}`}>DEMO</button>
+            <button onClick={() => setDataSource("copernicus")} className={`flex-1 rounded py-1.5 text-[10px] font-semibold transition-colors ${dataSource === "copernicus" ? "bg-blue-900/50 text-blue-400 shadow border border-blue-500/30" : "text-slate-400 hover:text-white"}`}>COPERNICUS</button>
+            <button onClick={() => setDataSource("ai")} className={`flex-1 rounded py-1.5 text-[10px] font-semibold transition-colors ${dataSource === "ai" ? "bg-cyan-900/50 text-cyan-400 shadow border border-cyan-500/30" : "text-slate-400 hover:text-white"}`}>OKEANOS AI</button>
+          </div>
+        </div>
+        
+        <div>
+          <h2 className="font-mono text-xl font-bold">2D Basin Explorer</h2>
+        </div>
+        
+        <p className="mt-3 text-xs leading-5 text-slate-400">Daily reconstructed temperature over the North Indian Ocean. Drag to pan, scroll to zoom, and click an ocean cell for its profile.</p>
       </div>
 
       <Tabs.Root defaultValue="field" className="flex flex-1 flex-col">
@@ -76,18 +101,56 @@ export default function MapSidebar({
           </section>
 
           <section>
+            <label className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Parameter</label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: "thetao", label: "Temperature", icon: Thermometer, color: "text-rose-400", bg: "bg-rose-400/10", border: "border-rose-400/30", activeBg: "bg-rose-400/20", activeBorder: "border-rose-400" },
+                { id: "so", label: "Salinity", icon: Droplets, color: "text-cyan-400", bg: "bg-cyan-400/10", border: "border-cyan-400/30", activeBg: "bg-cyan-400/20", activeBorder: "border-cyan-400" },
+                { id: "uo", label: "Currents", icon: Navigation, color: "text-indigo-400", bg: "bg-indigo-400/10", border: "border-indigo-400/30", activeBg: "bg-indigo-400/20", activeBorder: "border-indigo-400" },
+                { id: "chl", label: "Chlorophyll", icon: Leaf, color: "text-emerald-400", bg: "bg-emerald-400/10", border: "border-emerald-400/30", activeBg: "bg-emerald-400/20", activeBorder: "border-emerald-400" },
+                { id: "VHM0", label: "Waves", icon: Waves, color: "text-blue-400", bg: "bg-blue-400/10", border: "border-blue-400/30", activeBg: "bg-blue-400/20", activeBorder: "border-blue-400" },
+              ].map((p) => {
+                const isActive = selectedParam === p.id;
+                const Icon = p.icon;
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => setSelectedParam(p.id)}
+                    className={`flex flex-col items-center justify-center gap-2 rounded-lg border p-3 transition-all ${
+                      isActive ? `${p.activeBg} ${p.activeBorder} shadow-lg shadow-black/50` : `border-white/5 bg-white/5 hover:${p.bg} hover:${p.border}`
+                    }`}
+                  >
+                    <Icon className={`h-6 w-6 ${isActive ? p.color : "text-slate-500"}`} />
+                    <span className={`text-[10px] font-bold uppercase tracking-widest ${isActive ? p.color : "text-slate-400"}`}>
+                      {p.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className={['chl', 'VHM0'].includes(selectedParam) ? 'opacity-30 pointer-events-none' : ''}>
             <div className="mb-3 flex items-center justify-between"><label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Depth slice</label><span className="font-mono text-sm text-cyan-300">{depths[depthIndex] ?? "—"} m</span></div>
             <Slider.Root data-testid="depth-slider" className="relative flex h-5 w-full touch-none select-none items-center" value={[depthIndex]} max={Math.max(depths.length - 1, 0)} step={1} onValueChange={([next]) => setDepthIndex(next)}>
               <Slider.Track className="relative h-1 grow bg-slate-700"><Slider.Range className="absolute h-full bg-cyan-400" /></Slider.Track>
               <Slider.Thumb className="block h-4 w-4 rounded-full border border-cyan-100 bg-cyan-400 shadow-[0_0_12px_rgba(0,242,254,0.8)] focus:outline-none" />
             </Slider.Root>
             <div className="mt-2 flex justify-between font-mono text-[10px] text-slate-500"><span>0 m</span><span>50–200 m thermocline</span><span>1000 m</span></div>
+            {['chl', 'VHM0'].includes(selectedParam) && <p className="mt-2 text-[10px] text-amber-500">Depth not applicable for this parameter.</p>}
           </section>
 
           <section className="border-y border-white/10 py-4">
             <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Map content</p>
-            <p className="mt-2 text-sm text-cyan-200">AI reconstructed temperature</p>
-            <p className="mt-1 text-xs leading-5 text-slate-400">A trained Okeanos checkpoint is required. The interface deliberately refuses untrained or generated fields.</p>
+            <p className="mt-2 text-sm text-cyan-200">
+              {dataSource === "demo" && "Demo Sample Data"}
+              {dataSource === "copernicus" && "Copernicus Marine WMTS"}
+              {dataSource === "ai" && "AI Reconstructed Field"}
+            </p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              {dataSource === "ai" && "A trained Okeanos checkpoint is required. The interface deliberately refuses untrained or generated fields."}
+              {dataSource === "copernicus" && "Official reference data fetched directly from Copernicus services."}
+            </p>
           </section>
 
           <section>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -12,13 +13,15 @@ from okeanos.dataset import NormStats, load_mask, split_years
 from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION
 from okeanos.log import get
 from okeanos.models.unet import UNet
-from okeanos.train import load_for_inference
+from okeanos.train import load_for_inference, resolve_stage
 
 log = get("api.service")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CHECKPOINT = REPO_ROOT / "checkpoints" / "best.pt"
-DEFAULT_DATA_DIR = REPO_ROOT / "data" / "processed"
+DEFAULT_CHECKPOINT = Path(
+    os.environ.get("OKEANOS_CHECKPOINT", REPO_ROOT / "checkpoints_frozen" / "seed42" / "best.pt")
+)
+DEFAULT_DATA_DIR = Path(os.environ.get("OKEANOS_DATA_DIR", REPO_ROOT / "data" / "processed_b"))
 
 
 class ModelService:
@@ -37,6 +40,7 @@ class ModelService:
         self.checkpoint_path = Path(checkpoint_path or DEFAULT_CHECKPOINT)
         self.model_loaded = False
         self.model_arch = "UNet"
+        self.stage: str | None = None
         self.checkpoint_id: str | None = None
         self.training_years: list[int] = []
         self.in_channels: int = N_INPUT
@@ -77,6 +81,12 @@ class ModelService:
                 self.model_loaded = True
                 self.in_channels = int(ckpt.get("in_channels", N_INPUT))
                 self.model_arch = ckpt.get("config", {}).get("model", {}).get("arch", "UNet")
+                config = ckpt.get("config", {})
+                self.stage = resolve_stage(
+                    config,
+                    self.in_channels,
+                    int(config.get("data", {}).get("history", 0)),
+                )
                 self.checkpoint_id = self.checkpoint_path.name
                 # SPLITS["train"] is a pair of ISO date strings, not years, so
                 # list() of it gave ["2010-01-01", "2019-12-31"] against a
@@ -102,6 +112,7 @@ class ModelService:
         self.model.eval()
         self.norm = self._default_norm_stats(self.in_channels)
         self.model_loaded = False
+        self.stage = None
         self.checkpoint_id = None
         self.training_years = []      # nothing was trained, so claim nothing
 
@@ -113,8 +124,8 @@ class ModelService:
         y_std = np.ones(N_DEPTH, dtype=np.float32)
         return NormStats(x_mean=x_mean, x_std=x_std, y_mean=y_mean, y_std=y_std)
 
-    def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
-        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk."""
+    def _date_paths(self, date_str: str) -> tuple[Path, Path, int] | None:
+        """Resolves a day to its X/Y archive paths and within-year index."""
         try:
             dt = np.datetime64(date_str, "D")
             year = int(str(dt)[:4])
@@ -123,6 +134,7 @@ class ModelService:
 
         t_path = self.data_dir / f"t_{year}.npy"
         x_path = self.data_dir / f"X_{year}.npy"
+        y_path = self.data_dir / f"Y_{year}.npy"
         if not (t_path.exists() and x_path.exists()):
             return None
 
@@ -132,11 +144,33 @@ class ModelService:
             if matches.size == 0:
                 return None
             j = int(matches[0])
-            x_arr = np.load(x_path, mmap_mode="r")
-            return np.asarray(x_arr[j], dtype=np.float32)
+            return x_path, y_path, j
         except Exception as exc:
             log.error("Error reading date %s from %s: %s", date_str, x_path, exc)
             return None
+
+    def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
+        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk."""
+        resolved = self._date_paths(date_str)
+        if resolved is None:
+            return None
+        x_path, _, index = resolved
+        try:
+            return np.asarray(np.load(x_path, mmap_mode="r")[index], dtype=np.float32)
+        except Exception as exc:
+            log.error("Error reading surface inputs for %s: %s", date_str, exc)
+            return None
+
+    def valid_for_date(self, date_str: str) -> np.ndarray:
+        """Returns the per-depth ocean/bathymetry mask stored in the target archive."""
+        resolved = self._date_paths(date_str)
+        if resolved is None:
+            raise FileNotFoundError(f"Date {date_str!r} not found on disk in {self.data_dir}")
+        _, y_path, index = resolved
+        if not y_path.exists():
+            raise FileNotFoundError(f"Target archive {y_path} is required for depth validity masking")
+        target = np.load(y_path, mmap_mode="r")[index]
+        return self.mask[None, :, :] & np.isfinite(target)
 
     def lat_lon_to_indices(self, lat: float, lon: float) -> tuple[int, int]:
         """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""
@@ -200,6 +234,7 @@ class ModelService:
             raise FileNotFoundError(f"Date {date_str!r} not found on disk in {self.data_dir}")
 
         vol, t_ms = self.predict(x_surface)
+        vol = np.where(self.valid_for_date(date_str), vol, np.nan)
         if len(self._volume_cache) > 20:
             self._volume_cache.clear()
         self._volume_cache[date_str] = (vol, t_ms)

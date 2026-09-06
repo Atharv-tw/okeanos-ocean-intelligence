@@ -19,6 +19,7 @@ from okeanos.api.schemas import (
     PredictTensorRequest,
 )
 from okeanos.api.service import ModelService
+from okeanos.grid import DEPTHS
 
 # Global service instance initialized in lifespan
 model_service: ModelService | None = None
@@ -85,7 +86,7 @@ def get_metadata() -> MetadataResponse:
 
 @app.get("/profile/{date}", response_model=PredictProfileResponse, tags=["Inference"])
 def get_profile(
-    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
+    date: str = Path(..., description="Target date in YYYY-MM-DD format", examples=["2020-05-15"]),
     lat: float = Query(..., ge=5.0, le=30.0, description="Latitude N (5.0 to 30.0)"),
     lon: float = Query(..., ge=45.0, le=105.0, description="Longitude E (45.0 to 105.0)"),
 ) -> PredictProfileResponse:
@@ -113,7 +114,7 @@ def get_profile(
 
 @app.get("/predict/{date}", response_model=PredictResponse, tags=["Inference"])
 def predict_date(
-    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
+    date: str = Path(..., description="Target date in YYYY-MM-DD format", examples=["2020-05-15"]),
 ) -> PredictResponse:
     """Generates 3D temperature volume prediction from surface inputs stored on disk for a given date."""
     if model_service is None:
@@ -147,8 +148,8 @@ def predict_date(
 
 @app.get("/slice/{date}/{depth_m}", response_model=PredictSliceResponse, tags=["Inference"])
 def predict_slice(
-    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
-    depth_m: float = Path(..., description="One of the 15 standard output depths in metres", example=100),
+    date: str = Path(..., description="Target date in YYYY-MM-DD format", examples=["2020-05-15"]),
+    depth_m: float = Path(..., description="One of the 15 standard output depths in metres", examples=[100]),
 ) -> PredictSliceResponse:
     """Returns one real reconstructed temperature slice, ready for the 2-D map.
 
