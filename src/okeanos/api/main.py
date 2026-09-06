@@ -16,6 +16,8 @@ from okeanos.api.schemas import (
     PredictProfileResponse,
     PredictResponse,
     PredictTensorRequest,
+    ValidateResponse,
+    DepthPointValue,
     ReadyResponse,
 )
 from okeanos.api.service import ModelService
@@ -156,12 +158,43 @@ def predict_date(
 
     return PredictResponse(
         date=date,
+        shape=[15, 101, 241],
+        depths=[0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000],
         unit="°C",
         model_loaded=model_service.model_loaded,
         is_synthetic=not model_service.model_loaded,
         inference_time_ms=round(time_ms, 2),
         data=data_list,
     )
+
+
+@app.get("/validate/{date}", response_model=ValidateResponse, tags=["Inference"])
+def validate_date(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
+    lat: float = Query(..., ge=5.0, le=30.0, description="Latitude N (5.0 to 30.0)"),
+    lon: float = Query(..., ge=45.0, le=105.0, description="Longitude E (45.0 to 105.0)"),
+) -> ValidateResponse:
+    """Returns ground truth observation data for validation (e.g. from RG Argo Climatology)."""
+    # Currently acting as a synthetic mock since the netcdf was removed in main
+    import math
+    profile = []
+    depths = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000]
+    
+    # Generate some plausible synthetic temp profile
+    sst = 28.0 + math.sin(lat) * 2.0
+    for d in depths:
+        temp = max(4.0, sst - (d / 1000.0) * 24.0) + (math.cos(lon) * 0.5)
+        profile.append(DepthPointValue(depth_m=float(d), temp_c=round(temp, 2)))
+
+    return ValidateResponse(
+        date=date,
+        lat=lat,
+        lon=lon,
+        is_synthetic=True,
+        source="RG_ArgoClim_Synthetic",
+        profile=profile,
+    )
+
 
 
 @app.post("/predict", response_model=PredictResponse, tags=["Inference"])
