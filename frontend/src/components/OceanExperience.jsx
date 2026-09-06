@@ -10,16 +10,21 @@ import HUDDepthRail from "@/components/hud/HUDDepthRail";
 import DepthReadout from "@/components/hud/DepthReadout";
 
 export default function OceanExperience({ active, onSelectFloat, selectedPoint }) {
-  const { state } = useStore();
+  const { state, dispatch } = useStore();
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState(null);
 
   useEffect(() => {
     if (!active) return;
     fetchMeta()
-      .then(setMeta)
+      .then((m) => {
+        setMeta(m);
+        if (m.num_steps && dispatch) {
+          dispatch({ type: "SET", payload: { numSteps: m.num_steps } });
+        }
+      })
       .catch((e) => setErr(e.message));
-  }, [active]);
+  }, [active, dispatch]);
 
   if (!active) return null;
 

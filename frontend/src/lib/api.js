@@ -7,8 +7,13 @@ const GRID_NX = 241;
 const GRID_NY = 101;
 const DEPTH_LEVELS = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000];
 
+let CACHED_TIMESTEPS = null;
+
 function getDateString(day) {
   if (typeof day === 'string') return day;
+  if (CACHED_TIMESTEPS && CACHED_TIMESTEPS.length > day) {
+    return CACHED_TIMESTEPS[day];
+  }
   return `2022-06-${String((day || 0) + 1).padStart(2, '0')}`;
 }
 
@@ -70,7 +75,22 @@ async function fetchJson(url) {
 export async function fetchMeta() {
   try {
     const meta = await fetchJson(`${ROOT_BASE}/metadata`);
-    const timesteps = Array.from({length: 30}, (_, i) => `2022-06-${String(i+1).padStart(2, '0')}`);
+    
+    let timesteps = [];
+    if (meta.splits && meta.splits.test) {
+      const start = new Date(meta.splits.test[0]);
+      const end = new Date(meta.splits.test[1]);
+      let curr = new Date(start);
+      while (curr <= end) {
+        timesteps.push(curr.toISOString().split('T')[0]);
+        curr.setDate(curr.getDate() + 1);
+      }
+    } else {
+      timesteps = Array.from({length: 30}, (_, i) => `2022-06-${String(i+1).padStart(2, '0')}`);
+    }
+    
+    CACHED_TIMESTEPS = timesteps;
+    
     return {
       grid: {
         lat_min: meta.domain?.lat_min || 5.0,
@@ -85,7 +105,7 @@ export async function fetchMeta() {
       surface_vars: meta.input_vars || ["sst", "sss", "sla", "ucur", "vcur", "uwnd", "vwnd"],
       regions: [{ id: "full", name: "North Indian Ocean", lat: [5, 30], lon: [45, 105] }],
       timesteps: timesteps,
-      num_steps: 30,
+      num_steps: timesteps.length,
       stage: meta.stage || "B",
       fingerprint: meta.checkpoint_fingerprint
     };
