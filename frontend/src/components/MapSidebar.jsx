@@ -72,15 +72,7 @@ export default function MapSidebar({
   return (
     <aside className="z-20 flex h-full w-80 flex-col overflow-y-auto border-r border-cyan-400/20 bg-slate-950/95 text-white shadow-2xl backdrop-blur-xl transition-all duration-300">
       <div className="border-b border-cyan-400/20 p-5">
-        <div className="flex flex-col mb-4">
-          <label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400 mb-2">Data Source</label>
-          <div className="flex rounded-md border border-white/10 bg-black/40 p-1">
-            <button onClick={() => setDataSource("demo")} className={`flex-1 rounded py-1.5 text-[10px] font-semibold transition-colors ${dataSource === "demo" ? "bg-amber-900/50 text-amber-400 shadow border border-amber-500/30" : "text-slate-400 hover:text-white"}`}>DEMO</button>
-            <button onClick={() => setDataSource("copernicus")} className={`flex-1 rounded py-1.5 text-[10px] font-semibold transition-colors ${dataSource === "copernicus" ? "bg-blue-900/50 text-blue-400 shadow border border-blue-500/30" : "text-slate-400 hover:text-white"}`}>COPERNICUS</button>
-            <button onClick={() => setDataSource("ai")} className={`flex-1 rounded py-1.5 text-[10px] font-semibold transition-colors ${dataSource === "ai" ? "bg-cyan-900/50 text-cyan-400 shadow border border-cyan-500/30" : "text-slate-400 hover:text-white"}`}>OKEANOS AI</button>
-          </div>
-        </div>
-        
+
         <div>
           <h2 className="font-mono text-xl font-bold">2D Basin Explorer</h2>
         </div>
