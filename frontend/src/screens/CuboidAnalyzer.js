@@ -28,7 +28,14 @@ export default function CuboidAnalyzer({ floatId, ramp, onBack }) {
   }, [data]);
 
   if (!data) {
-    return <div className="w-screen h-screen flex items-center justify-center bg-[#050a17]"><p className="font-mono text-cyan-300 text-sm animate-pulse">Loading float profile…</p></div>;
+    return (
+      <div className="w-screen h-screen flex flex-col items-center justify-center bg-[#050a17] relative">
+        <button onClick={onBack} className="absolute top-6 left-6 hud-panel glass-hover rounded-sm px-3 py-1.5 flex items-center gap-1.5 text-xs font-mono text-slate-200 z-50">
+          <ChevronLeft size={14} /> Back to 3D Explorer
+        </button>
+        <p className="font-mono text-cyan-300 text-sm animate-pulse">Loading float profile…</p>
+      </div>
+    );
   }
 
   const layer = data.profile[active];

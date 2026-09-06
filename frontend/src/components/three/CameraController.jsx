@@ -82,5 +82,37 @@ export default function CameraController({ controlsRef, meta }) {
     };
   }, [state.followingObs, state.followingTrajectory, state.day, state.depth, state.verticalExaggeration, camera, controlsRef]);
 
+  // Selected Point from MapExplorer fly-to
+  useEffect(() => {
+    if (!meta || !meta.selectedPoint || !controlsRef.current) return;
+    const pt = meta.selectedPoint;
+    const x = WORLD.lonToX(pt.lon);
+    const z = WORLD.latToZ(pt.lat);
+    
+    // Animate to point
+    const t1 = gsap.to(controlsRef.current.target, {
+      x,
+      y: -2, // look at near surface
+      z,
+      duration: 2.0,
+      ease: "power3.inOut",
+      onUpdate: () => controlsRef.current?.update(),
+    });
+    
+    // Zoom camera in closely
+    const t2 = gsap.to(camera.position, {
+      x: x + 4,
+      y: 4,
+      z: z + 4,
+      duration: 2.0,
+      ease: "power3.inOut",
+    });
+
+    return () => {
+      t1.kill();
+      t2.kill();
+    };
+  }, [meta, camera, controlsRef]);
+
   return null;
 }
