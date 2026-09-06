@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import math
 from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
 
@@ -18,8 +19,6 @@ from okeanos.api.schemas import (
     ReadyResponse,
 )
 from okeanos.api.service import ModelService
-from okeanos.api.ui_routes import client as mongo_client
-from okeanos.api.ui_routes import seed_floats, ui_router
 from okeanos.grid import DEPTHS, INPUT_VARS
 
 # Global service instance initialized in lifespan
@@ -28,11 +27,8 @@ model_service: ModelService | None = None
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global model_service
-    await seed_floats()
     model_service = ModelService()
     yield
-    if mongo_client:
-        mongo_client.close()
 
 app = FastAPI(
     title="Okeanos — Ocean Subsurface Temperature Reconstruction API",
@@ -45,8 +41,6 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.include_router(ui_router, prefix="/api")
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -55,6 +49,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+
+def _finite_or_none(raw: str | None) -> float | None:
+    """A CSV cell as a float, or None when it is absent, unparseable or non-finite."""
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
 
 def require_service() -> ModelService:
     if model_service is None:
@@ -252,12 +257,13 @@ def get_validation():
             if not row["depth_m"].strip():
                 continue
             depth = float(row["depth_m"])
-            try:
-                rmse = float(row["U-Net (Stage B)_rmse"])
-                bias = float(row["U-Net (Stage B)_bias"])
-                corr = float(row["U-Net (Stage B)_corr"])
-            except ValueError:
-                rmse, bias, corr = 0.0, 0.0, 0.0
+            # `float("nan")` parses without raising, so a ValueError guard does not
+            # catch it - the NaN then reaches the JSON encoder and 500s the request.
+            # The old fallback was worse than the crash: it substituted 0.0, turning a
+            # measurement that does not exist into a perfect score. Serve null instead.
+            rmse = _finite_or_none(row.get("U-Net (Stage B)_rmse"))
+            bias = _finite_or_none(row.get("U-Net (Stage B)_bias"))
+            corr = _finite_or_none(row.get("U-Net (Stage B)_corr"))
             stats.append({"depth": depth, "rmse": rmse, "bias": bias, "correlation": corr})
     return {"stats": stats}
 

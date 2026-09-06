@@ -9,10 +9,15 @@ function Slab({ layer, i, active, onSelect, ramp }) {
   const ref = useRef();
   const [hover, setHover] = useState(false);
   const y = TOP - i * GAP;
-  const t = normalize(layer.ai, 0, 32);
+  // Below the sea floor the model has no water to predict and the API returns
+  // null. Render that as an inert slab rather than colouring it as if it were
+  // a temperature - normalize(null) would land on the cold end of the ramp and
+  // read as a real, very cold measurement.
+  const noWater = layer.ai == null || !Number.isFinite(layer.ai);
+  const t = noWater ? 0 : normalize(layer.ai, 0, 32);
   const palette = PALETTES[ramp] || PALETTES.thermal;
   const [r, g, b] = sampleColor(t, palette);
-  const col = `rgb(${r},${g},${b})`;
+  const col = noWater ? "#1b2536" : `rgb(${r},${g},${b})`;
   useFrame((state) => {
     if (active && ref.current) {
       ref.current.scale.x = 1.12 + Math.sin(state.clock.elapsedTime * 3) * 0.02;
@@ -31,13 +36,13 @@ function Slab({ layer, i, active, onSelect, ramp }) {
         onPointerOut={() => { setHover(false); document.body.style.cursor = "default"; }}
       >
         <boxGeometry args={[WIDTH, GAP * 0.86, WIDTH]} />
-        <meshStandardMaterial color={col} emissive={col} emissiveIntensity={active ? 0.9 : 0.15} transparent opacity={active ? 1 : 0.82} roughness={0.4} />
+        <meshStandardMaterial color={col} emissive={col} emissiveIntensity={noWater ? 0 : (active ? 0.9 : 0.15)} transparent opacity={noWater ? 0.25 : (active ? 1 : 0.82)} roughness={0.4} />
         <Edges color={active ? "#00f2fe" : "#1e293b"} scale={1.001} threshold={15} />
       </mesh>
       {/* depth label */}
       <Html position={[WIDTH / 2 + 0.6, 0, 0]} center distanceFactor={22}>
         <div className={`font-mono text-[10px] whitespace-nowrap pointer-events-none ${active ? "text-cyan-300 font-bold" : "text-slate-500"}`}>
-          {layer.depth}m · {layer.ai.toFixed(1)}°C
+          {layer.depth}m · {noWater ? "no water" : `${layer.ai.toFixed(1)}°C`}
         </div>
       </Html>
     </group>

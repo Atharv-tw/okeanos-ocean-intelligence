@@ -110,8 +110,10 @@ export async function fetchMeta() {
       fingerprint: meta.checkpoint_fingerprint
     };
   } catch (err) {
-    console.warn("Failed /metadata. Falling back to /api/config for UI compat.", err);
-    return fetchJson(`${API_BASE}/config`);
+    // No fallback. The mock this used to fall back to returned plausible
+    // fields, so a dead backend looked identical to a working one. Surface it.
+    console.error("GET /metadata failed - the API is unreachable.", err);
+    throw err;
   }
 }
 
@@ -220,7 +222,30 @@ export async function fetchValidation({ day }) {
   return fetchJson(`${ROOT_BASE}/validation`);
 }
 
-export async function fetchFloat(id) {
-  // Legacy UI compat
-  return fetchJson(`${API_BASE}/floats/${id}`);
+/**
+ * A real 15-level reconstructed profile at a point.
+ *
+ * This replaces fetchFloat(), which read /api/floats/{id} - 25 synthetic ARGO
+ * floats whose temperatures came from an analytic curve and whose RMSE and
+ * correlation came from a sine-based PRNG. There are no individual ARGO floats
+ * in this project: the observations are a gridded monthly climatology, with no
+ * WMO numbers, cycles or trajectories. So this returns what actually exists -
+ * the model's own column - and carries no per-point skill numbers, because
+ * none have been measured. Basin-wide skill comes from fetchValidation().
+ */
+export async function fetchProfileAt({ lat, lon, date }) {
+  const res = await fetchJson(
+    `${ROOT_BASE}/profile/${date}?lat=${lat}&lon=${lon}`
+  );
+  return {
+    date: res.date,
+    lat: res.lat,
+    lon: res.lon,
+    isOcean: res.is_ocean,
+    isSynthetic: res.is_synthetic,
+    profile: (res.profile || []).map((p) => ({
+      depth: p.depth_m,
+      ai: p.temp_c,
+    })),
+  };
 }

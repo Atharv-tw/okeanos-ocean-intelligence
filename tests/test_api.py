@@ -75,3 +75,72 @@ def test_invalid_field(client: TestClient):
 def test_observations_not_implemented(client: TestClient):
     response = client.get("/observations/2020-01")
     assert response.status_code == 501
+
+
+# --- regression pins for the Stage A / fabrication defects ------------------
+#
+# Each of these corresponds to a way the service returned a plausible number
+# that was wrong. They are cheap; the failures they pin were not.
+
+
+def test_serves_stage_b_not_stage_a(client: TestClient):
+    """Stage A is GLORYS predicting GLORYS and may never be presented."""
+    data = client.get("/metadata").json()
+    assert data["in_channels"] == 7, "5 channels is Stage A by definition"
+    assert data.get("stage") == "B"
+
+
+def test_input_vars_match_channel_count(client: TestClient):
+    """These two fields contradicted each other: 7 names, in_channels 5."""
+    data = client.get("/metadata").json()
+    assert len(data["input_vars"]) == data["in_channels"]
+
+
+def test_below_sea_floor_is_null_not_a_number():
+    """The 2-D surface mask broadcast over 15 depths reported temperatures for
+    2,916 cells at 1000 m where there is no water (DECISIONS.md 6.12)."""
+    import numpy as np
+
+    from okeanos.api import main as api_main
+
+    with TestClient(app):
+        svc = api_main.model_service
+        t_files = sorted(svc.data_dir.glob("t_*.npy"))
+        if not t_files:
+            pytest.skip(f"no dated archive at {svc.data_dir}")
+        date = str(np.load(t_files[0])[0])
+
+        valid = np.asarray(svc.valid)
+        deep_dry = valid[0] & ~valid[-1]
+        if not deep_dry.any():
+            pytest.skip("this mask has no cell that is ocean at 0 m and dry at 1000 m")
+        rows, cols = np.nonzero(deep_dry)
+        i, j = int(rows[0]), int(cols[0])
+
+        vol, _ = svc.predict_date(date)
+        assert np.isnan(vol[-1, i, j]), "1000 m must be NaN below the sea floor"
+        assert np.isfinite(vol[0, i, j]), "0 m is ocean here and must be a number"
+
+
+def test_refuses_to_serve_an_untrained_model(tmp_path, monkeypatch):
+    """An untrained net plus identity normalisation returns raw activations
+    labelled degrees Celsius, and /health used to report healthy anyway."""
+    from okeanos.api.service import ModelService
+
+    monkeypatch.delenv("OKEANOS_ALLOW_UNTRAINED", raising=False)
+    with pytest.raises(RuntimeError, match="Refusing to serve an untrained model"):
+        ModelService(checkpoint_path=tmp_path / "absent.pt")
+
+
+def test_validation_serves_null_not_zero_for_a_missing_measurement(client: TestClient):
+    """A NaN in the CSV used to 500 the request; the guard before that
+    substituted 0.0, turning an absent measurement into a perfect score."""
+    response = client.get("/validation")
+    if response.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    assert response.status_code == 200
+    stats = response.json()["stats"]
+    assert stats, "expected per-depth rows"
+    for row in stats:
+        for key in ("rmse", "bias", "correlation"):
+            assert row[key] is None or isinstance(row[key], float)

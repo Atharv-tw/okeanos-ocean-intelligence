@@ -22,6 +22,14 @@ def compute_fingerprint(checkpoint_path: Path | str | None, data_dir: Path | str
     """Computes a SHA-256 fingerprint hash derived from checkpoint file content and grid metadata."""
     hasher = hashlib.sha256()
 
+    # Bump when the meaning of a cached volume changes, not just its inputs.
+    # The fingerprint covered the checkpoint and the grid only, so switching
+    # from the 2-D surface mask to the per-level bathymetry mask left every
+    # cached volume valid by its own test and silently wrong. Any future change
+    # to masking, denormalisation or dtype needs a bump here.
+    #   v2: land AND below-sea-floor are NaN (was: land only)
+    hasher.update(b"okeanos-cache-v2")
+
     # Domain shape metadata
     grid_meta = f"{N_DEPTH}x{N_LAT}x{N_LON}".encode()
     hasher.update(grid_meta)
