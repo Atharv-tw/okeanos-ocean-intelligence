@@ -35,6 +35,7 @@ export default function TimelinePlayer({ date, setDate, minDate, maxDate }) {
       clearInterval(timerRef.current);
     }
     return () => clearInterval(timerRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, maxDate]);
 
   return (

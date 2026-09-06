@@ -36,7 +36,7 @@ jobs:
           # importorskip("fastapi") and has therefore been skipping in CI since
           # Track C landed - green, and testing nothing. httpx is what
           # FastAPI's TestClient runs on.
-          pip install fastapi httpx
+          pip install fastapi httpx motor
           # gsw is TEOS-10, for tests/test_validate_argo.py, which calls
           # importorskip("gsw"). Track E merged with a green tick and its tests
           # never ran once - the third time an importorskip has quietly emptied
