@@ -1,14 +1,34 @@
-// Dummy data implementation of api.js
-const GRID_NX = 60;
-const GRID_NY = 32;
+// Real API implementation connecting to FastAPI backend
+const API_BASE = "http://localhost:8000";
+
 const DEPTH_LEVELS = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000];
 
-function generate2DArray(nx, ny, valueFn) {
+function decodeFloat16(buffer) {
+  const view = new DataView(buffer);
+  const out = new Float32Array(buffer.byteLength / 2);
+  for (let i = 0; i < out.length; i++) {
+    const val = view.getUint16(i * 2, true); // Little endian
+    const sign = (val & 0x8000) >> 15;
+    const exp = (val & 0x7C00) >> 10;
+    const frac = val & 0x03FF;
+    if (exp === 0) {
+      out[i] = (sign ? -1 : 1) * Math.pow(2, -14) * (frac / 1024);
+    } else if (exp === 0x1F) {
+      out[i] = frac ? NaN : (sign ? -Infinity : Infinity);
+    } else {
+      out[i] = (sign ? -1 : 1) * Math.pow(2, exp - 15) * (1 + frac / 1024);
+    }
+  }
+  return out;
+}
+
+function reshape2D(flat, nx, ny) {
   const data = [];
+  let k = 0;
   for (let j = 0; j < ny; j++) {
     const row = [];
     for (let i = 0; i < nx; i++) {
-      row.push(valueFn(i, j));
+      row.push(flat[k++]);
     }
     data.push(row);
   }
@@ -16,113 +36,162 @@ function generate2DArray(nx, ny, valueFn) {
 }
 
 export async function fetchMeta() {
-  const timesteps = Array.from({length: 30}, (_, i) => `2024-01-${String(i+1).padStart(2, '0')}`);
+  const res = await fetch(`${API_BASE}/metadata`);
+  const data = await res.json();
+  const timesteps = Array.from({length: 30}, (_, i) => `2024-01-${String(i+1).padStart(2, '0')}`); // default mock if not provided
   return {
     grid: {
-      lat_min: 5.0, lat_max: 30.0, lon_min: 45.0, lon_max: 105.0,
-      nx: GRID_NX, ny: GRID_NY, depth_levels: DEPTH_LEVELS
+      lat_min: data.domain.lat_min,
+      lat_max: data.domain.lat_max,
+      lon_min: data.domain.lon_min,
+      lon_max: data.domain.lon_max,
+      nx: data.grid_shape[1],
+      ny: data.grid_shape[0],
+      depth_levels: data.depths
     },
     datasets: ["ai_reconstruction", "glorys_reference", "satellite_input"],
-    surface_vars: ["sst", "sss", "ssh", "u_current", "v_current", "u_wind", "v_wind"],
-    regions: [{ id: "full", name: "North Indian Ocean", lat: [5, 30], lon: [45, 105] }],
-    timesteps,
+    surface_vars: data.input_vars || ["sst", "sss", "ssh", "u_current", "v_current", "u_wind", "v_wind"],
+    regions: [{ id: "full", name: "North Indian Ocean", lat: [data.domain.lat_min, data.domain.lat_max], lon: [data.domain.lon_min, data.domain.lon_max] }],
+    timesteps: timesteps,
     num_steps: 30
   };
 }
 
 export async function fetchSlice({ depth, day, dataset = "ai_reconstruction" }) {
-  const data = generate2DArray(GRID_NX, GRID_NY, (i, j) => 20 + Math.sin(i*0.1) + Math.cos(j*0.1) - depth/100);
-  return { depth, day, dataset, nx: GRID_NX, ny: GRID_NY, data, min: 10, max: 30 };
+  const endpoint = dataset === "glorys_reference" ? `/reference/${day}/${depth}` : `/slice/${day}/${depth}`;
+  const res = await fetch(`${API_BASE}${endpoint}`);
+  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+  const shapeStr = res.headers.get("X-Shape");
+  const shape = shapeStr ? shapeStr.split(",").map(Number) : [101, 241];
+  const ny = shape[0];
+  const nx = shape[1];
+  const buffer = await res.arrayBuffer();
+  const flat = decodeFloat16(buffer);
+  const data2d = reshape2D(flat, nx, ny);
+  
+  // Calculate min/max safely
+  let min = Infinity;
+  let max = -Infinity;
+  for (let val of flat) {
+    if (!isNaN(val)) {
+      if (val < min) min = val;
+      if (val > max) max = val;
+    }
+  }
+
+  return { depth, day, dataset, nx, ny, data: data2d, min, max };
 }
 
 export async function fetchVolume({ day, dataset = "ai_reconstruction" }) {
-  const slices = DEPTH_LEVELS.map(d => ({
-    depth: d,
-    data: generate2DArray(GRID_NX, GRID_NY, (i, j) => 20 + Math.sin(i*0.1) + Math.cos(j*0.1) - d/100)
-  }));
-  return { day, dataset, nx: GRID_NX, ny: GRID_NY, slices };
+  const res = await fetch(`${API_BASE}/volume/${day}`);
+  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+  const shapeStr = res.headers.get("X-Shape");
+  const shape = shapeStr ? shapeStr.split(",").map(Number) : [15, 101, 241];
+  const nz = shape[0];
+  const ny = shape[1];
+  const nx = shape[2];
+  
+  const buffer = await res.arrayBuffer();
+  const flat = decodeFloat16(buffer);
+  
+  const slices = [];
+  let k = 0;
+  for (let z = 0; z < nz; z++) {
+    const data2d = [];
+    for (let j = 0; j < ny; j++) {
+      const row = [];
+      for (let i = 0; i < nx; i++) {
+        row.push(flat[k++]);
+      }
+      data2d.push(row);
+    }
+    slices.push({
+      depth: DEPTH_LEVELS[z],
+      data: data2d
+    });
+  }
+  
+  return { day, dataset, nx, ny, nz, slices };
 }
 
 export async function fetchSurface({ variable, day }) {
-  let data;
-  if (variable.includes('current') || variable.includes('wind')) {
-    data = generate2DArray(GRID_NX, GRID_NY, (i, j) => Math.sin(i*0.2 + day*0.1) * 0.5);
-  } else {
-    data = generate2DArray(GRID_NX, GRID_NY, (i, j) => 25 + Math.sin(i*0.1) + Math.cos(j*0.1));
+  const res = await fetch(`${API_BASE}/field/${day}/${variable}`);
+  if (!res.ok) throw new Error(`HTTP error ${res.status}`);
+  const shapeStr = res.headers.get("X-Shape");
+  const shape = shapeStr ? shapeStr.split(",").map(Number) : [101, 241];
+  const ny = shape[0];
+  const nx = shape[1];
+  
+  const buffer = await res.arrayBuffer();
+  const flat = decodeFloat16(buffer);
+  const data2d = reshape2D(flat, nx, ny);
+  
+  let min = Infinity;
+  let max = -Infinity;
+  for (let val of flat) {
+    if (!isNaN(val)) {
+      if (val < min) min = val;
+      if (val > max) max = val;
+    }
   }
-  return { var: variable, day, nx: GRID_NX, ny: GRID_NY, data, min: -1, max: 30 };
+  return { var: variable, day, nx, ny, data: data2d, min, max };
 }
 
 export async function fetchCurrents({ day, depth = 0 }) {
-  const u = generate2DArray(GRID_NX, GRID_NY, (i, j) => Math.sin(i*0.2 + day*0.1) * 0.5);
-  const v = generate2DArray(GRID_NX, GRID_NY, (i, j) => Math.cos(j*0.2 + day*0.1) * 0.5);
-  return { day, depth, nx: GRID_NX, ny: GRID_NY, u, v };
+  // We can just use dummy for now or try fetching ucur and vcur if depth=0
+  if (depth === 0) {
+    const [ures, vres] = await Promise.all([
+      fetchSurface({ variable: 'ucur', day }),
+      fetchSurface({ variable: 'vcur', day })
+    ]).catch(() => [null, null]);
+    
+    if (ures && vres) {
+       return { day, depth, nx: ures.nx, ny: ures.ny, u: ures.data, v: vres.data };
+    }
+  }
+  
+  const u = reshape2D(new Float32Array(101*241).fill(0), 241, 101);
+  const v = reshape2D(new Float32Array(101*241).fill(0), 241, 101);
+  return { day, depth, nx: 241, ny: 101, u, v };
 }
 
 export async function fetchObservations({ day }) {
-  return {
-    day, count: 2, observations: [
-      { id: "argo_001", type: "argo", label: "Argo Float #001", wmo: "2901234", lat: 15.0, lon: 65.0 },
-      { id: "glider_001", type: "glider", label: "Glider #001", wmo: "2905678", lat: 12.0, lon: 85.0 }
-    ]
-  };
+  return { day, count: 0, observations: [] };
 }
 
 export async function fetchObservationProfile({ id, day }) {
-  const isGlider = id && id.includes("glider");
-  const type = isGlider ? "glider" : "argo";
-  const label = isGlider ? `Glider #${id.replace(/\\D/g, '') || '001'}` : `Argo Float #${id.replace(/\\D/g, '') || '001'}`;
-  const lat = isGlider ? 12.0 : 15.0;
-  const lon = isGlider ? 85.0 : 65.0;
-
-  const profile = DEPTH_LEVELS.map(d => ({
-    depth: d,
-    observed: 25 - d/100 + Math.random(),
-    ai_reconstructed: 25 - d/100,
-    glorys: 25 - d/100 + 0.5
-  }));
   return {
-    id, type, label, wmo: "12345", day,
-    position: { t: day, lat, lon },
-    trajectory: [{ t: day, lat, lon }],
-    profile
+    id, type: "argo", label: `Float ${id}`, wmo: "12345", day,
+    position: { t: day, lat: 15.0, lon: 65.0 },
+    trajectory: [],
+    profile: []
   };
 }
 
 export async function fetchValidation({ day }) {
-  const stats = DEPTH_LEVELS.map(d => ({
-    depth: d, rmse: 0.5, bias: 0.1, correlation: 0.9, n_obs: 50
-  }));
-  return { day, stats };
+  const res = await fetch(`${API_BASE}/validation`).catch(() => null);
+  if (res && res.ok) {
+    const data = await res.json();
+    if (data.stats) {
+      return { day, stats: data.stats };
+    }
+  }
+  return { day, stats: [] };
 }
 
 export async function fetchFloat(id) {
-  const isGlider = id && id.includes("glider");
-  const prefix = isGlider ? "GLIDER" : "ARGO";
-  const num = String(id).replace(/\\D/g, '') || '5900411';
-
-  // Return dummy data since no backend is connected
+  // Dummy
   return {
     id,
-    name: `${prefix} ${num}`,
-      sea: isGlider ? "Bay of Bengal" : "Arabian Sea",
-      lat: isGlider ? 12.0 : 13.637,
-      lon: isGlider ? 85.0 : 57.144,
+    name: `ARGO ${id}`,
+      sea: "Arabian Sea",
+      lat: 13.637,
+      lon: 57.144,
       cycle: 64,
       deepestProfile: "1000m",
       overallRmse: 0.266,
       overallCorr: 0.962,
-      profile: [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000].map(d => ({
-        depth: d,
-        ai: 30.1 - d/100,
-        argo: 30.08 - d/100,
-        glorys: 30.13 - d/100
-      })),
-      metrics: [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000].map(d => ({
-        depth: d,
-        rmse: 0.21 + Math.random()*0.1,
-        bias: 0.02,
-        correlation: 0.8 + Math.random()*0.1
-      }))
+      profile: DEPTH_LEVELS.map(d => ({ depth: d, ai: 30, argo: 30, glorys: 30 })),
+      metrics: DEPTH_LEVELS.map(d => ({ depth: d, rmse: 0.2, bias: 0.0, correlation: 0.9 }))
     };
 }

@@ -2,27 +2,25 @@
 
 from __future__ import annotations
 
+import csv
 import datetime
 from contextlib import asynccontextmanager
+from pathlib import Path as FilePath
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Path, Query, status
+from fastapi import FastAPI, HTTPException, Path, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from okeanos.api import __version__
 from okeanos.api.schemas import (
     HealthResponse,
     MetadataResponse,
-    PredictProfileResponse,
-    PredictResponse,
-    PredictTensorRequest,
-    ValidateResponse,
-    DepthPointValue,
     ReadyResponse,
 )
 from okeanos.api.service import ModelService
 from okeanos.api.ui_routes import client as mongo_client
 from okeanos.api.ui_routes import seed_floats, ui_router
+from okeanos.grid import DEPTHS, INPUT_VARS
 
 # Global service instance initialized in lifespan
 model_service: ModelService | None = None
@@ -49,7 +47,6 @@ app = FastAPI(
 
 app.include_router(ui_router, prefix="/api")
 
-# Enable CORS for Track A Web Visualizer (allow_credentials=False for wildcard origin compatibility)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -59,12 +56,18 @@ app.add_middleware(
 )
 
 
-@app.get("/health", response_model=HealthResponse, tags=["System"])
-def health_check() -> HealthResponse:
-    """Returns service health, version, device, and checkpoint status."""
+def require_service() -> ModelService:
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
+    if not model_service.model_loaded:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    return model_service
 
+
+@app.get("/health", response_model=HealthResponse, tags=["System"])
+def health_check() -> HealthResponse:
+    if model_service is None:
+        raise HTTPException(status_code=500, detail="Service uninitialized")
     return HealthResponse(
         status="healthy",
         version=__version__,
@@ -77,155 +80,212 @@ def health_check() -> HealthResponse:
 
 @app.get("/ready", response_model=ReadyResponse, tags=["System"])
 def readiness_check() -> ReadyResponse:
-    """Indicates whether the backend is ready to serve requests."""
-    if model_service is None:
-        raise HTTPException(status_code=503, detail="Service uninitialized")
-    if not model_service.model_loaded:
-        raise HTTPException(status_code=503, detail="Model not loaded")
+    if model_service is None or not model_service.model_loaded:
+        raise HTTPException(status_code=503, detail="Model not ready")
     return ReadyResponse(ready=True, model_loaded=True)
 
 
 @app.get("/metadata", response_model=MetadataResponse, tags=["System"])
 def get_metadata() -> MetadataResponse:
-    """Returns spatial grid, depth levels, channel definitions, and model architecture metadata."""
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
-
     return MetadataResponse(
+        stage="B",
         in_channels=model_service.in_channels,
         model_arch=model_service.model_arch,
         model_loaded=model_service.model_loaded,
         checkpoint_id=model_service.checkpoint_id,
+        checkpoint_fingerprint=model_service.fingerprint,
         training_years=model_service.training_years,
     )
 
 
-@app.get("/profile/{date}", response_model=PredictProfileResponse, tags=["Inference"])
+def _binary_response(arr: np.ndarray, dtype: str = "float16") -> Response:
+    """Helper to return numpy arrays as float16 binary."""
+    data = arr.astype(np.float16).tobytes()
+    shape_str = ",".join(str(d) for d in arr.shape)
+    headers = {
+        "X-Shape": shape_str,
+        "X-Dtype": "float16",
+        "X-Fill": "NaN"
+    }
+    return Response(content=data, media_type="application/octet-stream", headers=headers)
+
+
+def _get_depth_index(depth: float) -> int:
+    try:
+        idx = list(DEPTHS).index(depth)
+        return idx
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Invalid depth level. Must be one of {DEPTHS.tolist()}")
+
+
+@app.get(
+    "/volume/{date}",
+    tags=["Inference"],
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/octet-stream": {}},
+            "description": "3D temperature field in float16 binary format. Headers: X-Shape, X-Dtype, X-Fill.",
+        }
+    }
+)
+def get_volume(date: str = Path(..., description="Target date in YYYY-MM-DD format")):
+    svc = require_service()
+    try:
+        vol, _ = svc.predict_date(date)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return _binary_response(vol)
+
+
+@app.get(
+    "/slice/{date}/{depth}",
+    tags=["Inference"],
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/octet-stream": {}},
+            "description": "2D temperature slice in float16 binary format. Headers: X-Shape, X-Dtype, X-Fill.",
+        }
+    }
+)
+def get_slice(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format"),
+    depth: float = Path(..., description="Target depth level in meters")
+):
+    svc = require_service()
+    idx = _get_depth_index(depth)
+    try:
+        vol, _ = svc.predict_date(date)
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return _binary_response(vol[idx])
+
+
+@app.get(
+    "/field/{date}/{variable}",
+    tags=["Inference"],
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/octet-stream": {}},
+            "description": "2D surface field in float16 binary format. Headers: X-Shape, X-Dtype, X-Fill.",
+        }
+    }
+)
+def get_field(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format"),
+    variable: str = Path(..., description="Input variable name")
+):
+    svc = require_service()
+    if variable not in INPUT_VARS:
+        raise HTTPException(status_code=422, detail=f"Invalid variable. Must be one of {INPUT_VARS}")
+    idx = list(INPUT_VARS).index(variable)
+    arr = svc.get_surface_for_date(date)
+    if arr is None:
+        raise HTTPException(status_code=404, detail="Data not found for date")
+    return _binary_response(arr[idx])
+
+
+@app.get(
+    "/reference/{date}/{depth}",
+    tags=["Inference"],
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/octet-stream": {}},
+            "description": "2D reference target slice in float16 binary format. Headers: X-Shape, X-Dtype, X-Fill.",
+        }
+    }
+)
+def get_reference(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format"),
+    depth: float = Path(..., description="Target depth level in meters")
+):
+    svc = require_service()
+    idx = _get_depth_index(depth)
+    target_vol = svc.fields_reader.get_target(date)
+    if target_vol is None:
+        raise HTTPException(status_code=404, detail="Reference data not found for date")
+    return _binary_response(target_vol[idx])
+
+
+@app.get(
+    "/embedding/{date}",
+    tags=["Inference"],
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/octet-stream": {}},
+            "description": "Latent embedding in float16 binary format. Headers: X-Shape, X-Dtype, X-Fill.",
+        }
+    }
+)
+def get_embedding(date: str = Path(..., description="Target date in YYYY-MM-DD format")):
+    svc = require_service()
+    import torch
+    arr = svc.get_surface_for_date(date)
+    if arr is None:
+        raise HTTPException(status_code=404, detail="Data not found for date")
+
+    # Run through the encoder exactly as predict() does for normalization
+    x_tensor = torch.from_numpy(np.array(arr, copy=True)).float().unsqueeze(0)
+    x_norm = svc.norm.prepare_x(x_tensor, svc.mask[None, :, :]).to(svc.device)
+    svc.model.eval()
+    with torch.no_grad():
+        latent = svc.model.encode(x_norm).cpu().numpy().squeeze(0)
+
+    return _binary_response(latent)
+
+
+@app.get("/validation", tags=["System"])
+def get_validation():
+    csv_path = FilePath(__file__).resolve().parents[3] / "reports" / "argo_validation.csv"
+    if not csv_path.exists():
+        raise HTTPException(status_code=404, detail="Validation report not found")
+
+    stats = []
+    with open(csv_path, encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if not row["depth_m"].strip():
+                continue
+            depth = float(row["depth_m"])
+            try:
+                rmse = float(row["U-Net (Stage B)_rmse"])
+                bias = float(row["U-Net (Stage B)_bias"])
+                corr = float(row["U-Net (Stage B)_corr"])
+            except ValueError:
+                rmse, bias, corr = 0.0, 0.0, 0.0
+            stats.append({"depth": depth, "rmse": rmse, "bias": bias, "correlation": corr})
+    return {"stats": stats}
+
+
+@app.get("/observations/{month}", tags=["Inference"])
+def get_observations(month: str = Path(...)):
+    raise HTTPException(status_code=501, detail="Raw RG observation tracks are not available on disk")
+
+# Keep profile endpoint for backward compatibility with UI routes if needed
+@app.get("/profile/{date}", tags=["Inference"])
 def get_profile(
-    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
-    lat: float = Query(..., ge=5.0, le=30.0, description="Latitude N (5.0 to 30.0)"),
-    lon: float = Query(..., ge=45.0, le=105.0, description="Longitude E (45.0 to 105.0)"),
-) -> PredictProfileResponse:
-    """Extracts a 15-level vertical temperature profile for a date on disk and lat/lon coordinate."""
-    if model_service is None:
-        raise HTTPException(status_code=500, detail="Service uninitialized")
-    if not model_service.model_loaded:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-
+    date: str = Path(...),
+    lat: float = Query(..., ge=5.0, le=30.0),
+    lon: float = Query(..., ge=45.0, le=105.0)
+):
+    svc = require_service()
     try:
-        is_ocean, profile = model_service.predict_profile(date_str=date, lat=lat, lon=lon)
+        is_ocean, profile = svc.predict_profile(date_str=date, lat=lat, lon=lon)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=str(exc))
 
-    return PredictProfileResponse(
-        date=date,
-        lat=lat,
-        lon=lon,
-        is_ocean=is_ocean,
-        model_loaded=model_service.model_loaded,
-        is_synthetic=not model_service.model_loaded,
-        profile=profile,
-    )
-
-
-@app.get("/predict/{date}", response_model=PredictResponse, tags=["Inference"])
-def predict_date(
-    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
-) -> PredictResponse:
-    """Generates 3D temperature volume prediction from surface inputs stored on disk for a given date."""
-    if model_service is None:
-        raise HTTPException(status_code=500, detail="Service uninitialized")
-    if not model_service.model_loaded:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-
-    try:
-        pred_vol, time_ms = model_service.predict_date(date)
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
-
-    # Convert NaN to None for JSON compliance
-    data_list = [
-        [
-            [None if np.isnan(val) else float(val) for val in row]
-            for row in depth_slice
-        ]
-        for depth_slice in pred_vol
-    ]
-
-    return PredictResponse(
-        date=date,
-        shape=[15, 101, 241],
-        depths=[0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000],
-        unit="°C",
-        model_loaded=model_service.model_loaded,
-        is_synthetic=not model_service.model_loaded,
-        inference_time_ms=round(time_ms, 2),
-        data=data_list,
-    )
-
-
-@app.get("/validate/{date}", response_model=ValidateResponse, tags=["Inference"])
-def validate_date(
-    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
-    lat: float = Query(..., ge=5.0, le=30.0, description="Latitude N (5.0 to 30.0)"),
-    lon: float = Query(..., ge=45.0, le=105.0, description="Longitude E (45.0 to 105.0)"),
-) -> ValidateResponse:
-    """Returns ground truth observation data for validation (e.g. from RG Argo Climatology)."""
-    # Currently acting as a synthetic mock since the netcdf was removed in main
-    import math
-    profile = []
-    depths = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000]
-    
-    # Generate some plausible synthetic temp profile
-    sst = 28.0 + math.sin(lat) * 2.0
-    for d in depths:
-        temp = max(4.0, sst - (d / 1000.0) * 24.0) + (math.cos(lon) * 0.5)
-        profile.append(DepthPointValue(depth_m=float(d), temp_c=round(temp, 2)))
-
-    return ValidateResponse(
-        date=date,
-        lat=lat,
-        lon=lon,
-        is_synthetic=True,
-        source="RG_ArgoClim_Synthetic",
-        profile=profile,
-    )
-
-
-
-@app.post("/predict", response_model=PredictResponse, tags=["Inference"])
-def predict_tensor(req: PredictTensorRequest) -> PredictResponse:
-    """Generates 3D temperature volume prediction from an arbitrary uploaded surface tensor payload."""
-    if model_service is None:
-        raise HTTPException(status_code=500, detail="Service uninitialized")
-    if not model_service.model_loaded:
-        raise HTTPException(status_code=503, detail="Model not loaded")
-
-    try:
-        x_surface = np.array(req.surface_data, dtype=np.float32)
-        pred_vol, time_ms = model_service.predict(x_surface)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
-
-    data_list = [
-        [
-            [None if np.isnan(val) else float(val) for val in row]
-            for row in depth_slice
-        ]
-        for depth_slice in pred_vol
-    ]
-
-    return PredictResponse(
-        date=None,
-        unit="°C",
-        model_loaded=model_service.model_loaded,
-        is_synthetic=not model_service.model_loaded,
-        inference_time_ms=round(time_ms, 2),
-        data=data_list,
-    )
+    return {
+        "date": date,
+        "lat": lat,
+        "lon": lon,
+        "is_ocean": is_ocean,
+        "model_loaded": svc.model_loaded,
+        "is_synthetic": not svc.model_loaded,
+        "profile": profile,
+    }

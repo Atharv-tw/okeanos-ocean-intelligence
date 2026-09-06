@@ -70,6 +70,7 @@ class MetadataResponse(BaseModel):
     model_arch: str = Field(..., description="Model architecture name")
     model_loaded: bool = Field(..., description="Whether a trained checkpoint is loaded")
     checkpoint_id: str | None = Field(None, description="Loaded checkpoint identifier or filename")
+    checkpoint_fingerprint: str | None = Field(None, description="SHA-256 fingerprint of the checkpoint")
     training_years: list[int] = Field(default_factory=list, description="Years used for model training")
 
 
