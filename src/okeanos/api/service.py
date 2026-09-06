@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from okeanos.api.cache import PredictionCache, compute_fingerprint
+from okeanos.api.fields import FieldsReader
 from okeanos.dataset import NormStats, load_mask, split_years
 from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION
 from okeanos.log import get
@@ -19,6 +21,7 @@ log = get("api.service")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CHECKPOINT = REPO_ROOT / "checkpoints_frozen" / "seed42" / "best.pt"
 DEFAULT_DATA_DIR = REPO_ROOT / "data" / "processed_b"
+DEFAULT_CACHE_DIR = REPO_ROOT / "data" / "cache"
 
 
 class ModelService:
@@ -41,6 +44,12 @@ class ModelService:
         self.training_years: list[int] = []
         self.in_channels: int = N_INPUT
         self._volume_cache: dict[str, tuple[np.ndarray, float]] = {}
+
+        # Initialize memory-mapped fields reader and prediction cache
+        self.fields_reader = FieldsReader(data_dir=self.data_dir)
+        cache_dir = self.data_dir.parent / "cache" if self.data_dir.name.startswith("processed") else DEFAULT_CACHE_DIR
+        self.prediction_cache = PredictionCache(cache_dir=cache_dir)
+        self.fingerprint = compute_fingerprint(self.checkpoint_path, self.data_dir)
 
         # Load land mask
         try:
@@ -114,29 +123,8 @@ class ModelService:
         return NormStats(x_mean=x_mean, x_std=x_std, y_mean=y_mean, y_std=y_std)
 
     def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
-        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk."""
-        try:
-            dt = np.datetime64(date_str, "D")
-            year = int(str(dt)[:4])
-        except Exception:
-            return None
-
-        t_path = self.data_dir / f"t_{year}.npy"
-        x_path = self.data_dir / f"X_{year}.npy"
-        if not (t_path.exists() and x_path.exists()):
-            return None
-
-        try:
-            t_arr = np.load(t_path).astype("datetime64[D]")
-            matches = np.nonzero(t_arr == dt)[0]
-            if matches.size == 0:
-                return None
-            j = int(matches[0])
-            x_arr = np.load(x_path, mmap_mode="r")
-            return np.asarray(x_arr[j], dtype=np.float32)
-        except Exception as exc:
-            log.error("Error reading date %s from %s: %s", date_str, x_path, exc)
-            return None
+        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk using FieldsReader."""
+        return self.fields_reader.get_surface(date_str)
 
     def lat_lon_to_indices(self, lat: float, lon: float) -> tuple[int, int]:
         """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""
@@ -158,7 +146,7 @@ class ModelService:
         """
         t0 = time.perf_counter()
         if isinstance(x_surface, np.ndarray):
-            x_tensor = torch.from_numpy(x_surface).float()
+            x_tensor = torch.from_numpy(np.array(x_surface, copy=True)).float()
         else:
             x_tensor = x_surface.float()
 
@@ -191,15 +179,27 @@ class ModelService:
         return out_degc, t_ms
 
     def predict_date(self, date_str: str) -> tuple[np.ndarray, float]:
-        """Predicts 3D volume for a date on disk using LRU cache."""
+        """Predicts 3D volume for a date on disk using prediction cache and RAM LRU cache."""
         if date_str in self._volume_cache:
             return self._volume_cache[date_str]
+
+        # Check prediction cache on disk (float16 with fingerprint check)
+        t0 = time.perf_counter()
+        cached_vol = self.prediction_cache.get(date_str, expected_fingerprint=self.fingerprint)
+        if cached_vol is not None:
+            t_ms = (time.perf_counter() - t0) * 1000.0
+            if len(self._volume_cache) > 20:
+                self._volume_cache.clear()
+            self._volume_cache[date_str] = (cached_vol, t_ms)
+            return cached_vol, t_ms
 
         x_surface = self.get_surface_for_date(date_str)
         if x_surface is None:
             raise FileNotFoundError(f"Date {date_str!r} not found on disk in {self.data_dir}")
 
         vol, t_ms = self.predict(x_surface)
+        self.prediction_cache.put(date_str, vol, fingerprint=self.fingerprint)
+
         if len(self._volume_cache) > 20:
             self._volume_cache.clear()
         self._volume_cache[date_str] = (vol, t_ms)
