@@ -34,13 +34,18 @@ def client():
     with TestClient(app) as test_client:
         svc = api_main.model_service
         original = svc.mask
+        original_loaded = svc.model_loaded
+        
         mask = np.ones((N_LAT, N_LON), dtype=bool)
         mask[:12, :] = False           # a land band, as the real mask has
         svc.mask = mask
+        svc.model_loaded = True        # bypass the new strict 503 fallback prevention
+        
         try:
             yield test_client
         finally:
             svc.mask = original
+            svc.model_loaded = original_loaded
 
 
 def test_health_endpoint(client: TestClient):

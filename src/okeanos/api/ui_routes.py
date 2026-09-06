@@ -1,30 +1,22 @@
-from fastapi import FastAPI, APIRouter, HTTPException
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import math
 import logging
-from pathlib import Path
-from typing import List
-from datetime import datetime, timezone, timedelta
-from api.routes.predict import predict_router
-from api.routes.health import health_router
-from api.middleware import LoggingMiddleware
-from fastapi.responses import JSONResponse
-from fastapi import Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+import math
+import os
+from datetime import datetime, timedelta
+from typing import Any
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+from fastapi import APIRouter, HTTPException
+from motor.motor_asyncio import AsyncIOMotorClient
 
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Ocean Explorer 3D API")
-api_router = APIRouter(prefix="/api")
+ui_router = APIRouter(tags=["UI Mockup"])
+
+mongo_url = os.environ.get('MONGO_URL')
+db_name = os.environ.get('DB_NAME', 'ocean_explorer')
+
+# Only initialize client if mongo_url is provided
+client = AsyncIOMotorClient(mongo_url) if mongo_url else None
+db = client[db_name] if client else None
 
 # ---------------------------------------------------------------------------
 # Static scientific configuration (North Indian Ocean PoC)
@@ -75,7 +67,7 @@ def temp_profile(depth: float, sst: float, thermocline: float, offset: float = 0
     return round(max(deep, val), 2)
 
 
-def build_floats():
+def build_floats() -> list[dict[str, Any]]:
     floats = []
     # Named clusters across Arabian Sea + Bay of Bengal
     seeds = [
@@ -134,23 +126,24 @@ def build_floats():
     return floats
 
 
-async def seed():
-    count = await db.floats.count_documents({})
-    if count == 0:
-        await db.floats.insert_many(build_floats())
-        logger.info("Seeded %d ARGO floats", len(DEPTH_LAYERS) and 25)
-
+async def seed_floats():
+    if db is None:
+        return
+    try:
+        count = await db.floats.count_documents({})
+        if count == 0:
+            await db.floats.insert_many(build_floats())
+            logger.info("Seeded %d ARGO floats", 25)
+    except Exception as e:
+        logger.error(f"Failed to seed MongoDB: {e}")
 
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
-@api_router.get("/")
-async def root():
-    return {"message": "Ocean Explorer 3D API", "region": REGION}
 
-
-@api_router.get("/config")
+@ui_router.get("/config")
 async def get_config():
+    """UI configuration including regions, variables, and dates."""
     return {
         "region": REGION,
         "depthLayers": DEPTH_LAYERS,
@@ -161,74 +154,20 @@ async def get_config():
     }
 
 
-@api_router.get("/floats")
+@ui_router.get("/floats")
 async def get_floats():
-    docs = await db.floats.find({}, {"_id": 0, "profile": 0, "metrics": 0}).to_list(200)
-    return docs
+    """Fetch all seeded ARGO floats."""
+    if db is None:
+        return []
+    return await db.floats.find({}, {"_id": 0, "profile": 0, "metrics": 0}).to_list(200)
 
 
-@api_router.get("/floats/{float_id}")
+@ui_router.get("/floats/{float_id}")
 async def get_float(float_id: str):
+    """Fetch details for a specific ARGO float."""
+    if db is None:
+        raise HTTPException(status_code=503, detail="MongoDB not configured")
     doc = await db.floats.find_one({"id": float_id}, {"_id": 0})
     if not doc:
         raise HTTPException(status_code=404, detail="Float not found")
     return doc
-
-api_router.include_router(predict_router)
-
-app.include_router(health_router)
-app.include_router(api_router)
-
-app.add_middleware(LoggingMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith(("/api/predict", "/health", "/ready")):
-        return JSONResponse(
-            status_code=422,
-            content={
-                "success": False,
-                "error": {
-                    "code": "VALIDATION_ERROR",
-                    "message": "Request validation failed",
-                    "details": exc.errors()
-                }
-            }
-        )
-    return await request_validation_exception_handler(request, exc)
-
-@app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    if request.url.path.startswith(("/api/predict", "/health", "/ready")):
-        return JSONResponse(
-            status_code=500,
-            content={
-                "success": False,
-                "error": {
-                    "code": "INTERNAL_ERROR",
-                    "message": "An unexpected error occurred."
-                }
-            }
-        )
-    # Re-raise to let FastAPI's default 500 handler catch it for legacy endpoints
-    raise exc
-
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
-
-
-@app.on_event("startup")
-async def _startup():
-    await seed()
-
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
