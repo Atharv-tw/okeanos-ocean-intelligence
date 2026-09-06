@@ -17,8 +17,8 @@ from okeanos.train import load_for_inference
 log = get("api.service")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CHECKPOINT = REPO_ROOT / "checkpoints" / "best.pt"
-DEFAULT_DATA_DIR = REPO_ROOT / "data" / "processed"
+DEFAULT_CHECKPOINT = REPO_ROOT / "checkpoints_frozen" / "seed42" / "best.pt"
+DEFAULT_DATA_DIR = REPO_ROOT / "data" / "processed_b"
 
 
 class ModelService:

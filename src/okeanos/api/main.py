@@ -18,19 +18,23 @@ from okeanos.api.schemas import (
     PredictTensorRequest,
     ValidateResponse,
     DepthPointValue,
+    ReadyResponse,
 )
 from okeanos.api.service import ModelService
+from okeanos.api.ui_routes import client as mongo_client
+from okeanos.api.ui_routes import seed_floats, ui_router
 
 # Global service instance initialized in lifespan
 model_service: ModelService | None = None
 
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global model_service
+    await seed_floats()
     model_service = ModelService()
     yield
-
+    if mongo_client:
+        mongo_client.close()
 
 app = FastAPI(
     title="Okeanos — Ocean Subsurface Temperature Reconstruction API",
@@ -42,6 +46,8 @@ app = FastAPI(
     version=__version__,
     lifespan=lifespan,
 )
+
+app.include_router(ui_router, prefix="/api")
 
 # Enable CORS for Track A Web Visualizer (allow_credentials=False for wildcard origin compatibility)
 app.add_middleware(
@@ -69,6 +75,16 @@ def health_check() -> HealthResponse:
     )
 
 
+@app.get("/ready", response_model=ReadyResponse, tags=["System"])
+def readiness_check() -> ReadyResponse:
+    """Indicates whether the backend is ready to serve requests."""
+    if model_service is None:
+        raise HTTPException(status_code=503, detail="Service uninitialized")
+    if not model_service.model_loaded:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    return ReadyResponse(ready=True, model_loaded=True)
+
+
 @app.get("/metadata", response_model=MetadataResponse, tags=["System"])
 def get_metadata() -> MetadataResponse:
     """Returns spatial grid, depth levels, channel definitions, and model architecture metadata."""
@@ -93,6 +109,8 @@ def get_profile(
     """Extracts a 15-level vertical temperature profile for a date on disk and lat/lon coordinate."""
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
+    if not model_service.model_loaded:
+        raise HTTPException(status_code=503, detail="Model not loaded")
 
     try:
         is_ocean, profile = model_service.predict_profile(date_str=date, lat=lat, lon=lon)
@@ -119,6 +137,8 @@ def predict_date(
     """Generates 3D temperature volume prediction from surface inputs stored on disk for a given date."""
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
+    if not model_service.model_loaded:
+        raise HTTPException(status_code=503, detail="Model not loaded")
 
     try:
         pred_vol, time_ms = model_service.predict_date(date)
@@ -182,6 +202,8 @@ def predict_tensor(req: PredictTensorRequest) -> PredictResponse:
     """Generates 3D temperature volume prediction from an arbitrary uploaded surface tensor payload."""
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
+    if not model_service.model_loaded:
+        raise HTTPException(status_code=503, detail="Model not loaded")
 
     try:
         x_surface = np.array(req.surface_data, dtype=np.float32)

@@ -31,9 +31,15 @@ class HealthResponse(BaseModel):
     device: str = Field(..., description="Compute device (cpu or cuda)")
     timestamp: str = Field(..., description="ISO 8601 UTC timestamp")
 
+class ReadyResponse(BaseModel):
+    """Readiness check payload."""
+    ready: bool = Field(..., description="Whether the service is ready to serve requests")
+    model_loaded: bool = Field(..., description="Whether the real model is loaded")
+
 
 class MetadataResponse(BaseModel):
     """Grid and model metadata payload."""
+    stage: str = Field("B", description="Training stage of the model")
     domain: dict[str, Any] = Field(
         default_factory=lambda: {
             "lat_min": LAT_MIN,
