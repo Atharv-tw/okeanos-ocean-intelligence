@@ -102,7 +102,7 @@ def get_metadata() -> MetadataResponse:
 
 def _binary_response(arr: np.ndarray, dtype: str = "float16") -> Response:
     """Helper to return numpy arrays as float16 binary."""
-    data = arr.astype(np.float16).tobytes()
+    data = arr.astype(dtype).tobytes()
     shape_str = ",".join(str(d) for d in arr.shape)
     headers = {
         "X-Shape": shape_str,
@@ -114,10 +114,9 @@ def _binary_response(arr: np.ndarray, dtype: str = "float16") -> Response:
 
 def _get_depth_index(depth: float) -> int:
     try:
-        idx = list(DEPTHS).index(depth)
-        return idx
-    except ValueError:
-        raise HTTPException(status_code=422, detail=f"Invalid depth level. Must be one of {DEPTHS.tolist()}")
+        return list(DEPTHS).index(depth)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=f"Invalid depth level. Must be one of {DEPTHS.tolist()}") from e
 
 
 @app.get(
@@ -136,7 +135,7 @@ def get_volume(date: str = Path(..., description="Target date in YYYY-MM-DD form
     try:
         vol, _ = svc.predict_date(date)
     except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     return _binary_response(vol)
 
 
@@ -160,7 +159,7 @@ def get_slice(
     try:
         vol, _ = svc.predict_date(date)
     except FileNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
     return _binary_response(vol[idx])
 
 
@@ -247,7 +246,7 @@ def get_validation():
         raise HTTPException(status_code=404, detail="Validation report not found")
 
     stats = []
-    with open(csv_path, encoding="utf-8") as f:
+    with FilePath(csv_path).open(encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for row in reader:
             if not row["depth_m"].strip():
@@ -265,6 +264,7 @@ def get_validation():
 
 @app.get("/observations/{month}", tags=["Inference"])
 def get_observations(month: str = Path(...)):
+    _ = month  # noqa: ARG001
     raise HTTPException(status_code=501, detail="Raw RG observation tracks are not available on disk")
 
 # Keep profile endpoint for backward compatibility with UI routes if needed
@@ -278,7 +278,7 @@ def get_profile(
     try:
         is_ocean, profile = svc.predict_profile(date_str=date, lat=lat, lon=lon)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     return {
         "date": date,
