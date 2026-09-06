@@ -14,9 +14,16 @@ function buildTexture(data, nx, ny, palette, min, max) {
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
       const v = data[j][i];
+      const idx = (j * nx + i) * 4;
+      if (isNaN(v) || v === null) {
+        buf[idx] = 0;
+        buf[idx + 1] = 0;
+        buf[idx + 2] = 0;
+        buf[idx + 3] = 0; // transparent
+        continue;
+      }
       const t = (v - min) / range;
       const [r, g, b] = sampleColor(t, palette);
-      const idx = (j * nx + i) * 4;
       buf[idx] = r;
       buf[idx + 1] = g;
       buf[idx + 2] = b;

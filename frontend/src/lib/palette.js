@@ -17,15 +17,17 @@ export const CIVIDIS = [
 export const PALETTES = { thermal: THERMAL, viridis: VIRIDIS, cividis: CIVIDIS };
 
 function hexToRgb(hex) {
+  if (!hex || typeof hex !== 'string') return [0, 0, 0];
   const h = hex.replace("#", "");
   return [
-    parseInt(h.substring(0, 2), 16),
-    parseInt(h.substring(2, 4), 16),
-    parseInt(h.substring(4, 6), 16),
+    parseInt(h.substring(0, 2), 16) || 0,
+    parseInt(h.substring(2, 4), 16) || 0,
+    parseInt(h.substring(4, 6), 16) || 0,
   ];
 }
 
 export function sampleColor(t, palette = THERMAL) {
+  if (isNaN(t) || t === null) return [0, 0, 0];
   const clamped = Math.max(0, Math.min(1, t));
   const scaled = clamped * (palette.length - 1);
   const i = Math.floor(scaled);
