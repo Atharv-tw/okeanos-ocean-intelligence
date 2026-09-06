@@ -1,221 +1,176 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Map } from 'react-map-gl/maplibre';
-import DeckGL from '@deck.gl/react';
-import { ScatterplotLayer } from '@deck.gl/layers';
-import { createOceanLayers } from '../components/OceanDeckGLLayer';
-import MapSidebar from '../components/MapSidebar';
-import { Loader2, AlertCircle } from 'lucide-react';
-import { fetchGrid } from '../lib/dummyApi';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Map } from "react-map-gl/maplibre";
+import DeckGL from "@deck.gl/react";
+import { ScatterplotLayer } from "@deck.gl/layers";
+import { AlertCircle, Loader2 } from "lucide-react";
 
-const INITIAL_VIEW_STATE = {
-  longitude: 75,
-  latitude: 17.5,
-  zoom: 3.5,
-  pitch: 0,
-  bearing: 0,
-};
+import { createOceanLayers } from "../components/OceanDeckGLLayer";
+import MapSidebar from "../components/MapSidebar";
+import { fetchMapMetadata, fetchTemperatureSlice } from "../lib/mapApi";
+import "maplibre-gl/dist/maplibre-gl.css";
 
-const MAP_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+const INITIAL_VIEW_STATE = { longitude: 75, latitude: 17.5, zoom: 3.6, pitch: 0, bearing: 0 };
+const MAP_STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+const TEMPERATURE_RANGE = { min: 0, max: 32 };
 
-// Bounds strictly around NIO (45-105E, 5-30N), with slight padding
-const MAX_BOUNDS = [
-  [40, 0], // Southwest coords
-  [110, 35] // Northeast coords
-];
+function nearestGridPoint(lat, lon, domain) {
+  const snap = (value, origin) => origin + Math.round((value - origin) / domain.resolution) * domain.resolution;
+  return { lat: snap(lat, domain.lat_min), lon: snap(lon, domain.lon_min) };
+}
+
+function valueAt(slice, point, domain) {
+  if (!slice || !point) return null;
+  const latIndex = Math.round((point.lat - domain.lat_min) / domain.resolution);
+  const lonIndex = Math.round((point.lon - domain.lon_min) / domain.resolution);
+  const value = slice[latIndex]?.[lonIndex];
+  return Number.isFinite(value) ? value : null;
+}
 
 export default function MapExplorer({ onSelectPoint, selectedPoint }) {
-  const [currentDate, setCurrentDate] = useState('2020-05-15');
-  const [variable, setVariable] = useState('sst');
+  const [metadata, setMetadata] = useState(null);
+  const [date, setDate] = useState("2020-01-01");
   const [depthIndex, setDepthIndex] = useState(0);
-  
+  const [slice, setSlice] = useState(null);
   const [viewState, setViewState] = useState(INITIAL_VIEW_STATE);
-  const [gridResponse, setGridResponse] = useState(null);
-  
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState(null);
-  const [hoverInfo, setHoverInfo] = useState(null);
-  
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [hoverPoint, setHoverPoint] = useState(null);
   const containerRef = useRef(null);
 
-  // Critical Blank-Map Prevention: Resize observer
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const observer = new ResizeObserver((entries) => {
-      for (let entry of entries) {
-        if (entry.contentRect.width === 0 || entry.contentRect.height === 0) {
-          console.warn("Map container has 0 dimensions, map may be blank.");
-        }
-      }
-    });
-    observer.observe(containerRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  // Fetch Data
   useEffect(() => {
     let active = true;
-    const loadGrid = async () => {
-      setLoading(true);
-      setErrorMsg(null);
-      try {
-        const res = await fetchGrid({ date: currentDate, variable });
-        
-        // Blank Map Prevention: Data Validation
-        if (!res || !res.data || res.data.length === 0) {
-          throw new Error("Grid data returned empty from server");
-        }
-        if (res.lats !== 101 || res.lons !== 241) {
-          throw new Error(`Grid dimensions mismatch: Expected 101x241, got ${res.lats}x${res.lons}`);
-        }
-        
-        if (active) {
-          setGridResponse(res);
-        }
-      } catch (err) {
-        console.error("Grid load error:", err);
-        if (active) setErrorMsg(err.message || "Failed to load grid data");
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    loadGrid();
+    fetchMapMetadata()
+      .then((result) => active && setMetadata(result))
+      .catch((cause) => active && setError(cause.message))
+      .finally(() => active && setLoading(false));
     return () => { active = false; };
-  }, [currentDate, variable]);
+  }, []);
 
-  const handleLocationSubmit = (lat, lon) => {
-    if (lat < 5 || lat > 30 || lon < 45 || lon > 105) {
-      setErrorMsg("Coordinates out of NIO bounds (Lon 45-105, Lat 5-30)");
-      setTimeout(() => setErrorMsg(null), 3000);
+  const depths = metadata?.depths || [];
+  const domain = metadata?.domain;
+  const depthM = depths[depthIndex];
+
+  useEffect(() => {
+    if (!domain || depthM === undefined) return undefined;
+    let active = true;
+    setLoading(true);
+    setError(null);
+    setSlice(null);
+    fetchTemperatureSlice({ date, depthM })
+      .then((result) => active && setSlice(result.data))
+      .catch((cause) => active && setError(cause.message))
+      .finally(() => active && setLoading(false));
+    return () => { active = false; };
+  }, [date, depthM, domain]);
+
+  const pointFromCoordinate = useCallback((coordinate) => {
+    if (!coordinate || !domain) return null;
+    const [lon, lat] = coordinate;
+    if (lat < domain.lat_min || lat > domain.lat_max || lon < domain.lon_min || lon > domain.lon_max) {
+      return null;
+    }
+    return nearestGridPoint(lat, lon, domain);
+  }, [domain]);
+
+  const handleClick = useCallback((info) => {
+    const point = pointFromCoordinate(info.coordinate);
+    if (!point) return;
+    if (valueAt(slice, point, domain) === null) {
+      setError("That selected grid cell is land or below the seabed at this depth.");
       return;
     }
-    const snapLon = Math.round(lon * 4) / 4;
-    const snapLat = Math.round(lat * 4) / 4;
-    setViewState(v => ({
-      ...v,
-      longitude: lon,
-      latitude: lat,
-      zoom: 6,
-      transitionDuration: 1000
-    }));
-    onSelectPoint({ lat: snapLat, lon: snapLon, date: currentDate });
-  };
+    onSelectPoint({ ...point, date });
+  }, [date, domain, onSelectPoint, pointFromCoordinate, slice]);
 
-  const onClick = (info) => {
-    if (info.coordinate) {
-      const [lon, lat] = info.coordinate;
-      // Snap to nearest 0.25
-      const snapLon = Math.round(lon * 4) / 4;
-      const snapLat = Math.round(lat * 4) / 4;
-      if (snapLat >= 5 && snapLat <= 30 && snapLon >= 45 && snapLon <= 105) {
-        onSelectPoint({ lat: snapLat, lon: snapLon, date: currentDate });
-      }
-    }
-  };
+  const handleHover = useCallback((info) => {
+    const point = pointFromCoordinate(info.coordinate);
+    const value = valueAt(slice, point, domain);
+    setHoverPoint(point && value !== null ? { ...point, value, x: info.x, y: info.y } : null);
+  }, [domain, pointFromCoordinate, slice]);
 
-  // Determine global min/max for variable to maintain stable colormap
-  let varMin = 15, varMax = 32;
-  if (variable === 'sst') { varMin = 4; varMax = 32; }
-  else if (variable === 'sss') { varMin = 34; varMax = 36; }
-  else if (variable === 'ssh') { varMin = -0.5; varMax = 0.5; }
-  else if (variable === 'ucur' || variable === 'vcur') { varMin = -1.5; varMax = 1.5; }
-  else if (variable === 'uwind' || variable === 'vwind') { varMin = -10; varMax = 10; }
-
-  const layers = createOceanLayers({
-    gridData: gridResponse?.data,
-    depthIndex,
-    variable: { key: variable, min: varMin, max: varMax },
-    zoom: viewState.zoom
-  });
-  
-  // Marker Layer for selected point
-  if (selectedPoint) {
-    layers.push(
-      new ScatterplotLayer({
-        id: 'selected-point-marker',
+  const layers = useMemo(() => {
+    const result = createOceanLayers({ slice, domain, range: TEMPERATURE_RANGE });
+    if (selectedPoint && domain) {
+      result.push(new ScatterplotLayer({
+        id: "selected-grid-point",
         data: [{ position: [selectedPoint.lon, selectedPoint.lat] }],
-        getPosition: d => d.position,
-        getFillColor: [255, 50, 50],
-        getRadius: 15000,
-        radiusMinPixels: 6,
-        radiusMaxPixels: 20,
-        stroked: true,
+        getPosition: (row) => row.position,
+        getFillColor: [0, 242, 254],
         getLineColor: [255, 255, 255],
+        getRadius: 12000,
+        radiusMinPixels: 6,
+        radiusMaxPixels: 14,
         lineWidthMinPixels: 2,
+        stroked: true,
         pickable: false,
-      })
-    );
-  }
+      }));
+    }
+    return result;
+  }, [domain, selectedPoint, slice]);
+
+  const maxBounds = domain && [
+    [domain.lon_min - 5, domain.lat_min - 5],
+    [domain.lon_max + 5, domain.lat_max + 5],
+  ];
 
   return (
-    <div className="w-full h-full flex relative overflow-hidden bg-[#01050a]" ref={containerRef}>
+    <div className="w-full h-full flex relative overflow-hidden bg-[#030712]" ref={containerRef}>
       <MapSidebar
-        currentDate={currentDate}
-        setCurrentDate={setCurrentDate}
-        variable={variable}
-        setVariable={setVariable}
+        date={date}
+        setDate={setDate}
+        depths={depths}
         depthIndex={depthIndex}
         setDepthIndex={setDepthIndex}
-        onLocationSubmit={handleLocationSubmit}
+        domain={domain}
         selectedPoint={selectedPoint}
+        onLocationSubmit={(lat, lon) => {
+          const point = nearestGridPoint(lat, lon, domain);
+          if (valueAt(slice, point, domain) === null) {
+            setError("That selected grid cell is land or below the seabed at this depth.");
+            return;
+          }
+          setViewState((current) => ({
+            ...current,
+            latitude: point.lat,
+            longitude: point.lon,
+            zoom: 6,
+            transitionDuration: 900,
+          }));
+          onSelectPoint({ ...point, date });
+        }}
       />
 
-      <div className="flex-1 relative min-w-0 min-h-0 bg-[#0a0e17]">
-        {errorMsg ? (
-          <div className="absolute inset-0 flex items-center justify-center z-20">
-            <div className="bg-red-950/80 border border-red-500 text-red-200 px-6 py-4 rounded-xl flex flex-col items-center max-w-md text-center backdrop-blur-md">
-              <AlertCircle className="w-8 h-8 mb-3 text-red-400" />
-              <h2 className="text-lg font-bold mb-1">Grid data failed to load</h2>
-              <p className="text-sm">{errorMsg}</p>
-            </div>
-          </div>
-        ) : (
-          <DeckGL
-            style={{ width: '100%', height: '100%' }}
-            layers={layers}
-            viewState={viewState}
-            onViewStateChange={({ viewState }) => setViewState(viewState)}
-            controller={{ minZoom: 3, maxZoom: 12 }}
-            onClick={onClick}
-            onHover={(info) => setHoverInfo(info)}
-            getCursor={({ isHovering }) => isHovering ? 'pointer' : 'grab'}
-          >
-            <Map
-              mapStyle={MAP_STYLE}
-              reuseMaps
-              preventStyleDiffing
-              maxBounds={MAX_BOUNDS}
-            />
-          </DeckGL>
-        )}
-        
-        {loading && !errorMsg && (
-          <div className="absolute top-4 right-4 bg-black/60 backdrop-blur-md text-cyan-400 px-4 py-2 rounded-full flex items-center gap-2 border border-cyan-500/30 z-20">
-            <Loader2 className="w-4 h-4 animate-spin" />
-            <span className="text-sm font-medium">Loading subsurface data...</span>
-          </div>
-        )}
+      <div className="flex-1 relative min-w-0 min-h-0" data-testid="landing-region-map-canvas">
+        <DeckGL
+          style={{ width: "100%", height: "100%" }}
+          layers={layers}
+          viewState={viewState}
+          onViewStateChange={({ viewState: next }) => setViewState(next)}
+          controller={{ minZoom: 3, maxZoom: 10 }}
+          onClick={handleClick}
+          onHover={handleHover}
+          getCursor={({ isHovering }) => (isHovering ? "crosshair" : "grab")}
+        >
+          <Map mapStyle={MAP_STYLE} maxBounds={maxBounds} reuseMaps preventStyleDiffing />
+        </DeckGL>
 
-        {hoverInfo && hoverInfo.object && (
-          <div
-            className="absolute z-10 pointer-events-none bg-black/80 backdrop-blur-md border border-white/20 text-white p-3 rounded-lg shadow-xl text-sm"
-            style={{ left: hoverInfo.x + 15, top: hoverInfo.y + 15 }}
-          >
-            <div className="font-semibold text-cyan-400 mb-1 border-b border-white/10 pb-1 uppercase text-xs tracking-wider">
-              {variable.toUpperCase()} Observation
-            </div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1">
-              <span className="text-gray-400">Lon:</span>
-              <span className="font-mono text-right">{hoverInfo.object.position[0].toFixed(2)}°E</span>
-              <span className="text-gray-400">Lat:</span>
-              <span className="font-mono text-right">{hoverInfo.object.position[1].toFixed(2)}°N</span>
-              <span className="text-gray-400">Depth:</span>
-              <span className="font-mono text-right">{[0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000][hoverInfo.object.depth_m]} m</span>
-              <span className="text-gray-400">Value:</span>
-              <span className="font-mono text-cyan-200 text-right">{hoverInfo.object.value.toFixed(2)}</span>
-            </div>
-          </div>
-        )}
+        <div className="absolute top-4 left-4 z-10 border border-cyan-400/30 bg-slate-950/85 backdrop-blur-md px-4 py-3 shadow-[0_0_18px_rgba(0,242,254,0.1)]">
+          <p className="text-[10px] tracking-[0.2em] uppercase text-cyan-300">Okeanos · SIH26066</p>
+          <h1 className="mt-1 font-mono text-lg text-white">North Indian Ocean Reconstruction</h1>
+          <p className="mt-1 text-xs text-slate-300">AI temperature field · {depthM ?? "—"} m · {date}</p>
+        </div>
+
+        <div className="absolute right-4 bottom-5 z-10 w-56 border border-cyan-400/30 bg-slate-950/85 p-3 backdrop-blur-md">
+          <div className="mb-2 flex justify-between text-[10px] font-mono text-slate-300"><span>0 °C</span><span>32 °C</span></div>
+          <div className="h-3 bg-gradient-to-r from-[#313695] via-[#ffffbf] to-[#a50026]" />
+          <p className="mt-2 text-[10px] text-slate-400">Fixed temperature scale. Transparent cells are land or below the seabed.</p>
+        </div>
+
+        {loading && <div className="absolute top-4 right-4 z-10 flex items-center gap-2 rounded-full border border-cyan-400/30 bg-slate-950/85 px-4 py-2 text-sm text-cyan-200 backdrop-blur-md"><Loader2 className="h-4 w-4 animate-spin" />Loading Okeanos field…</div>}
+
+        {error && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/35 p-5"><div className="max-w-md border border-rose-400/50 bg-slate-950/95 p-6 text-center shadow-2xl"><AlertCircle className="mx-auto mb-3 h-8 w-8 text-rose-400" /><h2 className="font-mono text-base text-white">Real field unavailable</h2><p className="mt-2 text-sm leading-6 text-slate-300">{error}</p><p className="mt-3 text-xs text-slate-500">No synthetic ocean data is displayed in this map.</p></div></div>}
+
+        {hoverPoint && <div className="pointer-events-none absolute z-10 border border-white/20 bg-slate-950/90 p-3 font-mono text-xs text-white shadow-xl" style={{ left: hoverPoint.x + 15, top: hoverPoint.y + 15 }}><p className="text-cyan-300">Reconstructed temperature</p><p className="mt-1">{hoverPoint.lat.toFixed(2)}°N · {hoverPoint.lon.toFixed(2)}°E</p><p>{depthM} m · {hoverPoint.value.toFixed(2)} °C</p></div>}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ from okeanos.api.schemas import (
     MetadataResponse,
     PredictProfileResponse,
     PredictResponse,
+    PredictSliceResponse,
     PredictTensorRequest,
 )
 from okeanos.api.service import ModelService
@@ -141,6 +142,48 @@ def predict_date(
         is_synthetic=not model_service.model_loaded,
         inference_time_ms=round(time_ms, 2),
         data=data_list,
+    )
+
+
+@app.get("/slice/{date}/{depth_m}", response_model=PredictSliceResponse, tags=["Inference"])
+def predict_slice(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format", example="2020-05-15"),
+    depth_m: float = Path(..., description="One of the 15 standard output depths in metres", example=100),
+) -> PredictSliceResponse:
+    """Returns one real reconstructed temperature slice, ready for the 2-D map.
+
+    A 2-D map must not download and parse all 15 layers merely to draw one. The
+    endpoint uses the same cached prediction path as ``/predict/{date}``, while
+    keeping the browser payload to one fifteenth of the full volume.
+    """
+    if model_service is None:
+        raise HTTPException(status_code=500, detail="Service uninitialized")
+
+    matches = np.flatnonzero(np.isclose(DEPTHS, depth_m))
+    if matches.size != 1:
+        valid = ", ".join(str(int(depth)) for depth in DEPTHS)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"depth_m must be one of: {valid}",
+        )
+
+    try:
+        volume, time_ms = model_service.predict_date(date)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+
+    depth_index = int(matches[0])
+    field = volume[depth_index]
+    data = [[None if np.isnan(value) else float(value) for value in row] for row in field]
+    return PredictSliceResponse(
+        date=date,
+        depth_m=float(DEPTHS[depth_index]),
+        model_loaded=model_service.model_loaded,
+        is_synthetic=not model_service.model_loaded,
+        inference_time_ms=round(time_ms, 2),
+        data=data,
     )
 
 

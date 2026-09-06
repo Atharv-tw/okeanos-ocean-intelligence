@@ -112,3 +112,22 @@ class PredictResponse(BaseModel):
         ...,
         description="3D temperature field nested as [depth][lat][lon] (null over land)",
     )
+
+
+class PredictSliceResponse(BaseModel):
+    """One reconstructed temperature layer for efficient map rendering."""
+
+    date: str = Field(..., description="Target date (YYYY-MM-DD)")
+    depth_m: float = Field(..., description="Requested standard depth in metres")
+    shape: list[int] = Field(
+        default_factory=lambda: [N_LAT, N_LON],
+        description="Slice shape [n_lat, n_lon]",
+    )
+    unit: str = Field("°C", description="Temperature unit")
+    model_loaded: bool = Field(..., description="True only when a trained checkpoint produced the field")
+    is_synthetic: bool = Field(..., description="True when an untrained fallback produced the field")
+    inference_time_ms: float = Field(..., description="Inference execution time in milliseconds")
+    data: list[list[float | None]] = Field(
+        ...,
+        description="Temperature field nested as [lat][lon], null over land or below the seabed",
+    )

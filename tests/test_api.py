@@ -72,6 +72,16 @@ def test_predict_date_missing(client: TestClient):
     assert response.status_code == 404
 
 
+def test_slice_rejects_a_nonstandard_depth(client: TestClient):
+    response = client.get("/slice/2020-05-15/42")
+    assert response.status_code == 422
+
+
+def test_slice_missing_date(client: TestClient):
+    response = client.get("/slice/1990-01-01/100")
+    assert response.status_code == 404
+
+
 def test_profile_missing_date(client: TestClient):
     # Profile for missing date should return 404 Not Found
     response = client.get("/profile/1990-01-01?lat=15.0&lon=75.0")
