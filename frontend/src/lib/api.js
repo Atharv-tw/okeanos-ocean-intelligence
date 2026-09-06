@@ -7,6 +7,11 @@ const GRID_NX = 241;
 const GRID_NY = 101;
 const DEPTH_LEVELS = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000];
 
+function getDateString(day) {
+  if (typeof day === 'string') return day;
+  return `2022-06-${String((day || 0) + 1).padStart(2, '0')}`;
+}
+
 async function fetchFloat16BinaryAs2D(url, nx, ny) {
   const response = await fetch(url);
   if (!response.ok) {
@@ -91,14 +96,15 @@ export async function fetchMeta() {
 }
 
 export async function fetchSlice({ depth, day, dataset = "ai" }) {
-  const endpoint = dataset === "glorys_reference" ? `/reference/${day}/${depth}` : `/slice/${day}/${depth}`;
+  const dateStr = getDateString(day);
+  const endpoint = dataset === "glorys_reference" ? `/reference/${dateStr}/${depth}` : `/slice/${dateStr}/${depth}`;
   const url = `${ROOT_BASE}${endpoint}`;
   
   const result = await fetchFloat16BinaryAs2D(url, GRID_NX, GRID_NY);
   
   return { 
     depth, 
-    day, 
+    day: dateStr, 
     dataset, 
     nx: GRID_NX, 
     ny: GRID_NY, 
@@ -109,10 +115,11 @@ export async function fetchSlice({ depth, day, dataset = "ai" }) {
 }
 
 export async function fetchVolume({ day, dataset = "ai" }) {
-  const endpoint = dataset === "glorys_reference" ? `/reference/${day}/0` : `/volume/${day}`;
+  const dateStr = getDateString(day);
+  const endpoint = dataset === "glorys_reference" ? `/reference/${dateStr}/0` : `/volume/${dateStr}`;
   // Note: if user asks for glorys reference volume, our backend currently only has /reference/date/depth.
   // The current UI uses /volume/{day} predominantly.
-  const url = `${ROOT_BASE}/volume/${day}`;
+  const url = `${ROOT_BASE}/volume/${dateStr}`;
   
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Failed to fetch volume from ${url}`);
@@ -142,13 +149,14 @@ export async function fetchVolume({ day, dataset = "ai" }) {
     slices.push({ depth: DEPTH_LEVELS[d], data });
   }
 
-  return { day, dataset, nx: GRID_NX, ny: GRID_NY, nz, slices };
+  return { day: dateStr, dataset, nx: GRID_NX, ny: GRID_NY, nz, slices };
 }
 
 export async function fetchSurface({ variable, day }) {
-  const url = `${ROOT_BASE}/field/${day}/${variable}`;
+  const dateStr = getDateString(day);
+  const url = `${ROOT_BASE}/field/${dateStr}/${variable}`;
   const result = await fetchFloat16BinaryAs2D(url, GRID_NX, GRID_NY);
-  return { var: variable, day, nx: GRID_NX, ny: GRID_NY, data: result.data, min: result.min, max: result.max };
+  return { var: variable, day: dateStr, nx: GRID_NX, ny: GRID_NY, data: result.data, min: result.min, max: result.max };
 }
 
 export async function fetchCurrents({ day, depth = 0 }) {
@@ -158,11 +166,12 @@ export async function fetchCurrents({ day, depth = 0 }) {
   }
   
   try {
+    const dateStr = getDateString(day);
     const [uRes, vRes] = await Promise.all([
-      fetchSurface({ variable: 'ucur', day }),
-      fetchSurface({ variable: 'vcur', day })
+      fetchSurface({ variable: 'ucur', day: dateStr }),
+      fetchSurface({ variable: 'vcur', day: dateStr })
     ]);
-    return { day, depth, nx: GRID_NX, ny: GRID_NY, u: uRes.data, v: vRes.data };
+    return { day: dateStr, depth, nx: GRID_NX, ny: GRID_NY, u: uRes.data, v: vRes.data };
   } catch (err) {
     console.warn("Failed to fetch surface currents:", err);
     return null;
@@ -170,8 +179,9 @@ export async function fetchCurrents({ day, depth = 0 }) {
 }
 
 export async function fetchObservations({ day }) {
+  const dateStr = getDateString(day);
   // Convert YYYY-MM-DD to YYYY-MM
-  const month = day.substring(0, 7);
+  const month = dateStr.substring(0, 7);
   return fetchJson(`${ROOT_BASE}/observations/${month}`).catch((err) => {
     console.warn("Observations not fully supported natively. Returning empty array.", err);
     return { observations: [] };
@@ -179,7 +189,8 @@ export async function fetchObservations({ day }) {
 }
 
 export async function fetchObservationProfile({ id, day }) {
-  return fetchJson(`${ROOT_BASE}/profile/${day}?lat=15.0&lon=65.0`).catch((err) => {
+  const dateStr = getDateString(day);
+  return fetchJson(`${ROOT_BASE}/profile/${dateStr}?lat=15.0&lon=65.0`).catch((err) => {
      console.warn("Raw profiles unsupported", err);
      return null;
   });
