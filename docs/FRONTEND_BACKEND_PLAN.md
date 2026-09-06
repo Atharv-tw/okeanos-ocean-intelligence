@@ -12,7 +12,7 @@ Written 5 September 2026, after surveying that branch against `main`.
 | | `backend/server.py` (frontend branch) | `src/okeanos/api/` (main) |
 |---|---|---|
 | source of numbers | **fabricated** | the frozen checkpoint |
-| how | `temp_profile()` is an analytic exponential; `_hash01()` is a sine-based PRNG; float positions are hard-coded seeds | `ModelService` loads `best.pt`, reads `data/processed_b`, runs the U-Net |
+| how | `temp_profile()` is an analytic exponential; `_hash01()` is a sine-based PRNG; float positions are hard-coded seeds | `ModelService` loads a checkpoint and runs the U-Net |
 | dependencies | FastAPI + **MongoDB** (`motor`, `MONGO_URL`) | FastAPI + torch |
 | dates | `OBSERVATION_DATES` = six days in **2024** | 2010–2022, whatever is on disk |
 | grid | 60 × 32 invented | **101 × 241**, `grid.py` |
@@ -25,6 +25,16 @@ MongoDB dependency buys nothing we need.
 
 **The plan is to delete it and point the frontend at `src/okeanos/api/`.** Not
 to merge them.
+
+> **Corrected 6 September 2026.** This table originally said `ModelService`
+> "reads `data/processed_b`". It does not. `service.py:20-21` default to
+> `checkpoints/best.pt` and `data/processed` — the **Stage A** archive, five
+> channels — and `docker-compose.yml` mounts the same. The real backend is
+> therefore not yet serving the frozen model either, which is the first thing
+> [`BACKEND_PLAN.md`](BACKEND_PLAN.md) fixes. The rest of the comparison stands:
+> one side fabricates its numbers, the other is wired to the wrong ones.
+>
+> `backend/server.py` was deleted on merge; the branch remains the record of it.
 
 ### The frontend has one clean data seam
 

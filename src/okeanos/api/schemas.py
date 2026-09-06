@@ -69,6 +69,7 @@ class MetadataResponse(BaseModel):
     )
     model_arch: str = Field(..., description="Model architecture name")
     model_loaded: bool = Field(..., description="Whether a trained checkpoint is loaded")
+    stage: str | None = Field(None, description="Experiment stage; only Stage B uses satellite inputs")
     checkpoint_id: str | None = Field(None, description="Loaded checkpoint identifier or filename")
     checkpoint_fingerprint: str | None = Field(None, description="SHA-256 fingerprint of the checkpoint")
     training_years: list[int] = Field(default_factory=list, description="Years used for model training")
@@ -128,4 +129,24 @@ class PredictResponse(BaseModel):
     data: list[list[list[float | None]]] = Field(
         ...,
         description="3D temperature field nested as [depth][lat][lon] (null over land)",
+    )
+
+
+class PredictSliceResponse(BaseModel):
+    """One reconstructed temperature layer for efficient map rendering."""
+
+    date: str = Field(..., description="Target date (YYYY-MM-DD)")
+    depth_m: float = Field(..., description="Requested standard depth in metres")
+    shape: list[int] = Field(
+        default_factory=lambda: [N_LAT, N_LON],
+        description="Slice shape [n_lat, n_lon]",
+    )
+    unit: str = Field("°C", description="Temperature unit")
+    model_loaded: bool = Field(..., description="True only when a trained checkpoint produced the field")
+    stage: str | None = Field(None, description="Experiment stage that produced this field")
+    is_synthetic: bool = Field(..., description="True when an untrained fallback produced the field")
+    inference_time_ms: float = Field(..., description="Inference execution time in milliseconds")
+    data: list[list[float | None]] = Field(
+        ...,
+        description="Temperature field nested as [lat][lon], null over land or below the seabed",
     )

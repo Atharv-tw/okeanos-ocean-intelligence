@@ -165,10 +165,14 @@ against it unmodified.
 > Normalisation comes from the checkpoint via `load_for_inference`, which was
 > the one thing that could have gone silently wrong.
 >
-> **What is left is not this track's work:** the service currently loads an
-> untrained network unless pointed at a checkpoint, and every checkpoint is void
-> until the rebuilt data is retrained on. Swapping the checkpoint path is the
-> only change needed.
+> **What is left** (updated 6 September 2026): the frozen checkpoint now exists,
+> so the blocker described here has cleared — but the swap has not happened. The
+> service still defaults to `checkpoints/best.pt` over `data/processed`, which is
+> **Stage A**, five channels, the configuration that may never be presented. It
+> is also a larger change than "the checkpoint path": the per-level bathymetry
+> mask, the untrained fallback and the Docker mounts all have to move with it.
+> [`BACKEND_PLAN.md`](BACKEND_PLAN.md) is the plan for that, and for the
+> endpoints the viewer needs on top.
 
 <details>
 <summary>Spec (delivered - kept as the contract record)</summary>

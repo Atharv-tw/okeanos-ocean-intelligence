@@ -1,229 +1,167 @@
-import React, { useState, useEffect } from 'react';
-import * as Tabs from '@radix-ui/react-tabs';
-import * as Slider from '@radix-ui/react-slider';
-import { Search, MapPin, Layers, Droplets, Wind, Navigation, Activity } from 'lucide-react';
-import { fetchValidate } from '../lib/dummyApi';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer } from 'recharts';
+import React, { useEffect, useState } from "react";
+import * as Slider from "@radix-ui/react-slider";
+import * as Tabs from "@radix-ui/react-tabs";
+import { Activity, CalendarDays, MapPin, Search, Menu, Thermometer, Droplets, Navigation, Leaf, Waves } from "lucide-react";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-const VARIABLES = [
-  { key: 'sst', label: 'Temperature', icon: <Droplets className="w-4 h-4" /> },
-  { key: 'sss', label: 'Salinity', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
-  { key: 'ssh', label: 'SSH Anomaly', icon: <Layers className="w-4 h-4 text-purple-400" /> },
-  { key: 'ucur', label: 'Currents (U)', icon: <Navigation className="w-4 h-4 text-emerald-400" /> },
-  { key: 'uwind', label: 'Winds (U)', icon: <Wind className="w-4 h-4 text-gray-400" /> },
-];
-
-const DEPTH_LEVELS = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000];
+import { fetchTemperatureProfile } from "../lib/mapApi";
 
 export default function MapSidebar({
-  currentDate,
-  setCurrentDate,
-  variable,
-  setVariable,
+  date,
+  setDate,
+  depths,
   depthIndex,
   setDepthIndex,
+  domain,
+  selectedPoint,
   onLocationSubmit,
-  selectedPoint
+  dataSource,
+  setDataSource,
+  selectedParam,
+  setSelectedParam,
+  isOpen,
+  setIsOpen,
 }) {
-  const [latInput, setLatInput] = useState('');
-  const [lonInput, setLonInput] = useState('');
-  const [valData, setValData] = useState(null);
-  const [loadingVal, setLoadingVal] = useState(false);
+  const [latInput, setLatInput] = useState("");
+  const [lonInput, setLonInput] = useState("");
+  const [profile, setProfile] = useState(null);
+  const [profileError, setProfileError] = useState(null);
+  const [loadingProfile, setLoadingProfile] = useState(false);
 
   useEffect(() => {
-    if (selectedPoint) {
-      setLatInput(selectedPoint.lat.toString());
-      setLonInput(selectedPoint.lon.toString());
-      
-      const loadVal = async () => {
-        setLoadingVal(true);
-        try {
-          const res = await fetchValidate({ lat: selectedPoint.lat, lon: selectedPoint.lon, date: selectedPoint.date });
-          const chartData = res.depths.map((d, i) => ({
-            depth: d,
-            model: res.model[i],
-            truth: res.truth[i]
-          }));
-          setValData(chartData);
-        } catch (err) {
-          console.error(err);
-        } finally {
-          setLoadingVal(false);
-        }
-      };
-      loadVal();
-    }
-  }, [selectedPoint]);
+    if (!selectedPoint) return undefined;
+    let active = true;
+    setLatInput(String(selectedPoint.lat));
+    setLonInput(String(selectedPoint.lon));
+    setLoadingProfile(true);
+    setProfileError(null);
+    
+    // Dynamic import based on mode to fetch profile
+    const fetchApi = dataSource === "demo" ? require("../lib/demoApi") : require("../lib/mapApi");
+    
+    fetchApi.fetchTemperatureProfile(selectedPoint)
+      .then((payload) => {
+        if (!active) return;
+        setProfile(payload.profile.map((row) => ({ depth: row.depth_m, temperature: row.temp_c })));
+      })
+      .catch((error) => active && setProfileError(error.message))
+      .finally(() => active && setLoadingProfile(false));
+    return () => { active = false; };
+  }, [selectedPoint, dataSource]);
 
-  const handleLocationSubmit = (e) => {
-    e.preventDefault();
-    const lat = parseFloat(latInput);
-    const lon = parseFloat(lonInput);
-    if (!isNaN(lat) && !isNaN(lon)) {
-      onLocationSubmit(lat, lon);
+  const submit = (event) => {
+    event.preventDefault();
+    const lat = Number(latInput);
+    const lon = Number(lonInput);
+    if (!domain || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    if (lat < domain.lat_min || lat > domain.lat_max || lon < domain.lon_min || lon > domain.lon_max) {
+      setProfileError(`Choose coordinates inside ${domain.lat_min}–${domain.lat_max}°N and ${domain.lon_min}–${domain.lon_max}°E.`);
+      return;
     }
+    setProfileError(null);
+    onLocationSubmit(lat, lon);
   };
 
-  // Determine global min/max for colorbar based on variable
-  let varMin = 15, varMax = 32, unit = '°C';
-  if (variable === 'sst') { varMin = 4; varMax = 32; unit = '°C'; }
-  else if (variable === 'sss') { varMin = 34; varMax = 36; unit = 'PSU'; }
-  else if (variable === 'ssh') { varMin = -0.5; varMax = 0.5; unit = 'm'; }
-  else if (variable === 'ucur' || variable === 'vcur') { varMin = -1.5; varMax = 1.5; unit = 'm/s'; }
-  else if (variable === 'uwind' || variable === 'vwind') { varMin = -10; varMax = 10; unit = 'm/s'; }
+  const dateMin = domain ? "2010-01-01" : undefined;
+  const dateMax = "2022-12-31";
+
+  if (!isOpen) {
+    return null;
+  }
 
   return (
-    <div className="w-80 bg-black/80 backdrop-blur-xl border-r border-white/10 h-full text-white flex flex-col shadow-2xl relative z-10 overflow-y-auto">
-      <div className="p-6 pb-2 border-b border-white/5">
-        <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-400 to-cyan-300 bg-clip-text text-transparent">NIO Explorer</h1>
-        <p className="text-sm text-gray-400 mt-1">North Indian Ocean Subsurface</p>
+    <aside className="z-20 flex h-full w-80 flex-col overflow-y-auto border-r border-cyan-400/20 bg-slate-950/95 text-white shadow-2xl backdrop-blur-xl transition-all duration-300">
+      <div className="border-b border-cyan-400/20 p-5">
+
+        <div>
+          <h2 className="font-mono text-xl font-bold">2D Basin Explorer</h2>
+        </div>
+        
+        <p className="mt-3 text-xs leading-5 text-slate-400">Daily reconstructed temperature over the North Indian Ocean. Drag to pan, scroll to zoom, and click an ocean cell for its profile.</p>
       </div>
 
-      <Tabs.Root defaultValue="explorer" className="flex-1 flex flex-col">
+      <Tabs.Root defaultValue="field" className="flex flex-1 flex-col">
         <Tabs.List className="flex border-b border-white/10 px-4">
-          <Tabs.Trigger value="explorer" className="px-4 py-3 text-sm font-medium text-gray-400 hover:text-white data-[state=active]:text-cyan-400 data-[state=active]:border-b-2 data-[state=active]:border-cyan-400 transition-colors">
-            Explorer
-          </Tabs.Trigger>
-          <Tabs.Trigger value="validate" className="px-4 py-3 text-sm font-medium text-gray-400 hover:text-white data-[state=active]:text-purple-400 data-[state=active]:border-b-2 data-[state=active]:border-purple-400 transition-colors">
-            Model vs Obs
-          </Tabs.Trigger>
+          <Tabs.Trigger value="field" className="px-3 py-3 text-xs font-medium text-slate-400 data-[state=active]:border-b-2 data-[state=active]:border-cyan-400 data-[state=active]:text-cyan-300">Field</Tabs.Trigger>
+          <Tabs.Trigger value="profile" className="px-3 py-3 text-xs font-medium text-slate-400 data-[state=active]:border-b-2 data-[state=active]:border-cyan-400 data-[state=active]:text-cyan-300">Profile</Tabs.Trigger>
         </Tabs.List>
 
-        <Tabs.Content value="explorer" className="p-6 flex flex-col gap-8">
-          {/* Date Picker */}
-          <div className="space-y-3">
-            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</label>
-            <input 
-              type="date" 
-              value={currentDate}
-              onChange={(e) => setCurrentDate(e.target.value)}
-              className="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500 transition-all"
-            />
-          </div>
+        <Tabs.Content value="field" className="space-y-6 p-5">
+          <section>
+            <label className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400"><CalendarDays className="h-3.5 w-3.5" />Observation date</label>
+            <input data-testid="observation-date-picker" type="date" value={date} min={dateMin} max={dateMax} onChange={(event) => setDate(event.target.value)} className="w-full border border-white/15 bg-white/5 px-3 py-2 text-sm text-white outline-none focus:border-cyan-400" />
+          </section>
 
-          {/* Variables */}
-          <div className="space-y-3">
-            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Parameter</label>
-            <div className="grid grid-cols-1 gap-2">
-              {VARIABLES.map(v => (
-                <button
-                  key={v.key}
-                  onClick={() => setVariable(v.key)}
-                  className={`flex items-center justify-between px-4 py-3 rounded-xl border transition-all ${
-                    variable === v.key 
-                      ? 'bg-cyan-500/10 border-cyan-500/50 shadow-[0_0_15px_rgba(6,182,212,0.15)]' 
-                      : 'bg-white/5 border-transparent hover:bg-white/10'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    {v.icon}
-                    <span className="text-sm font-medium">{v.label}</span>
-                  </div>
-                </button>
-              ))}
+          <section>
+            <label className="mb-2 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400">Parameter</label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: "thetao", label: "Temperature", icon: Thermometer, color: "text-rose-400", bg: "bg-rose-400/10", border: "border-rose-400/30", activeBg: "bg-rose-400/20", activeBorder: "border-rose-400" },
+                { id: "so", label: "Salinity", icon: Droplets, color: "text-cyan-400", bg: "bg-cyan-400/10", border: "border-cyan-400/30", activeBg: "bg-cyan-400/20", activeBorder: "border-cyan-400" },
+                { id: "uo", label: "Currents", icon: Navigation, color: "text-indigo-400", bg: "bg-indigo-400/10", border: "border-indigo-400/30", activeBg: "bg-indigo-400/20", activeBorder: "border-indigo-400" },
+                { id: "chl", label: "Chlorophyll", icon: Leaf, color: "text-emerald-400", bg: "bg-emerald-400/10", border: "border-emerald-400/30", activeBg: "bg-emerald-400/20", activeBorder: "border-emerald-400" },
+                { id: "VHM0", label: "Waves", icon: Waves, color: "text-blue-400", bg: "bg-blue-400/10", border: "border-blue-400/30", activeBg: "bg-blue-400/20", activeBorder: "border-blue-400" },
+              ].map((p) => {
+                const isActive = selectedParam === p.id;
+                const Icon = p.icon;
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => setSelectedParam(p.id)}
+                    className={`flex flex-col items-center justify-center gap-2 rounded-lg border p-3 transition-all ${
+                      isActive ? `${p.activeBg} ${p.activeBorder} shadow-lg shadow-black/50` : `border-white/5 bg-white/5 hover:${p.bg} hover:${p.border}`
+                    }`}
+                  >
+                    <Icon className={`h-6 w-6 ${isActive ? p.color : "text-slate-500"}`} />
+                    <span className={`text-[10px] font-bold uppercase tracking-widest ${isActive ? p.color : "text-slate-400"}`}>
+                      {p.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          </section>
 
-          {/* Depth Slider */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Depth Slice</label>
-              <span className="text-sm font-mono text-cyan-400">{DEPTH_LEVELS[depthIndex]}m</span>
-            </div>
-            
-            <Slider.Root
-              className="relative flex items-center select-none touch-none w-full h-5"
-              value={[depthIndex]}
-              max={DEPTH_LEVELS.length - 1}
-              step={1}
-              onValueChange={(val) => setDepthIndex(val[0])}
-            >
-              <Slider.Track className="bg-white/10 relative grow rounded-full h-[3px]">
-                <Slider.Range className="absolute bg-gradient-to-r from-blue-500 to-cyan-400 rounded-full h-full" />
-              </Slider.Track>
-              <Slider.Thumb className="block w-4 h-4 bg-white shadow-[0_0_10px_rgba(0,0,0,0.5)] rounded-[10px] hover:bg-cyan-50 focus:outline-none focus:ring-2 focus:ring-cyan-400 cursor-grab active:cursor-grabbing" />
+          <section className={['chl', 'VHM0'].includes(selectedParam) ? 'opacity-30 pointer-events-none' : ''}>
+            <div className="mb-3 flex items-center justify-between"><label className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Depth slice</label><span className="font-mono text-sm text-cyan-300">{depths[depthIndex] ?? "—"} m</span></div>
+            <Slider.Root data-testid="depth-slider" className="relative flex h-5 w-full touch-none select-none items-center" value={[depthIndex]} max={Math.max(depths.length - 1, 0)} step={1} onValueChange={([next]) => setDepthIndex(next)}>
+              <Slider.Track className="relative h-1 grow bg-slate-700"><Slider.Range className="absolute h-full bg-cyan-400" /></Slider.Track>
+              <Slider.Thumb className="block h-4 w-4 rounded-full border border-cyan-100 bg-cyan-400 shadow-[0_0_12px_rgba(0,242,254,0.8)] focus:outline-none" />
             </Slider.Root>
-            <div className="flex justify-between text-[10px] text-gray-500">
-              <span>Surface (0m)</span>
-              <span>Deep (1000m)</span>
-            </div>
-          </div>
+            <div className="mt-2 flex justify-between font-mono text-[10px] text-slate-500"><span>0 m</span><span>50–200 m thermocline</span><span>1000 m</span></div>
+            {['chl', 'VHM0'].includes(selectedParam) && <p className="mt-2 text-[10px] text-amber-500">Depth not applicable for this parameter.</p>}
+          </section>
 
-          {/* Colorbar Legend */}
-          <div className="space-y-2 mt-2">
-            <div className="flex items-center justify-between text-xs text-gray-400">
-              <span>{varMin} {unit}</span>
-              <span>Legend</span>
-              <span>{varMax} {unit}</span>
-            </div>
-            {/* Scientific Jet/Turbo colormap gradient representation */}
-            <div className="w-full h-3 rounded-full bg-gradient-to-r from-blue-600 via-cyan-400 to-red-600 shadow-inner"></div>
-          </div>
-
-          {/* Location Jump */}
-          <div className="space-y-3 pt-4 border-t border-white/10">
-            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider flex items-center gap-2">
-              <Search className="w-3 h-3" /> Jump to Coordinate
-            </label>
-            <form onSubmit={handleLocationSubmit} className="flex gap-2">
-              <input
-                type="number" step="any" placeholder="Lat (5-30)"
-                value={latInput} onChange={e => setLatInput(e.target.value)}
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-              />
-              <input
-                type="number" step="any" placeholder="Lon (45-105)"
-                value={lonInput} onChange={e => setLonInput(e.target.value)}
-                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500"
-              />
-              <button type="submit" className="bg-white/10 hover:bg-cyan-500/20 text-white rounded-lg px-3 py-2 transition-colors">
-                <MapPin className="w-4 h-4" />
-              </button>
-            </form>
-          </div>
-
-        </Tabs.Content>
-        
-        <Tabs.Content value="validate" className="p-6 flex flex-col flex-1 h-full">
-          <div className="p-4 bg-purple-500/10 border border-purple-500/20 rounded-xl mb-4">
-            <h3 className="text-sm font-semibold text-purple-300 mb-2">Validation Mode</h3>
-            <p className="text-xs text-gray-400 leading-relaxed">
-              Compare AI model reconstructions against observation truth data. Click any point on the map to view the depth profile.
+          <section className="border-y border-white/10 py-4">
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Map content</p>
+            <p className="mt-2 text-sm text-cyan-200">
+              {dataSource === "demo" && "Demo Sample Data"}
+              {dataSource === "copernicus" && "Copernicus Marine WMTS"}
+              {dataSource === "ai" && "AI Reconstructed Field"}
             </p>
-          </div>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              {dataSource === "ai" && "A trained Okeanos checkpoint is required. The interface deliberately refuses untrained or generated fields."}
+              {dataSource === "copernicus" && "Official reference data fetched directly from Copernicus services."}
+            </p>
+          </section>
 
-          {!selectedPoint ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-gray-500 text-sm">
-              <MapPin className="w-8 h-8 mb-2 opacity-50" />
-              <p>Click a point on the map</p>
-            </div>
-          ) : loadingVal ? (
-            <div className="flex-1 flex flex-col items-center justify-center text-cyan-400 text-sm">
-              <Activity className="w-6 h-6 mb-2 animate-pulse" />
-              <p>Loading profile...</p>
-            </div>
-          ) : valData ? (
-            <div className="flex-1 min-h-[300px] bg-black/40 rounded-xl p-2 border border-white/5">
-              <h4 className="text-xs text-center text-gray-400 mb-2">
-                Temperature Profile ({selectedPoint.lat}°N, {selectedPoint.lon}°E)
-              </h4>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={valData} layout="vertical" margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff10" />
-                  <XAxis type="number" stroke="#888" tick={{ fontSize: 10 }} domain={['dataMin - 1', 'dataMax + 1']} />
-                  <YAxis dataKey="depth" reversed type="number" stroke="#888" tick={{ fontSize: 10 }} />
-                  <RechartsTooltip 
-                    contentStyle={{ backgroundColor: '#000000dd', border: '1px solid #333', borderRadius: '8px', fontSize: '12px' }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '10px' }} />
-                  <Line type="monotone" dataKey="model" stroke="#06b6d4" strokeWidth={2} dot={{ r: 2 }} name="AI Model" />
-                  <Line type="monotone" dataKey="truth" stroke="#a855f7" strokeWidth={2} dot={{ r: 2 }} name="Observation" />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          ) : null}
+          <section>
+            <label className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-slate-400"><Search className="h-3.5 w-3.5" />Jump to coordinate</label>
+            <form onSubmit={submit} className="grid grid-cols-2 gap-2">
+              <input type="number" step="0.01" placeholder="Latitude" value={latInput} onChange={(event) => setLatInput(event.target.value)} className="min-w-0 border border-white/15 bg-white/5 px-3 py-2 text-sm outline-none focus:border-cyan-400" />
+              <input type="number" step="0.01" placeholder="Longitude" value={lonInput} onChange={(event) => setLonInput(event.target.value)} className="min-w-0 border border-white/15 bg-white/5 px-3 py-2 text-sm outline-none focus:border-cyan-400" />
+              <button type="submit" className="col-span-2 flex items-center justify-center gap-2 border border-cyan-400/50 bg-cyan-400/10 px-3 py-2 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/20"><MapPin className="h-4 w-4" />Snap to 0.25° grid</button>
+            </form>
+          </section>
+        </Tabs.Content>
+
+        <Tabs.Content value="profile" className="flex flex-1 flex-col p-5">
+          {!selectedPoint && <div className="flex flex-1 flex-col items-center justify-center text-center text-slate-500"><MapPin className="mb-3 h-8 w-8" /><p className="text-sm">Click an ocean grid cell to inspect its reconstructed temperature profile.</p></div>}
+          {selectedPoint && loadingProfile && <div className="flex flex-1 flex-col items-center justify-center text-cyan-300"><Activity className="mb-3 h-6 w-6 animate-pulse" /><p className="text-sm">Loading real profile…</p></div>}
+          {selectedPoint && profileError && <p className="border border-rose-400/40 bg-rose-950/30 p-3 text-xs leading-5 text-rose-200">{profileError}</p>}
+          {selectedPoint && profile && !loadingProfile && <div className="flex flex-1 flex-col"><p className="font-mono text-xs text-cyan-300">{selectedPoint.lat.toFixed(2)}°N · {selectedPoint.lon.toFixed(2)}°E</p><p className="mb-3 mt-1 text-[10px] uppercase tracking-widest text-slate-500">Reconstructed profile · °C</p><div className="min-h-[340px] flex-1 border border-white/10 bg-black/20 p-2"><ResponsiveContainer width="100%" height="100%"><LineChart data={profile} layout="vertical" margin={{ top: 10, right: 12, left: -10, bottom: 10 }}><CartesianGrid strokeDasharray="3 3" stroke="#ffffff12" /><XAxis type="number" stroke="#94a3b8" tick={{ fontSize: 10 }} unit="°C" /><YAxis dataKey="depth" type="number" reversed stroke="#94a3b8" tick={{ fontSize: 10 }} unit=" m" /><Tooltip contentStyle={{ backgroundColor: "#020617", border: "1px solid #22d3ee55", fontSize: "12px" }} formatter={(value) => [`${Number(value).toFixed(2)} °C`, "Temperature"]} /><Line type="monotone" dataKey="temperature" stroke="#22d3ee" strokeWidth={2} dot={{ r: 2 }} /></LineChart></ResponsiveContainer></div></div>}
         </Tabs.Content>
       </Tabs.Root>
-    </div>
+    </aside>
   );
 }
