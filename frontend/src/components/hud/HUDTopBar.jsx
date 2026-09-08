@@ -17,7 +17,7 @@ function timeLabel(day) {
   return "Night";
 }
 
-export default function HUDTopBar({ meta }) {
+export default function HUDTopBar({ meta, onViewChange }) {
   const { state, dispatch } = useStore();
   const region = meta?.regions?.find((r) => r.id === state.selectedRegion);
   const sun = sunHeight(state.day);
@@ -67,6 +67,15 @@ export default function HUDTopBar({ meta }) {
       </div>
 
       <div className="pointer-events-auto flex items-center gap-2">
+        <button
+          data-testid="btn-2d-map"
+          onClick={() => onViewChange && onViewChange("map")}
+          className="hud-btn px-3 py-2 rounded-md text-[10px] uppercase tracking-widest font-bold"
+          title="Return to 2D map"
+        >
+          2D Map
+        </button>
+
         {/* Time of day chip */}
         <div
           data-testid="time-of-day"

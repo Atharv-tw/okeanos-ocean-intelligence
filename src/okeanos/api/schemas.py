@@ -31,9 +31,15 @@ class HealthResponse(BaseModel):
     device: str = Field(..., description="Compute device (cpu or cuda)")
     timestamp: str = Field(..., description="ISO 8601 UTC timestamp")
 
+class ReadyResponse(BaseModel):
+    """Readiness check payload."""
+    ready: bool = Field(..., description="Whether the service is ready to serve requests")
+    model_loaded: bool = Field(..., description="Whether the real model is loaded")
+
 
 class MetadataResponse(BaseModel):
     """Grid and model metadata payload."""
+    stage: str = Field("B", description="Training stage of the model")
     domain: dict[str, Any] = Field(
         default_factory=lambda: {
             "lat_min": LAT_MIN,
@@ -63,7 +69,9 @@ class MetadataResponse(BaseModel):
     )
     model_arch: str = Field(..., description="Model architecture name")
     model_loaded: bool = Field(..., description="Whether a trained checkpoint is loaded")
+    stage: str | None = Field(None, description="Experiment stage; only Stage B uses satellite inputs")
     checkpoint_id: str | None = Field(None, description="Loaded checkpoint identifier or filename")
+    checkpoint_fingerprint: str | None = Field(None, description="SHA-256 fingerprint of the checkpoint")
     training_years: list[int] = Field(default_factory=list, description="Years used for model training")
 
 
@@ -93,6 +101,16 @@ class PredictProfileResponse(BaseModel):
     profile: list[DepthPointValue] = Field(..., description="15-level vertical temperature profile")
 
 
+class ValidateResponse(BaseModel):
+    """Validation response providing ground truth data (e.g. Argo Climatology)."""
+    date: str = Field(..., description="Date of the profile (YYYY-MM-DD)")
+    lat: float
+    lon: float
+    is_synthetic: bool = Field(..., description="True if the validation data was generated instead of read from disk")
+    source: str = Field(..., description="Source of the validation data (e.g. RG_ArgoClim)")
+    profile: list[DepthPointValue] = Field(..., description="15-level vertical temperature validation profile")
+
+
 class PredictResponse(BaseModel):
     """Full 3D temperature prediction volume response."""
     date: str | None = Field(None, description="Target date (YYYY-MM-DD) if loaded from disk")
@@ -111,4 +129,24 @@ class PredictResponse(BaseModel):
     data: list[list[list[float | None]]] = Field(
         ...,
         description="3D temperature field nested as [depth][lat][lon] (null over land)",
+    )
+
+
+class PredictSliceResponse(BaseModel):
+    """One reconstructed temperature layer for efficient map rendering."""
+
+    date: str = Field(..., description="Target date (YYYY-MM-DD)")
+    depth_m: float = Field(..., description="Requested standard depth in metres")
+    shape: list[int] = Field(
+        default_factory=lambda: [N_LAT, N_LON],
+        description="Slice shape [n_lat, n_lon]",
+    )
+    unit: str = Field("°C", description="Temperature unit")
+    model_loaded: bool = Field(..., description="True only when a trained checkpoint produced the field")
+    stage: str | None = Field(None, description="Experiment stage that produced this field")
+    is_synthetic: bool = Field(..., description="True when an untrained fallback produced the field")
+    inference_time_ms: float = Field(..., description="Inference execution time in milliseconds")
+    data: list[list[float | None]] = Field(
+        ...,
+        description="Temperature field nested as [lat][lon], null over land or below the seabed",
     )

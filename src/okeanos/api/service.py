@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from okeanos import paths
+from okeanos.api.cache import PredictionCache, compute_fingerprint
+from okeanos.api.fields import FieldsReader
 from okeanos.dataset import NormStats, load_mask, split_years
 from okeanos.grid import DEPTHS, LAT, LON, N_DEPTH, N_INPUT, N_LAT, N_LON, RESOLUTION
 from okeanos.log import get
@@ -17,8 +21,11 @@ from okeanos.train import load_for_inference
 log = get("api.service")
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_CHECKPOINT = REPO_ROOT / "checkpoints" / "best.pt"
-DEFAULT_DATA_DIR = REPO_ROOT / "data" / "processed"
+# Both honour OKEANOS_CHECKPOINT / OKEANOS_DATA_DIR, read on every call so a
+# container or a test can redirect them without editing source.
+DEFAULT_CHECKPOINT = paths.checkpoint_path()
+DEFAULT_DATA_DIR = paths.data_dir()
+DEFAULT_CACHE_DIR = REPO_ROOT / "data" / "cache"
 
 
 class ModelService:
@@ -30,11 +37,11 @@ class ModelService:
         data_dir: Path | str | None = None,
         device: str | None = None,
     ) -> None:
-        self.data_dir = Path(data_dir or DEFAULT_DATA_DIR)
+        self.data_dir = Path(data_dir or paths.data_dir())
         self.device = torch.device(
             device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
-        self.checkpoint_path = Path(checkpoint_path or DEFAULT_CHECKPOINT)
+        self.checkpoint_path = Path(checkpoint_path or paths.checkpoint_path())
         self.model_loaded = False
         self.model_arch = "UNet"
         self.checkpoint_id: str | None = None
@@ -42,12 +49,33 @@ class ModelService:
         self.in_channels: int = N_INPUT
         self._volume_cache: dict[str, tuple[np.ndarray, float]] = {}
 
-        # Load land mask
-        try:
-            self.mask = load_mask(self.data_dir)
-        except Exception:
-            log.warning("Land mask not found at %s; using default all-ocean mask", self.data_dir)
-            self.mask = np.ones((N_LAT, N_LON), dtype=bool)
+        # Initialize memory-mapped fields reader and prediction cache
+        self.fields_reader = FieldsReader(data_dir=self.data_dir)
+        cache_dir = self.data_dir.parent / "cache" if self.data_dir.name.startswith("processed") else DEFAULT_CACHE_DIR
+        self.prediction_cache = PredictionCache(cache_dir=cache_dir)
+        self.fingerprint = compute_fingerprint(self.checkpoint_path, self.data_dir)
+
+        # The surface ocean mask, and the per-level mask that also excludes cells
+        # below the sea floor. `mask` alone is 2-D: broadcasting it over all 15
+        # depths returns temperatures for the 2,916 cells at 1000 m where GLORYS
+        # has no water (DECISIONS.md 6.12). `valid.npy` is that correction. It is
+        # static - the np.isfinite(Y) pattern is identical across days and years -
+        # so it is one 357 KB file rather than one per year.
+        #
+        # A missing mask used to degrade to an all-ocean array, which reports
+        # is_ocean for the Deccan plateau and fires exactly when data_dir is
+        # misconfigured. Let it raise.
+        self.mask = load_mask(self.data_dir)
+        valid_path = self.data_dir / "valid.npy"
+        if valid_path.exists():
+            self.valid = np.load(valid_path)
+        else:
+            log.warning(
+                "%s not found; falling back to the surface mask, so levels below the "
+                "sea floor will return numbers. Build it with scripts/build_cache.py.",
+                valid_path,
+            )
+            self.valid = np.broadcast_to(self.mask[np.newaxis, :, :], (N_DEPTH, N_LAT, N_LON))
 
         # Load model & norm stats
         self._init_model()
@@ -92,11 +120,24 @@ class ModelService:
             except Exception as exc:
                 log.error("Failed to load checkpoint %s (%s); falling back to untrained model", self.checkpoint_path, exc)
 
+        # No usable checkpoint. An untrained network paired with identity
+        # normalisation returns raw activations labelled as degrees Celsius -
+        # plausible small numbers, no error anywhere - and /health would still
+        # report healthy. Refuse to start unless someone asked for it explicitly.
+        if os.environ.get("OKEANOS_ALLOW_UNTRAINED") != "1":
+            raise RuntimeError(
+                f"No usable checkpoint at {self.checkpoint_path}. Refusing to serve an "
+                "untrained model, which returns fabricated temperatures with no error. "
+                "Point OKEANOS_CHECKPOINT at a real checkpoint, or set "
+                "OKEANOS_ALLOW_UNTRAINED=1 if you genuinely want an untrained network."
+            )
+
         # Infer input channels from disk array (e.g. 5 for Stage A, 7 for Stage B)
         self.in_channels = self._detect_in_channels()
         log.warning(
-            "No valid checkpoint found at %s. Initializing untrained UNet with %d channels.",
-            self.checkpoint_path, self.in_channels
+            "OKEANOS_ALLOW_UNTRAINED=1: serving an UNTRAINED UNet with %d channels from %s. "
+            "Every number it returns is meaningless.",
+            self._detect_in_channels(), self.checkpoint_path
         )
         self.model = UNet(in_channels=self.in_channels, out_channels=N_DEPTH, base_channels=48, depth=4).to(self.device)
         self.model.eval()
@@ -114,29 +155,21 @@ class ModelService:
         return NormStats(x_mean=x_mean, x_std=x_std, y_mean=y_mean, y_std=y_std)
 
     def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
-        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk."""
-        try:
-            dt = np.datetime64(date_str, "D")
-            year = int(str(dt)[:4])
-        except Exception:
-            return None
-
-        t_path = self.data_dir / f"t_{year}.npy"
-        x_path = self.data_dir / f"X_{year}.npy"
-        if not (t_path.exists() and x_path.exists()):
-            return None
-
-        try:
-            t_arr = np.load(t_path).astype("datetime64[D]")
-            matches = np.nonzero(t_arr == dt)[0]
-            if matches.size == 0:
-                return None
-            j = int(matches[0])
-            x_arr = np.load(x_path, mmap_mode="r")
-            return np.asarray(x_arr[j], dtype=np.float32)
-        except Exception as exc:
-            log.error("Error reading date %s from %s: %s", date_str, x_path, exc)
-            return None
+        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk using FieldsReader."""
+        arr = self.fields_reader.get_surface(date_str)
+        if arr is None and not self.model_loaded:
+            # Generate synthetic fallback data for local UI development
+            seed = sum(ord(c) for c in date_str)
+            np.random.seed(seed)
+            # Create smooth pseudo-realistic dummy fields
+            base = np.linspace(-1, 1, N_LAT)[:, None] + np.linspace(-1, 1, N_LON)[None, :]
+            dummy = np.zeros((self.in_channels, N_LAT, N_LON), dtype=np.float32)
+            for c in range(self.in_channels):
+                dummy[c] = base + np.random.randn(N_LAT, N_LON) * 0.1
+            # Mask out the land
+            dummy = np.where(self.mask, dummy, np.nan)
+            return dummy
+        return arr
 
     def lat_lon_to_indices(self, lat: float, lon: float) -> tuple[int, int]:
         """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""
@@ -158,7 +191,7 @@ class ModelService:
         """
         t0 = time.perf_counter()
         if isinstance(x_surface, np.ndarray):
-            x_tensor = torch.from_numpy(x_surface).float()
+            x_tensor = torch.from_numpy(np.array(x_surface, copy=True)).float()
         else:
             x_tensor = x_surface.float()
 
@@ -183,23 +216,34 @@ class ModelService:
         # Denormalize output
         out_degc = self.norm.denormalize_y(out_norm.cpu()).squeeze(0).numpy()
 
-        # Apply land mask: set land cells to NaN
-        mask_3d = np.broadcast_to(self.mask[np.newaxis, :, :], out_degc.shape)
-        out_degc = np.where(mask_3d, out_degc, np.nan)
+        # Land AND below the sea floor -> NaN. See self.valid above.
+        out_degc = np.where(self.valid, out_degc, np.nan)
 
         t_ms = (time.perf_counter() - t0) * 1000.0
         return out_degc, t_ms
 
     def predict_date(self, date_str: str) -> tuple[np.ndarray, float]:
-        """Predicts 3D volume for a date on disk using LRU cache."""
+        """Predicts 3D volume for a date on disk using prediction cache and RAM LRU cache."""
         if date_str in self._volume_cache:
             return self._volume_cache[date_str]
+
+        # Check prediction cache on disk (float16 with fingerprint check)
+        t0 = time.perf_counter()
+        cached_vol = self.prediction_cache.get(date_str, expected_fingerprint=self.fingerprint)
+        if cached_vol is not None:
+            t_ms = (time.perf_counter() - t0) * 1000.0
+            if len(self._volume_cache) > 20:
+                self._volume_cache.clear()
+            self._volume_cache[date_str] = (cached_vol, t_ms)
+            return cached_vol, t_ms
 
         x_surface = self.get_surface_for_date(date_str)
         if x_surface is None:
             raise FileNotFoundError(f"Date {date_str!r} not found on disk in {self.data_dir}")
 
         vol, t_ms = self.predict(x_surface)
+        self.prediction_cache.put(date_str, vol, fingerprint=self.fingerprint)
+
         if len(self._volume_cache) > 20:
             self._volume_cache.clear()
         self._volume_cache[date_str] = (vol, t_ms)

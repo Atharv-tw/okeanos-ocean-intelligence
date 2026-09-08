@@ -7,6 +7,7 @@ const initial = {
   depth: 0,
   depthIndex: 0,
   day: 0,
+  numSteps: 30,
   dataset: "ai_reconstruction",
   surfaceVar: "sst",
   showSurface: true,
@@ -40,7 +41,8 @@ function reducer(state, action) {
       return { ...state, depthIndex: idx, depth: DEPTHS[idx] };
     }
     case "STEP_DAY": {
-      const day = (state.day + action.delta + 30) % 30;
+      const max = state.numSteps || 30;
+      const day = (state.day + action.delta + max) % max;
       return { ...state, day };
     }
     case "SET_REGION":

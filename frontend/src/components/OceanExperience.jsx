@@ -9,27 +9,32 @@ import HUDTimeline from "@/components/hud/HUDTimeline";
 import HUDDepthRail from "@/components/hud/HUDDepthRail";
 import DepthReadout from "@/components/hud/DepthReadout";
 
-export default function OceanExperience({ active, onSelectFloat }) {
-  const { state } = useStore();
+export default function OceanExperience({ active, onSelectFloat, selectedPoint, onViewChange }) {
+  const { state, dispatch } = useStore();
   const [meta, setMeta] = useState(null);
   const [err, setErr] = useState(null);
 
   useEffect(() => {
     if (!active) return;
     fetchMeta()
-      .then(setMeta)
+      .then((m) => {
+        setMeta(m);
+        if (m.num_steps && dispatch) {
+          dispatch({ type: "SET", payload: { numSteps: m.num_steps } });
+        }
+      })
       .catch((e) => setErr(e.message));
-  }, [active]);
+  }, [active, dispatch]);
 
   if (!active) return null;
 
   return (
     <div className="absolute inset-0" data-testid="ocean-experience">
       {/* 3D scene as background */}
-      <OceanScene meta={meta} />
+      <OceanScene meta={meta} selectedPoint={selectedPoint} />
 
       {/* HUD overlays */}
-      <HUDTopBar meta={meta} />
+      <HUDTopBar meta={meta} onViewChange={onViewChange} />
       {!state.simpleMode && <HUDLeftPanel meta={meta} />}
       {!state.simpleMode && <HUDRightPanel meta={meta} onSelectFloat={onSelectFloat} />}
       <HUDDepthRail />

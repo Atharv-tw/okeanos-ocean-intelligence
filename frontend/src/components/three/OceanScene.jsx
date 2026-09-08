@@ -89,7 +89,32 @@ function DiveCameraRig() {
   return null;
 }
 
-export default function OceanScene({ meta }) {
+function SelectedPointColumn({ selectedPoint, state }) {
+  if (!selectedPoint) return null;
+  const x = WORLD.lonToX(selectedPoint.lon);
+  const z = WORLD.latToZ(selectedPoint.lat);
+  
+  // Cylinder going from surface (y=0) down to max depth (approx 1000m)
+  const height = (1000 / 1000) * 8 * (state.verticalExaggeration || 1);
+  const y = -height / 2;
+  
+  return (
+    <group position={[x, y, z]}>
+      <mesh>
+        <cylinderGeometry args={[0.3, 0.3, height, 16]} />
+        <meshStandardMaterial color="#06b6d4" transparent opacity={0.5} emissive="#06b6d4" emissiveIntensity={0.8} />
+      </mesh>
+      <mesh position={[0, height/2 + 0.05, 0]} rotation={[-Math.PI/2, 0, 0]}>
+        <ringGeometry args={[0.4, 0.7, 32]} />
+        <meshBasicMaterial color="#a855f7" side={THREE.DoubleSide} transparent opacity={0.9} />
+      </mesh>
+      {/* Light to illuminate the column */}
+      <pointLight position={[0, height/2, 0]} color="#06b6d4" intensity={2} distance={10} />
+    </group>
+  );
+}
+
+export default function OceanScene({ meta, selectedPoint }) {
   const { state, dispatch } = useStore();
   const [volume, setVolume] = useState(null);
   const [surface, setSurface] = useState(null);
@@ -117,9 +142,17 @@ export default function OceanScene({ meta }) {
   }, [state.playing, dispatch]);
 
   useEffect(() => {
+    let scrollAcc = 0;
     const onWheel = (e) => {
-      const dir = e.deltaY > 0 ? 1 : -1;
-      dispatch({ type: "SET_DEPTH_INDEX", value: state.depthIndex + dir });
+      // Only change depth if the cursor is directly over the 3D canvas (not over UI panels)
+      if (e.target.tagName !== "CANVAS") return;
+      
+      scrollAcc += e.deltaY;
+      if (Math.abs(scrollAcc) > 50) {
+        const dir = scrollAcc > 0 ? 1 : -1;
+        dispatch({ type: "SET_DEPTH_INDEX", value: Math.max(0, Math.min(14, state.depthIndex + dir)) });
+        scrollAcc = 0;
+      }
     };
     window.addEventListener("wheel", onWheel, { passive: true });
     return () => window.removeEventListener("wheel", onWheel);
@@ -163,10 +196,11 @@ export default function OceanScene({ meta }) {
             <ArgoTrail />
           </>
         )}
+        <SelectedPointColumn selectedPoint={selectedPoint} state={state} />
       </Suspense>
 
       <DiveCameraRig />
-      <CameraController controlsRef={controlsRef} meta={meta} />
+      <CameraController controlsRef={controlsRef} meta={{ ...meta, selectedPoint }} />
       <OrbitControls
         ref={controlsRef}
         enablePan enableZoom enableRotate
