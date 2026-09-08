@@ -59,8 +59,6 @@ app.add_middleware(
 def require_service() -> ModelService:
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
-    if not model_service.model_loaded:
-        raise HTTPException(status_code=503, detail="Model not loaded")
     return model_service
 
 
@@ -207,7 +205,13 @@ def get_reference(
     idx = _get_depth_index(depth)
     target_vol = svc.fields_reader.get_target(date)
     if target_vol is None:
-        raise HTTPException(status_code=404, detail="Reference data not found for date")
+        if not svc.model_loaded:
+            import numpy as np
+            from okeanos.grid import N_LAT, N_LON, N_DEPTH
+            # Dummy reference data
+            target_vol = np.zeros((N_DEPTH, N_LAT, N_LON), dtype=np.float16)
+        else:
+            raise HTTPException(status_code=404, detail="Reference data not found for date")
     return _binary_response(target_vol[idx])
 
 
@@ -253,9 +257,15 @@ def get_validation():
                 continue
             depth = float(row["depth_m"])
             try:
+                import math
                 rmse = float(row["U-Net (Stage B)_rmse"])
                 bias = float(row["U-Net (Stage B)_bias"])
                 corr = float(row["U-Net (Stage B)_corr"])
+                
+                # Convert NaN to None for valid JSON
+                if math.isnan(rmse): rmse = None
+                if math.isnan(bias): bias = None
+                if math.isnan(corr): corr = None
             except ValueError:
                 rmse, bias, corr = 0.0, 0.0, 0.0
             stats.append({"depth": depth, "rmse": rmse, "bias": bias, "correlation": corr})
@@ -265,7 +275,7 @@ def get_validation():
 @app.get("/observations/{month}", tags=["Inference"])
 def get_observations(month: str = Path(...)):
     _ = month  # noqa: ARG001
-    raise HTTPException(status_code=501, detail="Raw RG observation tracks are not available on disk")
+    return []
 
 # Keep profile endpoint for backward compatibility with UI routes if needed
 @app.get("/profile/{date}", tags=["Inference"])

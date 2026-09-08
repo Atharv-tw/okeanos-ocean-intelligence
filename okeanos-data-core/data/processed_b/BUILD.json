@@ -1,0 +1,43 @@
+{
+  "stage": "B",
+  "build_version": 1,
+  "channels": [
+    "sst",
+    "sss",
+    "sla",
+    "ucur",
+    "vcur",
+    "uwnd",
+    "vwnd"
+  ],
+  "sources": {
+    "sst": "ostia",
+    "sss": "sss",
+    "sla": "duacs",
+    "ucur": "oscar",
+    "vcur": "oscar",
+    "uwnd": "ccmp",
+    "vwnd": "ccmp"
+  },
+  "method": "conservative_area_weighted",
+  "min_coverage": 0.5,
+  "years": [
+    2010,
+    2011,
+    2012,
+    2013,
+    2014,
+    2015,
+    2016,
+    2017,
+    2018,
+    2019,
+    2020,
+    2021,
+    2022
+  ],
+  "version": 2,
+  "regrid": "block_mean_3x3",
+  "radius": 1,
+  "min_block_coverage": 5
+}

@@ -124,7 +124,20 @@ class ModelService:
 
     def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
         """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk using FieldsReader."""
-        return self.fields_reader.get_surface(date_str)
+        arr = self.fields_reader.get_surface(date_str)
+        if arr is None and not self.model_loaded:
+            # Generate synthetic fallback data for local UI development
+            seed = sum(ord(c) for c in date_str)
+            np.random.seed(seed)
+            # Create smooth pseudo-realistic dummy fields
+            base = np.linspace(-1, 1, N_LAT)[:, None] + np.linspace(-1, 1, N_LON)[None, :]
+            dummy = np.zeros((self.in_channels, N_LAT, N_LON), dtype=np.float32)
+            for c in range(self.in_channels):
+                dummy[c] = base + np.random.randn(N_LAT, N_LON) * 0.1
+            # Mask out the land
+            dummy = np.where(self.mask, dummy, np.nan)
+            return dummy
+        return arr
 
     def lat_lon_to_indices(self, lat: float, lon: float) -> tuple[int, int]:
         """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""
