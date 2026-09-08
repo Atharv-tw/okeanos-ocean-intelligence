@@ -3,7 +3,7 @@ import { createContext, useContext, useReducer, useMemo, useRef } from "react";
 const DEPTHS = [0, 5, 10, 20, 30, 50, 75, 100, 125, 150, 200, 300, 500, 700, 1000];
 
 const initial = {
-  mode: "explorer",
+  mode: "validation",
   depth: 0,
   depthIndex: 0,
   day: 0,

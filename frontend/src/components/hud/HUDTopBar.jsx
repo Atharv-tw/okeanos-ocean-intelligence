@@ -3,10 +3,6 @@ import { sunHeight, dayPhase } from "@/lib/timeOfDay";
 import { snapshotScene } from "@/lib/snapshot";
 import { toast } from "sonner";
 
-const MODES = [
-  { id: "explorer", label: "Explorer" },
-  { id: "validation", label: "Model vs Obs" },
-];
 
 function timeLabel(day) {
   const p = dayPhase(day);
@@ -53,18 +49,6 @@ export default function HUDTopBar({ meta, onViewChange }) {
       </div>
 
 
-      <div className="pointer-events-auto hud-panel p-1 flex gap-1" data-testid="mode-switcher">
-        {MODES.map((m) => (
-          <button
-            key={m.id}
-            data-testid={`mode-${m.id}`}
-            onClick={() => dispatch({ type: "SET", payload: { mode: m.id } })}
-            className={`hud-btn px-4 py-2 rounded-md text-[11px] uppercase tracking-widest font-bold ${state.mode === m.id ? "active" : ""}`}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
 
       <div className="pointer-events-auto flex items-center gap-2">
         <button
@@ -74,6 +58,14 @@ export default function HUDTopBar({ meta, onViewChange }) {
           title="Return to 2D map"
         >
           2D Map
+        </button>
+
+        <button
+          onClick={() => onViewChange && onViewChange("cuboid")}
+          className="hud-btn px-3 py-2 rounded-md text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10"
+          title="Analyze depth profile in 3D Explorer"
+        >
+          3D Explorer
         </button>
 
         {/* Time of day chip */}
