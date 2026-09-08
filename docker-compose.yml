@@ -9,14 +9,20 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      - ./checkpoints:/app/checkpoints:ro
-      - ./data/processed:/app/data/processed:ro
+      # Stage B. ./checkpoints and ./data/processed are the Stage A archive -
+      # five channels, GLORYS-derived inputs - which CLAUDE.md says may never be
+      # presented as a result.
+      - ./checkpoints_frozen:/app/checkpoints_frozen:ro
+      - ./data/processed_b:/app/data/processed_b:ro
+      - ./data/cache:/app/data/cache:ro
+      - ./reports:/app/reports:ro
     environment:
-      - PORT=8000
-      - WORKERS=2
+      - OKEANOS_CHECKPOINT=/app/checkpoints_frozen/seed42/best.pt
+      - OKEANOS_DATA_DIR=/app/data/processed_b
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8000/ready"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 30s

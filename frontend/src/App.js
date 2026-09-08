@@ -11,7 +11,6 @@ export default function App() {
   const [booted, setBooted] = useState(true);
   const [ready, setReady] = useState(false);
   const [screen, setScreen] = useState("map"); // Default to map
-  const [selectedFloatId, setSelectedFloatId] = useState(null);
   const [selectedPoint, setSelectedPoint] = useState(null); // {lat, lon, date}
 
   useEffect(() => {
@@ -19,8 +18,10 @@ export default function App() {
     return () => clearTimeout(t);
   }, []);
 
-  const goCuboid = (id) => {
-    setSelectedFloatId(id);
+  // Markers used to carry a synthetic float id. The analyzer now reads the
+  // model's own profile at a point, so what it needs is a location and a date.
+  const goCuboid = (pointInfo) => {
+    if (pointInfo && pointInfo.lat != null) setSelectedPoint(pointInfo);
     setScreen("cuboid");
   };
 
@@ -56,7 +57,7 @@ export default function App() {
           {screen === "cuboid" && (
             <CuboidAnalyzer
               key="cuboid"
-              floatId={selectedFloatId}
+              point={selectedPoint}
               onBack={() => setScreen("ocean")}
             />
           )}

@@ -242,7 +242,10 @@ const targetDomainLabelLayer = {
 };
 
 export default function MapExplorer({ onSelectPoint, selectedPoint, currentView, onViewChange }) {
-  const [dataSource, setDataSource] = useState("copernicus");
+  // Open on our own reconstruction, not Copernicus. "copernicus" is a reference
+  // basemap and "demo" is generated data; defaulting to either means the first
+  // thing anyone sees is not the thing this project built.
+  const [dataSource, setDataSource] = useState("ai");
   const [selectedParam, setSelectedParam] = useState("thetao");
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [metadata, setMetadata] = useState(null);
@@ -316,7 +319,8 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
     }
 
     const depthM = metadata?.depths[depthIndex] ?? 0;
-    activeApi.fetchMapSlice(date, depthM)
+    setError(null);
+    activeApi.fetchTemperatureSlice({ date, depthM })
       .then((result) => active && setSlice(result.data))
       .catch((cause) => active && setError(cause.message))
       .finally(() => active && setLoading(false));

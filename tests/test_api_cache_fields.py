@@ -98,7 +98,14 @@ def test_prediction_cache_float16_and_fingerprint(tmp_path: Path):
     assert stale_get is None
 
 
-def test_model_service_cache_integration(synthetic_data_dir: Path, tmp_path: Path):
+def test_model_service_cache_integration(
+    synthetic_data_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    # This exercises the cache, not the model, so an untrained network is fine -
+    # but it has to be asked for. Without the flag ModelService refuses to
+    # start, because an untrained net returns fabricated temperatures labelled
+    # as degrees Celsius and nothing downstream can tell.
+    monkeypatch.setenv("OKEANOS_ALLOW_UNTRAINED", "1")
     cache_dir = synthetic_data_dir.parent / "cache"
     service = ModelService(data_dir=synthetic_data_dir, checkpoint_path=tmp_path / "nonexistent.pt")
 

@@ -29,3 +29,28 @@ def results_dir() -> Path:
     """
     override = os.environ.get("OKEANOS_RESULTS_DIR")
     return Path(override) if override else REPO_ROOT / "results"
+
+
+def data_dir() -> Path:
+    """The processed archive, honouring OKEANOS_DATA_DIR.
+
+    Defaults to Stage B. `data/processed` is Stage A - five GLORYS-derived
+    channels - which `CLAUDE.md` says may never be presented as a result, so it
+    is not a safe default for anything user-facing.
+    """
+    override = os.environ.get("OKEANOS_DATA_DIR")
+    return Path(override) if override else REPO_ROOT / "data" / "processed_b"
+
+
+def checkpoint_path() -> Path:
+    """The checkpoint to serve, honouring OKEANOS_CHECKPOINT.
+
+    Defaults to seed 42 of the frozen ensemble (`docs/FREEZE.md`). One declared
+    seed rather than an ensemble mean: averaging the three would be a different
+    model whose skill has never been measured, and `okeanos.score` refuses a
+    second scoring of the test split.
+    """
+    override = os.environ.get("OKEANOS_CHECKPOINT")
+    if override:
+        return Path(override)
+    return REPO_ROOT / "checkpoints_frozen" / "seed42" / "best.pt"
