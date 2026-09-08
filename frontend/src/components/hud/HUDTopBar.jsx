@@ -6,7 +6,6 @@ import { toast } from "sonner";
 const MODES = [
   { id: "explorer", label: "Explorer" },
   { id: "validation", label: "Model vs Obs" },
-  { id: "ai_analysis", label: "AI Analysis" },
 ];
 
 function timeLabel(day) {
@@ -46,12 +45,13 @@ export default function HUDTopBar({ meta, onViewChange }) {
       <div className="pointer-events-auto flex items-center gap-4 hud-panel px-4 py-2.5">
         <div className="w-2 h-2 rounded-full bg-cyan-400 pulse-ring" />
         <div>
-          <div className="label-caps text-cyan-300/90">INCOIS · NIO Explorer</div>
+          <div className="label-caps text-cyan-300/90">INCOIS · NIO</div>
           <div className="font-mono text-[10px] text-slate-400 mt-0.5">
             {region ? `${region.name} · ${region.lat[0]}–${region.lat[1]}°N · ${region.lon[0]}–${region.lon[1]}°E` : ""}
           </div>
         </div>
       </div>
+
 
       <div className="pointer-events-auto hud-panel p-1 flex gap-1" data-testid="mode-switcher">
         {MODES.map((m) => (

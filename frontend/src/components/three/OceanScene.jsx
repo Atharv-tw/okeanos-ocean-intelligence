@@ -76,15 +76,59 @@ function TimeOfDayLights({ day }) {
 }
 
 
-function DiveCameraRig() {
+function DiveCameraRig({ controlsRef }) {
   const { state } = useStore();
+  const targetDepthY = useRef(0);
+  const currentDepthY = useRef(0);
+
+  useEffect(() => {
+    targetDepthY.current = -state.depth * (state.verticalExaggeration / 1000) * 8;
+  }, [state.depth, state.verticalExaggeration]);
+
   useFrame(({ camera }) => {
-    if (state.followingObs) return; // camera driven by CameraController while following
-    const targetY = -state.depth * (state.verticalExaggeration / 1000) * 8 + 6;
-    camera.position.y += (targetY - camera.position.y) * 0.05;
-    const t = performance.now() * 0.0002;
-    // subtle drift only – don't override region fly-to positions
-    camera.position.x += Math.sin(t) * 0.005;
+    if (state.followingObs || !controlsRef.current) return;
+    
+    const diff = targetDepthY.current - currentDepthY.current;
+    if (Math.abs(diff) > 0.001) {
+      const step = diff * 0.1;
+      currentDepthY.current += step;
+      camera.position.y += step;
+      controlsRef.current.target.y += step;
+    }
+    // Subtle drift removed to eliminate tug-of-war with OrbitControls damping.
+  });
+  return null;
+}
+
+function IntroAnimation({ controlsRef }) {
+  const intro = useRef({ done: false, init: false, startPos: new THREE.Vector3(30, 30, 60), endPos: new THREE.Vector3(30, 10, 30) });
+
+  useFrame((state) => {
+    if (intro.current.done || !controlsRef.current) return;
+    
+    if (!intro.current.init) {
+      controlsRef.current.enableDamping = false;
+      controlsRef.current.enabled = false;
+      intro.current.init = true;
+    }
+
+    const t = state.clock.getElapsedTime();
+    const duration = 2.5; 
+    
+    if (t < duration) {
+      const progress = 1 - Math.pow(1 - (t / duration), 3);
+      state.camera.position.lerpVectors(intro.current.startPos, intro.current.endPos, progress);
+      controlsRef.current.target.set(30, -4, -12.5);
+      controlsRef.current.update();
+    } else {
+      state.camera.position.copy(intro.current.endPos);
+      controlsRef.current.target.set(30, -4, -12.5);
+      controlsRef.current.update();
+      
+      controlsRef.current.enableDamping = true;
+      controlsRef.current.enabled = true;
+      intro.current.done = true;
+    }
   });
   return null;
 }
@@ -94,21 +138,17 @@ function SelectedPointColumn({ selectedPoint, state }) {
   const x = WORLD.lonToX(selectedPoint.lon);
   const z = WORLD.latToZ(selectedPoint.lat);
   
-  // Cylinder going from surface (y=0) down to max depth (approx 1000m)
   const height = (1000 / 1000) * 8 * (state.verticalExaggeration || 1);
   const y = -height / 2;
   
   return (
     <group position={[x, y, z]}>
-      <mesh>
-        <cylinderGeometry args={[0.3, 0.3, height, 16]} />
-        <meshStandardMaterial color="#06b6d4" transparent opacity={0.5} emissive="#06b6d4" emissiveIntensity={0.8} />
-      </mesh>
+      {/* Pillar mesh removed per request, but keeping the light and ring */}
       <mesh position={[0, height/2 + 0.05, 0]} rotation={[-Math.PI/2, 0, 0]}>
         <ringGeometry args={[0.4, 0.7, 32]} />
         <meshBasicMaterial color="#a855f7" side={THREE.DoubleSide} transparent opacity={0.9} />
       </mesh>
-      {/* Light to illuminate the column */}
+      {/* Light to illuminate the surface */}
       <pointLight position={[0, height/2, 0]} color="#06b6d4" intensity={2} distance={10} />
     </group>
   );
@@ -141,28 +181,13 @@ export default function OceanScene({ meta, selectedPoint }) {
     return () => clearInterval(id);
   }, [state.playing, dispatch]);
 
-  useEffect(() => {
-    let scrollAcc = 0;
-    const onWheel = (e) => {
-      // Only change depth if the cursor is directly over the 3D canvas (not over UI panels)
-      if (e.target.tagName !== "CANVAS") return;
-      
-      scrollAcc += e.deltaY;
-      if (Math.abs(scrollAcc) > 50) {
-        const dir = scrollAcc > 0 ? 1 : -1;
-        dispatch({ type: "SET_DEPTH_INDEX", value: Math.max(0, Math.min(14, state.depthIndex + dir)) });
-        scrollAcc = 0;
-      }
-    };
-    window.addEventListener("wheel", onWheel, { passive: true });
-    return () => window.removeEventListener("wheel", onWheel);
-  }, [state.depthIndex, dispatch]);
+  // Wheel event listener for depth removed to avoid interfering with OrbitControls zoom/touch.
 
   return (
     <Canvas
       data-testid="ocean-canvas"
       dpr={[1, 1.9]}
-      camera={{ position: [30, 10, 30], fov: 55, near: 0.1, far: 600 }}
+      camera={{ position: [30, 30, 60], fov: 55, near: 0.1, far: 600 }}
       gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping }}
     >
       <DepthFog day={state.day} depth={state.depth} />
@@ -199,15 +224,17 @@ export default function OceanScene({ meta, selectedPoint }) {
         <SelectedPointColumn selectedPoint={selectedPoint} state={state} />
       </Suspense>
 
-      <DiveCameraRig />
+      <IntroAnimation controlsRef={controlsRef} />
+      <DiveCameraRig controlsRef={controlsRef} />
       <CameraController controlsRef={controlsRef} meta={{ ...meta, selectedPoint }} />
       <OrbitControls
         ref={controlsRef}
         enablePan enableZoom enableRotate
+        enableDamping dampingFactor={0.05}
         maxPolarAngle={Math.PI * 0.94}
         minDistance={6}
         maxDistance={120}
-        target={[30, -2, -12]}
+        target={[30, -4, -12.5]}
       />
     </Canvas>
   );

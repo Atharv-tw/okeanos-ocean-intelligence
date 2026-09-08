@@ -5,7 +5,7 @@ export default function HUDDepthRail() {
   return (
     <div
       data-testid="depth-rail"
-      className="fixed right-[400px] top-24 bottom-28 z-30 pointer-events-auto flex flex-col items-center"
+      className="fixed right-[385px] top-24 bottom-28 z-30 pointer-events-auto flex flex-col items-center"
       style={{ width: 46 }}
     >
       <div className="hud-panel px-2 py-3 h-full flex flex-col items-center gap-1 relative">

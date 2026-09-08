@@ -2,12 +2,6 @@ import { useStore } from "@/state/store";
 
 const SURFACE_VARS = [
   { id: "sst", label: "Sea Surface Temperature", unit: "°C" },
-  { id: "sss", label: "Sea Surface Salinity", unit: "PSU" },
-  { id: "ssh", label: "Sea Surface Height", unit: "m" },
-  { id: "u_current", label: "Surface U Current", unit: "m/s" },
-  { id: "v_current", label: "Surface V Current", unit: "m/s" },
-  { id: "u_wind", label: "Zonal Wind", unit: "m/s" },
-  { id: "v_wind", label: "Meridional Wind", unit: "m/s" },
 ];
 
 const DATASETS = [
@@ -44,32 +38,23 @@ export default function HUDLeftPanel() {
       data-testid="hud-left"
       className="fixed left-5 top-24 bottom-28 w-[300px] z-40 flex flex-col gap-4 pointer-events-auto overflow-y-auto hidden-scrollbar"
     >
-      {/* Dataset */}
-      <div className="hud-panel p-4">
-        <div className="label-caps mb-3">Dataset</div>
-        <div className="flex flex-col gap-1.5">
-          {DATASETS.map((d) => (
-            <button
-              key={d.id}
-              data-testid={`dataset-${d.id}`}
-              onClick={() => dispatch({ type: "SET", payload: { dataset: d.id } })}
-              className={`hud-btn text-left px-3 py-2 rounded-md text-[11px] uppercase tracking-widest font-bold ${state.dataset === d.id ? "active" : ""}`}
-              style={state.dataset === d.id ? { borderColor: d.accent, color: d.accent } : {}}
-            >
-              <div className="flex items-center gap-2">
-                <span
-                  className="w-1.5 h-1.5 rounded-full"
-                  style={{ background: d.accent }}
-                />
-                {d.label}
-              </div>
-            </button>
-          ))}
+      {/* Environment Status (Added for polish) */}
+      <div className="hud-panel p-3">
+        <div className="label-caps mb-2 text-cyan-300/80">Environment Status</div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="text-[10px] text-slate-400 mb-0.5">Active Depth</div>
+            <div className="font-mono text-cyan-400 text-base">{state.depth}m</div>
+          </div>
+          <div>
+            <div className="text-[10px] text-slate-400 mb-0.5">Z-Scale</div>
+            <div className="font-mono text-slate-200 text-base">{state.verticalExaggeration}×</div>
+          </div>
         </div>
       </div>
 
       {/* Surface variable */}
-      <div className="hud-panel p-4">
+      <div className="hud-panel p-3">
         <div className="label-caps mb-3">Surface Variable</div>
         <div className="grid grid-cols-2 gap-1.5">
           {SURFACE_VARS.map((v) => (
@@ -89,29 +74,9 @@ export default function HUDLeftPanel() {
         </div>
       </div>
 
-      {/* Layers */}
-      <div className="hud-panel p-4">
-        <div className="label-caps mb-3">Layers</div>
-        <div className="flex flex-col gap-1.5">
-          <Toggle testid="layer-surface" label="Surface Field" value={state.showSurface}
-            onChange={(v) => dispatch({ type: "SET", payload: { showSurface: v } })} />
-          <Toggle testid="layer-slices" label="Depth Slices" value={state.showSlices}
-            onChange={(v) => dispatch({ type: "SET", payload: { showSlices: v } })} />
-          <Toggle testid="layer-iso" label="Iso-Surface" value={state.showIsosurface}
-            onChange={(v) => dispatch({ type: "SET", payload: { showIsosurface: v } })} />
-          <Toggle testid="layer-currents" label="Currents" value={state.showCurrents}
-            onChange={(v) => dispatch({ type: "SET", payload: { showCurrents: v } })} />
-          <Toggle testid="layer-streamlines" label="Streamline Arrows" value={state.showStreamlines}
-            onChange={(v) => dispatch({ type: "SET", payload: { showStreamlines: v } })} />
-          <Toggle testid="layer-godrays" label="God Rays" value={state.showGodRays}
-            onChange={(v) => dispatch({ type: "SET", payload: { showGodRays: v } })} />
-          <Toggle testid="layer-obs" label="Observations" value={state.showObservations}
-            onChange={(v) => dispatch({ type: "SET", payload: { showObservations: v } })} />
-        </div>
-      </div>
 
       {/* Rendering */}
-      <div className="hud-panel p-4">
+      <div className="hud-panel p-3">
         <div className="label-caps mb-3">Rendering</div>
         <div className="space-y-3">
           <div>

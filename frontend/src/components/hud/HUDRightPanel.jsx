@@ -142,32 +142,6 @@ function ObservationPicker({ day, onPick }) {
 }
 
 
-function AIAnalysisView() {
-  return (
-    <div className="space-y-3 text-slate-300">
-      <div className="label-caps">AI Reconstruction Chain</div>
-      <div className="space-y-2">
-        {[
-          { s: "01", t: "Satellite Input", d: "SST · SSS · SSH · Winds · Currents", c: "#ff2e93" },
-          { s: "02", t: "Learned Embedding", d: "Multi-modal encoder → 512-D latent", c: "#ffb800" },
-          { s: "03", t: "3D Decoder", d: "Depth-conditioned reconstruction", c: "#00f0ff" },
-          { s: "04", t: "Volumetric Temperature", d: "15 depth levels · 0–1000 m", c: "#10b981" },
-        ].map((step) => (
-          <div key={step.s} className="hud-btn rounded-md p-3 flex items-start gap-3">
-            <div className="font-mono text-[10px]" style={{ color: step.c }}>{step.s}</div>
-            <div>
-              <div className="text-sm font-bold" style={{ color: step.c }}>{step.t}</div>
-              <div className="text-[10px] font-mono text-slate-400 mt-0.5">{step.d}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="text-[10px] font-mono text-slate-500 pt-2 border-t border-white/5">
-        The AI reconstructs the full 3D temperature field from surface-only satellite observations by learning correlations across historical Argo profiles.
-      </div>
-    </div>
-  );
-}
 
 export default function HUDRightPanel({ meta, onSelectFloat }) {
   const { state, dispatch } = useStore();
@@ -196,14 +170,12 @@ export default function HUDRightPanel({ meta, onSelectFloat }) {
         <div className="flex items-center justify-between mb-4">
           <div>
             <div className="label-caps text-cyan-300/80">
-              {state.mode === "explorer" ? "Instrument" : state.mode === "validation" ? "Validation" : "AI Analysis"}
+              {state.mode === "explorer" ? "Instrument" : "Validation"}
             </div>
             <div className="font-display text-xl font-bold mt-1">
               {state.mode === "explorer"
                 ? (profile?.label || "Select a marker")
-                : state.mode === "validation"
-                  ? "Model vs Observation"
-                  : "Reconstruction Pipeline"}
+                : "Model vs Observation"}
             </div>
           </div>
           {state.mode === "explorer" && state.selectedObsId && (
@@ -275,8 +247,6 @@ export default function HUDRightPanel({ meta, onSelectFloat }) {
         )}
 
         {state.mode === "validation" && <ValidationView day={state.day} />}
-
-        {state.mode === "ai_analysis" && <AIAnalysisView />}
       </div>
     </div>
   );

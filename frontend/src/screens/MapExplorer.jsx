@@ -246,7 +246,7 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
   // basemap and "demo" is generated data; defaulting to either means the first
   // thing anyone sees is not the thing this project built.
   const [dataSource, setDataSource] = useState("ai");
-  const [selectedParam, setSelectedParam] = useState("thetao");
+  const [selectedParam, setSelectedParam] = useState("temperature");
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [metadata, setMetadata] = useState(null);
   const [date, setDate] = useState("2020-01-01");
@@ -318,29 +318,66 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
       return;
     }
 
-    const depthM = metadata?.depths[depthIndex] ?? 0;
     setError(null);
-    activeApi.fetchTemperatureSlice({ date, depthM })
-      .then((result) => active && setSlice(result.data))
-      .catch((cause) => active && setError(cause.message))
-      .finally(() => active && setLoading(false));
+    setLoading(true);
+
+    if (selectedParam === "temperature") {
+      const depthM = metadata?.depths[depthIndex] ?? 0;
+      activeApi.fetchTemperatureSlice({ date, depthM })
+        .then((result) => active && setSlice(result.data))
+        .catch((cause) => active && setError(cause.message))
+        .finally(() => active && setLoading(false));
+    } else if (selectedParam === "salinity") {
+      activeApi.fetchSurfaceField({ date, variable: "sss" })
+        .then((result) => active && setSlice(result.data))
+        .catch((cause) => active && setError(cause.message))
+        .finally(() => active && setLoading(false));
+    } else if (selectedParam === "sla") {
+      activeApi.fetchSurfaceField({ date, variable: "sla" })
+        .then((result) => active && setSlice(result.data))
+        .catch((cause) => active && setError(cause.message))
+        .finally(() => active && setLoading(false));
+    } else if (selectedParam === "currents") {
+      Promise.all([
+        activeApi.fetchSurfaceField({ date, variable: "ucur" }),
+        activeApi.fetchSurfaceField({ date, variable: "vcur" })
+      ]).then(([u, v]) => {
+        const mag = u.data.map((row, i) => row.map((uVal, j) => {
+           const vVal = v.data[i][j];
+           if (Number.isFinite(uVal) && Number.isFinite(vVal)) return Math.sqrt(uVal*uVal + vVal*vVal);
+           return null;
+        }));
+        if (active) setSlice(mag);
+      }).catch((cause) => active && setError(cause.message)).finally(() => active && setLoading(false));
+    } else if (selectedParam === "winds") {
+      Promise.all([
+        activeApi.fetchSurfaceField({ date, variable: "uwnd" }),
+        activeApi.fetchSurfaceField({ date, variable: "vwnd" })
+      ]).then(([u, v]) => {
+        const mag = u.data.map((row, i) => row.map((uVal, j) => {
+           const vVal = v.data[i][j];
+           if (Number.isFinite(uVal) && Number.isFinite(vVal)) return Math.sqrt(uVal*uVal + vVal*vVal);
+           return null;
+        }));
+        if (active) setSlice(mag);
+      }).catch((cause) => active && setError(cause.message)).finally(() => active && setLoading(false));
+    }
+
     return () => { active = false; };
-  }, [date, depthIndex, domain, dataSource, activeApi, metadata]);
+  }, [date, depthIndex, domain, dataSource, activeApi, metadata, selectedParam]);
 
   const geojsonData = useMemo(() => sliceToGeoJSON(slice, domain), [slice, domain]);
 
   const copernicusLayerMap = {
-    thetao: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/thetao",
-    so: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/so",
-    uo: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/uo",
-    chl: "GLOBAL_ANALYSISFORECAST_BGC_001_028/cmems_mod_glo_bgc-pft_anfc_0.25deg_P1D-m_202311/chl",
-    VHM0: "GLOBAL_ANALYSISFORECAST_WAV_001_027/cmems_mod_glo_wav_anfc_0.083deg_PT3H-i_202411/VHM0"
+    temperature: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/thetao",
+    salinity: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/so",
+    currents: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/uo",
   };
 
-  const currentWMTSLayer = copernicusLayerMap[selectedParam];
+  const currentWMTSLayer = copernicusLayerMap[selectedParam] || copernicusLayerMap["temperature"];
   const formattedTime = `${date}T00:00:00.000Z`;
   const depthValue = metadata ? metadata.depths[depthIndex] : 0;
-  const depthQuery = ['chl', 'VHM0'].includes(selectedParam) ? "" : `&elevation=${-Math.abs(depthValue)}`;
+  const depthQuery = ['sla', 'winds'].includes(selectedParam) ? "" : `&elevation=${-Math.abs(depthValue)}`;
 
   const copernicusTiles = [
     `https://wmts.marine.copernicus.eu/teroWmts?service=WMTS&request=GetTile&version=1.0.0&Layer=${currentWMTSLayer}&Style=default&Format=image/png&TileMatrixSet=EPSG:3857&TileMatrix={z}&TileRow={y}&TileCol={x}&time=${formattedTime}${depthQuery}`
@@ -439,6 +476,28 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
       setHoverPoint(null);
     }
   }, []);
+
+  const getDynamicColorExpression = (param) => {
+    if (param === "salinity") {
+      return ["interpolate", ["linear"], ["get", "value"], 30, "#e0f2fe", 33, "#0284c7", 36, "#1e3a8a"];
+    } else if (param === "currents" || param === "winds") {
+      const maxVal = param === "winds" ? 10 : 1;
+      return ["interpolate", ["linear"], ["get", "value"], 0, "#f8fafc", maxVal/2, "#6366f1", maxVal, "#312e81"];
+    } else if (param === "sla") {
+      return ["interpolate", ["linear"], ["get", "value"], -0.5, "#b91c1c", 0, "#f1f5f9", 0.5, "#047857"];
+    }
+    return ["interpolate", ["linear"], ["get", "value"], 0, "#313695", 16, "#ffffbf", 32, "#a50026"];
+  };
+
+  const getLegendInfo = (param) => {
+    if (param === "salinity") return { title: "Salinity", min: "30", mid: "33", max: "36 PSU", gradient: "from-[#e0f2fe] via-[#0284c7] to-[#1e3a8a]" };
+    if (param === "currents") return { title: "Currents Mag", min: "0", mid: "0.5", max: "1.0 m/s", gradient: "from-[#f8fafc] via-[#6366f1] to-[#312e81]" };
+    if (param === "winds") return { title: "Winds Mag", min: "0", mid: "5", max: "10 m/s", gradient: "from-[#f8fafc] via-[#6366f1] to-[#312e81]" };
+    if (param === "sla") return { title: "Sea Level Anomaly", min: "-0.5", mid: "0", max: "+0.5 m", gradient: "from-[#b91c1c] via-[#f1f5f9] to-[#047857]" };
+    return { title: "Temperature", min: "0°", mid: "16°", max: "32°C", gradient: "from-[#313695] via-[#ffffbf] to-[#a50026]" };
+  };
+
+  const legend = getLegendInfo(selectedParam);
 
   return (
     <div className="w-full h-full flex flex-col relative overflow-hidden bg-[#030712]">
@@ -584,7 +643,10 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
               data={geojsonData}
               cluster={false}
             >
-              <Layer {...unclusteredPointLayer} beforeId="esri-ocean-reference-layer" />
+              <Layer {...unclusteredPointLayer} paint={{
+                ...unclusteredPointLayer.paint,
+                "circle-color": getDynamicColorExpression(selectedParam)
+              }} beforeId="esri-ocean-reference-layer" />
             </Source>
           )}
 
@@ -663,11 +725,11 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
           {coordinateError && <p id="coordinate-error" role="alert" className="mt-2 text-rose-300">{coordinateError}</p>}
         </form>
 
-        {/* Temperature Legend */}
-        <div className="absolute right-4 bottom-8 z-10 w-48 border border-cyan-400/30 bg-slate-950/90 p-3 backdrop-blur-md shadow-xl pointer-events-none rounded">
-          <p className="mb-2 text-[10px] font-semibold uppercase tracking-widest text-cyan-300">Surface Temp</p>
-          <div className="flex justify-between text-[10px] font-mono text-slate-300 mb-1"><span>0°</span><span>16°</span><span>32°C</span></div>
-          <div className="h-3 w-full bg-gradient-to-r from-[#313695] via-[#ffffbf] to-[#a50026] rounded-sm" />
+        {/* Map Legend */}
+        <div className="absolute right-4 bottom-8 z-10 w-48 border border-white/10 bg-slate-950/90 p-3 backdrop-blur-md shadow-xl pointer-events-none rounded-lg">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-slate-300">{legend.title}</p>
+          <div className="flex justify-between text-[10px] font-mono text-slate-400 mb-1.5"><span>{legend.min}</span><span>{legend.mid}</span><span>{legend.max}</span></div>
+          <div className={`h-2 w-full bg-gradient-to-r ${legend.gradient} rounded-full opacity-90`} />
         </div>
 
         {loading && <div className="absolute top-4 right-4 z-10 flex items-center gap-2 rounded-full border border-cyan-400/30 bg-slate-950/85 px-4 py-2 text-sm text-cyan-200 backdrop-blur-md"><Loader2 className="h-4 w-4 animate-spin" />Loading field data…</div>}
@@ -680,7 +742,7 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-xs text-white">
               <span className="text-slate-400">Lat:</span><span>{hoverPoint.lat.toFixed(2)}°N</span>
               <span className="text-slate-400">Lon:</span><span>{hoverPoint.lon.toFixed(2)}°E</span>
-              <span className="text-slate-400">Temp:</span><span className={hoverPoint.type === "DEMO OBSERVATION" ? "text-amber-300" : ""}>{hoverPoint.value.toFixed(1)} °C</span>
+              <span className="text-slate-400">Value:</span><span className={hoverPoint.type === "DEMO OBSERVATION" ? "text-amber-300" : ""}>{hoverPoint.value.toFixed(2)}</span>
             </div>
           </div>
         )}
