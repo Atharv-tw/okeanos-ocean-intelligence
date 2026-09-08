@@ -108,6 +108,13 @@ export async function fetchTemperatureSlice({ date, depthM }) {
   return { shape: [101, 241], data };
 }
 
+export async function fetchSurfaceField({ date, variable }) {
+  const data = await requestFloat16Grid(
+    `/field/${encodeURIComponent(date)}/${variable}`, 101, 241
+  );
+  return { shape: [101, 241], data };
+}
+
 export async function fetchTemperatureProfile({ date, lat, lon }) {
   const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
   const payload = await request(`/profile/${encodeURIComponent(date)}?${params}`);
