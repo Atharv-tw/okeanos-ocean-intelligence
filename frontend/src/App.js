@@ -3,7 +3,7 @@ import { Toaster } from "sonner";
 import { StoreProvider } from "@/state/store";
 import OceanExperience from "@/components/OceanExperience";
 import CuboidAnalyzer from "@/screens/CuboidAnalyzer";
-import MapExplorer from "@/screens/MapExplorer";
+import MapView from "@/screens/MapView";
 import { AnimatePresence } from "framer-motion";
 import "@/App.css";
 
@@ -36,7 +36,7 @@ export default function App() {
         <AnimatePresence mode="wait">
           {screen === "map" && (
             <div key="map" className="w-full h-full relative">
-              <MapExplorer 
+              <MapView 
                 onSelectPoint={handleMapPointSelect} 
                 selectedPoint={selectedPoint} 
                 currentView={screen}
