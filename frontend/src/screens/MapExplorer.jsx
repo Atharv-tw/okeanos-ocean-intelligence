@@ -5,6 +5,8 @@ import { THERMAL, normalize, sampleColor } from "../lib/palette";
 
 import MapSidebar from "../components/MapSidebar";
 import TimelinePlayer from "../components/TimelinePlayer";
+import FieldRaster from "../components/map/FieldRaster";
+import { paintFieldForMap } from "../lib/colormaps";
 import * as realApi from "../lib/mapApi";
 import * as demoApi from "../lib/demoApi";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -366,7 +368,27 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
     return () => { active = false; };
   }, [date, depthIndex, domain, dataSource, activeApi, metadata, selectedParam]);
 
-  const geojsonData = useMemo(() => sliceToGeoJSON(slice, domain), [slice, domain]);
+  const fieldImage = useMemo(() => {
+    if (!slice || !domain) return null;
+    const nLat = slice.length;
+    const nLon = slice[0]?.length || 0;
+    if (nLat === 0 || nLon === 0) return null;
+
+    const flatField = new Float32Array(nLat * nLon);
+    for (let i = 0; i < nLat; i++) {
+      for (let j = 0; j < nLon; j++) {
+        flatField[i * nLon + j] = slice[i][j];
+      }
+    }
+
+    let min = 0, max = 32, ramp = "thermal";
+    if (selectedParam === "salinity") { min = 30; max = 36; ramp = "haline"; }
+    else if (selectedParam === "currents") { min = 0; max = 1; ramp = "speed"; }
+    else if (selectedParam === "winds") { min = 0; max = 10; ramp = "amp"; }
+    else if (selectedParam === "sla") { min = -0.5; max = 0.5; ramp = "dense"; }
+
+    return paintFieldForMap(flatField, { nLat, nLon, min, max, ramp });
+  }, [slice, domain, selectedParam]);
 
   const copernicusLayerMap = {
     temperature: "GLOBAL_ANALYSISFORECAST_PHY_001_024/cmems_mod_glo_phy_anfc_0.083deg_PT1H-m_202406/thetao",
@@ -454,10 +476,12 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
   }, [latitudeInput, longitudeInput, selectCoordinate]);
 
   const onHover = useCallback((e) => {
-    if (!mapRef.current) return;
+    if (!mapRef.current || !e.lngLat) return;
     const map = mapRef.current.getMap();
+    
+    // Check if we're hovering over a demo observation first
     const features = map.queryRenderedFeatures(e.point, {
-      layers: ["demo-observations", "unclustered-point"]
+      layers: ["demo-observations"]
     });
 
     if (features.length > 0) {
@@ -467,15 +491,38 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
         lat: props.lat,
         lon: props.lon,
         value: props.temp_c !== undefined ? props.temp_c : props.value,
-        type: props.type || "Reconstructed temperature",
+        type: props.type || "DEMO OBSERVATION",
         x: e.point.x,
         y: e.point.y
       });
-    } else {
+      return;
+    }
+
+    // Otherwise, check the raster field data
+    if (!slice || !domain) {
       map.getCanvas().style.cursor = "grab";
       setHoverPoint(null);
+      return;
     }
-  }, []);
+
+    const { lat, lng } = e.lngLat;
+    if (lat < domain.lat_min || lat > domain.lat_max || lng < domain.lon_min || lng > domain.lon_max) {
+      map.getCanvas().style.cursor = "grab";
+      setHoverPoint(null);
+      return;
+    }
+
+    const val = valueAt(slice, { lat, lon: lng }, domain);
+    map.getCanvas().style.cursor = "crosshair";
+    setHoverPoint({
+      lat: lat,
+      lon: lng,
+      value: val,
+      type: "Reconstructed " + selectedParam,
+      x: e.point.x,
+      y: e.point.y
+    });
+  }, [slice, domain, selectedParam]);
 
   const getDynamicColorExpression = (param) => {
     if (param === "salinity") {
@@ -636,18 +683,13 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
             </Source>
           )}
 
-          {geojsonData && (
-            <Source
-              id="ocean-data"
-              type="geojson"
-              data={geojsonData}
-              cluster={false}
-            >
-              <Layer {...unclusteredPointLayer} paint={{
-                ...unclusteredPointLayer.paint,
-                "circle-color": getDynamicColorExpression(selectedParam)
-              }} beforeId="esri-ocean-reference-layer" />
-            </Source>
+          {fieldImage && (
+            <FieldRaster
+              image={fieldImage}
+              domain={domain}
+              smooth={true}
+              beforeId="target-domain-line"
+            />
           )}
 
           {observations && dataSource === "demo" && (
@@ -742,7 +784,10 @@ export default function MapExplorer({ onSelectPoint, selectedPoint, currentView,
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 font-mono text-xs text-white">
               <span className="text-slate-400">Lat:</span><span>{hoverPoint.lat.toFixed(2)}°N</span>
               <span className="text-slate-400">Lon:</span><span>{hoverPoint.lon.toFixed(2)}°E</span>
-              <span className="text-slate-400">Value:</span><span className={hoverPoint.type === "DEMO OBSERVATION" ? "text-amber-300" : ""}>{hoverPoint.value.toFixed(2)}</span>
+              <span className="text-slate-400">Value:</span>
+              <span className={hoverPoint.type === "DEMO OBSERVATION" ? "text-amber-300" : "text-cyan-200"}>
+                {hoverPoint.value === null ? "—" : hoverPoint.value.toFixed(2)}
+              </span>
             </div>
           </div>
         )}

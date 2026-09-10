@@ -45,7 +45,9 @@ body {
 }
 
 .hud-panel {
-    background: rgba(2, 17, 36, 0.62);
+    /* Raised from 0.62: these float over the Esri ocean basemap, which is
+       pale, and at 0.62 the labels inside them were unreadable over land. */
+    background: rgba(2, 17, 36, 0.88);
     backdrop-filter: blur(22px) saturate(150%);
     -webkit-backdrop-filter: blur(22px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.09);
@@ -180,4 +182,38 @@ input[type="range"].ocean-range::-moz-range-thumb {
 }
 .boot-fade {
     animation: boot-fade 0.8s ease-out both;
+}
+
+/* Timeline scrubber. Unlike .ocean-range this leaves `background` alone: the
+   track is painted inline with the train/validation/test split bands, so a
+   gradient here would hide which split the date falls in. */
+input[type="range"].timeline-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    outline: none;
+    cursor: pointer;
+    opacity: 0.85;
+}
+input[type="range"].timeline-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid #00f2fe;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.7);
+    cursor: grab;
+}
+input[type="range"].timeline-range::-moz-range-thumb {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 2px solid #00f2fe;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.7);
+    cursor: grab;
 }

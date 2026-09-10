@@ -3,16 +3,14 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { OrbitControls, Stars } from "@react-three/drei";
 import * as THREE from "three";
 import { useStore, DEPTHS } from "@/state/store";
-import { fetchVolume, fetchSurface, fetchCurrents, fetchObservations } from "@/lib/api";
+import { fetchVolume, fetchSurface, fetchCurrents } from "@/lib/api";
 import VolumetricStack from "@/components/three/VolumetricStack";
 import CurrentParticles from "@/components/three/CurrentParticles";
-import ObservationMarkers from "@/components/three/ObservationMarkers";
 import IsoSurface from "@/components/three/IsoSurface";
 import SurfaceWater from "@/components/three/SurfaceWater";
 import StreamlineArrows from "@/components/three/StreamlineArrows";
 import SkyDome from "@/components/three/SkyDome";
 import CameraController from "@/components/three/CameraController";
-import ArgoTrail from "@/components/three/ArgoTrail";
 import { sunHeight, sunPosition } from "@/lib/timeOfDay";
 
 const LON_MIN = 45, LON_MAX = 105;
@@ -159,7 +157,6 @@ export default function OceanScene({ meta, selectedPoint }) {
   const [volume, setVolume] = useState(null);
   const [surface, setSurface] = useState(null);
   const [currents, setCurrents] = useState(null);
-  const [observations, setObservations] = useState([]);
   const controlsRef = useRef();
 
   useEffect(() => {
@@ -171,9 +168,6 @@ export default function OceanScene({ meta, selectedPoint }) {
   useEffect(() => {
     fetchCurrents({ day: state.day, depth: state.depth }).then(setCurrents).catch(() => {});
   }, [state.day, state.depth]);
-  useEffect(() => {
-    fetchObservations({ day: state.day }).then((r) => setObservations(r.observations || []));
-  }, [state.day]);
 
   useEffect(() => {
     if (!state.playing) return;
@@ -214,12 +208,6 @@ export default function OceanScene({ meta, selectedPoint }) {
         )}
         {state.showStreamlines && currents && (
           <StreamlineArrows currents={currents} state={state} />
-        )}
-        {state.showObservations && (
-          <>
-            <ObservationMarkers observations={observations} state={state} />
-            <ArgoTrail />
-          </>
         )}
         <SelectedPointColumn selectedPoint={selectedPoint} state={state} />
       </Suspense>
