@@ -3,7 +3,7 @@ import { AttributionControl, Layer, Map, Source } from "react-map-gl/maplibre";
 import { AlertTriangle, Grid3x3, Loader2, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import "maplibre-gl/dist/maplibre-gl.css";
 
-import { fieldBounds } from "../components/map/FieldRaster";
+import FieldRaster, { fieldBounds } from "../components/map/FieldRaster";
 import LayerRail from "../components/map/LayerRail";
 import Legend from "../components/map/Legend";
 import LocationPanel from "../components/map/LocationPanel";
@@ -123,8 +123,8 @@ export default function MapView({
   const image = useMemo(() => {
     if (!data?.field || !data?.range) return null;
     return paintFieldForMap(data.field, {
-      nLat: 101, // N_LAT
-      nLon: 241, // N_LON
+      nLat: data.nLat || 101,
+      nLon: data.nLon || 241,
       min: data.range.min,
       max: data.range.max,
       ramp: layer.ramp,
@@ -141,10 +141,19 @@ export default function MapView({
     return canvas.toDataURL();
   }, [image]);
 
+  const stride = Math.max(2, Math.round(8 / Math.pow(2, viewState.zoom - 4)));
   const arrows = useMemo(() => {
     if (!layer.vectors || !data?.u || !data?.v || !domain) return null;
-    return arrowsGeoJSON({ u: data.u, v: data.v }, { nLat: 101, nLon: 241, domain });
-  }, [layer, data, domain]);
+    return arrowsGeoJSON({
+      u: data.u,
+      v: data.v,
+      nLat: data.nLat || 101,
+      nLon: data.nLon || 241,
+      domain,
+      stride,
+      maxSpeed: data.range?.max,
+    });
+  }, [layer, data, domain, stride]);
 
   const select = useCallback(
     (lat, lon, pan = false) => {
@@ -234,23 +243,13 @@ export default function MapView({
             maxBounds={maxBounds}
           >
             {imageUrl && domain && (
-              <Source 
-                id="okeanos-field-src" 
-                type="image" 
-                url={imageUrl} 
-                coordinates={fieldBounds(domain)}
-              >
-                <Layer 
-                  id="okeanos-field" 
-                  type="raster" 
-                  beforeId="esri-ocean-reference-layer"
-                  paint={{
-                    "raster-opacity": 0.92,
-                    "raster-fade-duration": 0,
-                    "raster-resampling": "linear"
-                  }} 
-                />
-              </Source>
+              <FieldRaster
+                image={image}
+                domain={domain}
+                opacity={0.92}
+                smooth={true}
+                beforeId="esri-ocean-reference-layer"
+              />
             )}
 
             <Source id="domain-mask-src" type="geojson" data={MASK_GEOJSON}>
@@ -260,7 +259,7 @@ export default function MapView({
               <Layer {...OUTLINE_LAYER} />
             </Source>
 
-            {layer.vectors && (
+            {arrows && (
               <Source id="vector-arrows-src" type="geojson" data={arrows}>
                 <Layer {...ARROW_LAYER} />
               </Source>

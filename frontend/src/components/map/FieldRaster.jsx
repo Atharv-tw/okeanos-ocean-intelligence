@@ -55,12 +55,31 @@ export function fieldBounds(domain) {
 }
 
 function imageDataToDataURL(imageData) {
-  const canvas = document.createElement("canvas");
-  canvas.width = imageData.width;
-  canvas.height = imageData.height;
-  const ctx = canvas.getContext("2d");
-  ctx.putImageData(imageData, 0, 0);
-  return canvas.toDataURL();
+  // MapLibre's ImageSource sometimes ignores raster-resampling for URL updates.
+  // We can force a smooth appearance by scaling the canvas up 4x using the browser's native bilinear filtering.
+  const scale = 4;
+  
+  // 1. Draw raw pixels to an offscreen canvas of exact original size
+  const rawCanvas = document.createElement("canvas");
+  rawCanvas.width = imageData.width;
+  rawCanvas.height = imageData.height;
+  const rawCtx = rawCanvas.getContext("2d");
+  rawCtx.putImageData(imageData, 0, 0);
+
+  // 2. Draw scaled pixels to the output canvas
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = imageData.width * scale;
+  outCanvas.height = imageData.height * scale;
+  const outCtx = outCanvas.getContext("2d");
+  
+  // Enable image smoothing (which defaults to true, but we are explicit)
+  outCtx.imageSmoothingEnabled = true;
+  outCtx.imageSmoothingQuality = "high";
+  
+  // Draw the raw canvas onto the output canvas, stretching it
+  outCtx.drawImage(rawCanvas, 0, 0, outCanvas.width, outCanvas.height);
+  
+  return outCanvas.toDataURL();
 }
 
 export default function FieldRaster({ image, domain, opacity = 0.92, smooth = true, beforeId }) {
