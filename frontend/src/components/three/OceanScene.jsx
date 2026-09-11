@@ -208,9 +208,7 @@ export default function OceanScene({ meta, selectedPoint }) {
         {state.showCurrents && currents && (
           <CurrentParticles currents={currents} state={state} />
         )}
-        {state.showStreamlines && currents && (
-          <StreamlineArrows currents={currents} state={state} />
-        )}
+        {/* StreamlineArrows (cones) removed per user request */}
         <SelectedPointColumn selectedPoint={selectedPoint} state={state} />
       </Suspense>
 
