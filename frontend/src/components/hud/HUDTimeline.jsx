@@ -9,13 +9,13 @@ export default function HUDTimeline({ meta }) {
   return (
     <div
       data-testid="hud-timeline"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex items-center gap-4 rounded-xl border border-white/10 bg-slate-950/90 p-3 shadow-2xl backdrop-blur-xl"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex items-center gap-5 hud-panel-floating px-6 py-2.5"
     >
-      <div className="flex gap-1 border-r border-white/10 pr-4">
+      <div className="flex items-center gap-2 border-r border-white/10 pr-5">
         <button
           data-testid="btn-prev"
           onClick={() => dispatch({ type: "STEP_DAY", delta: -1 })}
-          className="rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white transition"
+          className="hud-btn p-2 rounded-full flex items-center justify-center"
           aria-label="Previous day"
         >
           <SkipBack className="h-4 w-4" />
@@ -23,15 +23,15 @@ export default function HUDTimeline({ meta }) {
         <button
           data-testid="btn-play"
           onClick={() => dispatch({ type: "SET", payload: { playing: !state.playing } })}
-          className="rounded p-2 text-cyan-400 hover:bg-cyan-900/30 transition"
+          className={`hud-btn p-2.5 rounded-full flex items-center justify-center transition-all ${state.playing ? "active scale-110" : ""}`}
           aria-label={state.playing ? "Pause" : "Play"}
         >
-          {state.playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current" />}
+          {state.playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current ml-0.5" />}
         </button>
         <button
           data-testid="btn-next"
           onClick={() => dispatch({ type: "STEP_DAY", delta: 1 })}
-          className="rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white transition"
+          className="hud-btn p-2 rounded-full flex items-center justify-center"
           aria-label="Next day"
         >
           <SkipForward className="h-4 w-4" />

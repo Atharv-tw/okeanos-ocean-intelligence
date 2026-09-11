@@ -109,7 +109,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     );
     uniforms.uOverlay.value = state.showSurface ? 0.85 : 0.0;
 
-    // Displace vertices (fluid waves)
+    // Displace vertices (fluid waves) - Reverted to smooth, realistic levels
     const pos = meshRef.current.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
