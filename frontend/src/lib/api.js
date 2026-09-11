@@ -141,7 +141,7 @@ export async function fetchVolume({ day, dataset = "ai" }) {
   const endpoint = dataset === "glorys_reference" ? `/reference/${dateStr}/0` : `/volume/${dateStr}`;
   // Note: if user asks for glorys reference volume, our backend currently only has /reference/date/depth.
   // The current UI uses /volume/{day} predominantly.
-  const url = `${ROOT_BASE}/volume/${dateStr}`;
+  const url = `${ROOT_BASE}${endpoint}`;
   
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Failed to fetch volume from ${url}`);
@@ -150,17 +150,22 @@ export async function fetchVolume({ day, dataset = "ai" }) {
   
   const nz = DEPTH_LEVELS.length;
   const expectedBytes = nz * GRID_NX * GRID_NY * 2;
-  if (buffer.byteLength !== expectedBytes) {
-    throw new Error(`Invalid volume payload length. Expected ${expectedBytes} but got ${buffer.byteLength}`);
+  const singleSliceBytes = GRID_NX * GRID_NY * 2;
+  
+  if (buffer.byteLength !== expectedBytes && buffer.byteLength !== singleSliceBytes) {
+    throw new Error(`Invalid volume payload length. Expected ${expectedBytes} or ${singleSliceBytes} but got ${buffer.byteLength}`);
   }
 
   const uint16 = new Uint16Array(buffer);
   const slices = [];
   const pointsPerSlice = GRID_NX * GRID_NY;
   
+  const isSingleSlice = buffer.byteLength === singleSliceBytes;
+  
   for (let d = 0; d < nz; d++) {
     const data = [];
-    const offset = d * pointsPerSlice;
+    // If it's a single slice (like GLORYS fallback), just reuse offset 0
+    const offset = isSingleSlice ? 0 : d * pointsPerSlice;
     for (let j = 0; j < GRID_NY; j++) {
       const row = [];
       for (let i = 0; i < GRID_NX; i++) {
@@ -218,8 +223,12 @@ export async function fetchObservationProfile({ id, day }) {
   });
 }
 
-export async function fetchValidation({ day }) {
-  return fetchJson(`${ROOT_BASE}/validation`);
+export async function fetchValidation({ day, lat, lon }) {
+  let url = `${ROOT_BASE}/validation`;
+  if (lat != null && lon != null) {
+    url += `?lat=${lat}&lon=${lon}`;
+  }
+  return fetchJson(url);
 }
 
 /**

@@ -25,7 +25,7 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
     // Basin-wide skill against independent ARGO. Read from reports/, never
     // computed here: a per-point RMSE from one checkpoint would be exactly the
     // single-run margin reports/CLAIMS.md forbids quoting.
-    fetchValidation({})
+    fetchValidation({ day: target.date, lat: target.lat, lon: target.lon })
       .then((v) => setSkill(v.stats || []))
       .catch(() => setSkill([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps

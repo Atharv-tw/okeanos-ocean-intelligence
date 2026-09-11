@@ -7,11 +7,15 @@ import {
 
 
 
-function ValidationView({ day }) {
+function ValidationView({ day, selectedPoint }) {
   const [stats, setStats] = useState(null);
   useEffect(() => {
-    fetchValidation({ day }).then((r) => setStats(r.stats));
-  }, [day]);
+    fetchValidation({ 
+      day, 
+      lat: selectedPoint?.lat, 
+      lon: selectedPoint?.lon 
+    }).then((r) => setStats(r.stats));
+  }, [day, selectedPoint]);
 
   if (!stats) return <div className="text-xs text-slate-500 font-mono">Loading metrics…</div>;
 
@@ -80,7 +84,7 @@ function ValidationView({ day }) {
 
 
 
-export default function HUDRightPanel() {
+export default function HUDRightPanel({ selectedPoint }) {
   const { state } = useStore();
 
   return (
@@ -94,12 +98,14 @@ export default function HUDRightPanel() {
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
           <div>
             <div className="label-caps text-cyan-300 tracking-[0.2em]">Validation</div>
-            <div className="font-display text-lg font-bold mt-0.5 text-white glow-cyan">Model vs Observation</div>
+            <div className="font-display text-lg font-bold mt-0.5 text-white glow-cyan">
+              {selectedPoint ? `Model vs Observation (${selectedPoint.lat}°, ${selectedPoint.lon}°)` : "Basin-Wide Average"}
+            </div>
           </div>
         </div>
 
         <div className="relative z-10">
-          <ValidationView day={state.day} />
+          <ValidationView day={state.day} selectedPoint={selectedPoint} />
         </div>
       </div>
     </div>

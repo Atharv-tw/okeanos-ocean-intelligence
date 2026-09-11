@@ -42,7 +42,10 @@ export default function MapSidebar({
     fetchApi.fetchTemperatureProfile(selectedPoint)
       .then((payload) => {
         if (!active) return;
-        setProfile(payload.profile.map((row) => ({ depth: row.depth_m, temperature: row.temp_c })));
+        setProfile(payload.profile.map((row) => ({ 
+          depth: row.depth ?? row.depth_m, 
+          temperature: row.ai ?? row.temp_c ?? row.temperature 
+        })));
       })
       .catch((error) => active && setProfileError(error.message))
       .finally(() => active && setLoadingProfile(false));
