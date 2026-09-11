@@ -176,7 +176,8 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
           // Base blue water
           vec3 base = uBaseColor;
 
-          // Overlay: SST tint blended in with smooth radial fade
+          // Overlay: SST tint blended in with smooth radial fade (Removed per user request)
+          /* 
           float insideX = 1.0 - smoothstep(0.9, 1.0, abs(dataUv.x - 0.5) * 2.0);
           float insideY = 1.0 - smoothstep(0.9, 1.0, abs(dataUv.y - 0.5) * 2.0);
           float inside = insideX * insideY;
@@ -184,6 +185,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
             vec3 sst = texture2D(uDataMap, clamp(dataUv, 0.0, 1.0)).rgb;
             base = mix(base, sst, inside * uOverlay);
           }
+          */
 
           // Specular highlight from physical normals
           float spec = pow(max(dot(reflect(-sunDir, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 32.0);
