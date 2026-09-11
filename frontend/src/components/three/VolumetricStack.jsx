@@ -80,11 +80,30 @@ export default function VolumetricStack({ volume, state }) {
     return out;
   }, [volume]);
 
+  // Generate the detailed heatmaps for each layer
   const textures = useMemo(
     () =>
-      layers.map((l) =>
-        buildTexture(l.grid, l.nx, l.ny, palette, state.colorMin, state.colorMax, state.logScale),
-      ),
+      layers.map((l) => {
+        let sliceMin = Infinity;
+        let sliceMax = -Infinity;
+        for (let j = 0; j < l.ny; j++) {
+          for (let i = 0; i < l.nx; i++) {
+            const v = l.grid[j][i];
+            if (v !== null && !isNaN(v) && v > -10 && v < 50) {
+              if (v < sliceMin) sliceMin = v;
+              if (v > sliceMax) sliceMax = v;
+            }
+          }
+        }
+        if (sliceMin === Infinity) {
+          sliceMin = state.colorMin;
+          sliceMax = state.colorMax;
+        }
+        if (sliceMin === sliceMax) {
+          sliceMax += 0.1;
+        }
+        return buildTexture(l.grid, l.nx, l.ny, palette, sliceMin, sliceMax, state.logScale);
+      }),
     [layers, palette, state.colorMin, state.colorMax, state.logScale],
   );
 
@@ -92,7 +111,6 @@ export default function VolumetricStack({ volume, state }) {
   const height = Math.abs(WORLD.z1 - WORLD.z0);
   const vex = (state.verticalExaggeration / 1000) * 8;
 
-  // Reusable displaced geometries (memoized per seed).
   const geometries = useMemo(
     () => layers.map((l) => makeDisplacedPlane(width, height, 40, 24, l.seed, 0.35)),
     [layers, width, height],
@@ -100,18 +118,47 @@ export default function VolumetricStack({ volume, state }) {
 
   return (
     <group>
-      {/* 
-        Horizontal data slices have been completely removed. 
-        They were rendering as weird floating light-blue squares 
-        since we removed the temperature data textures.
-      */}
-      <VerticalWall volume={volume} state={state} face="north" />
-      <VerticalWall volume={volume} state={state} face="east" />
+      {layers.map((l, idx) => {
+        if (l.depth < 1) return null; // Hide 0m layer to avoid clipping the surface
+
+        const closestDist = Math.abs(l.depth - state.depth);
+        const focus = Math.exp(-(closestDist * closestDist) / 400);
+        // Extremely low base opacity for the hologram look, increasing slightly near the focal depth
+        const base = 0.05 + state.opacity * 0.05;
+        const alpha = Math.min(0.4, base + focus * (state.opacity * 0.3));
+        const y = -l.depth * vex;
+
+        return (
+          <mesh
+            key={l.keyId}
+            geometry={geometries[idx]}
+            position={[WORLD.x1 / 2, y, WORLD.z1 / 2]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            renderOrder={1000 - Math.round(l.depth)}
+          >
+            <meshBasicMaterial
+              map={textures[idx]}
+              transparent
+              opacity={alpha}
+              depthWrite={false}
+              blending={THREE.AdditiveBlending} // This makes it glow like a hologram
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
+        );
+      })}
+
+      <VerticalWall state={state} face="north" />
+      <VerticalWall state={state} face="south" />
+      <VerticalWall state={state} face="east" />
+      <VerticalWall state={state} face="west" />
     </group>
   );
 }
 
-function VerticalWall({ volume, state, face }) {
+// Glowing outer boundaries for the hologram tank
+function VerticalWall({ state, face }) {
   const width = WORLD.x1 - WORLD.x0;
   const depthSpan = 1000 * (state.verticalExaggeration / 1000) * 8;
 
@@ -120,7 +167,7 @@ function VerticalWall({ volume, state, face }) {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.AdditiveBlending, // Glowing walls
       vertexShader: `
         varying vec2 vUv;
         void main() {
@@ -131,11 +178,15 @@ function VerticalWall({ volume, state, face }) {
       fragmentShader: `
         varying vec2 vUv;
         void main() {
-          vec3 topCol = vec3(0.078, 0.415, 0.647); // #146aa5
-          vec3 botCol = vec3(0.007, 0.027, 0.101); // #02071a
-          // vUv.y goes from 0 (bottom) to 1 (top)
+          vec3 topCol = vec3(0.0, 0.4, 0.8); // Electric blue top
+          vec3 botCol = vec3(0.0, 0.05, 0.2); // Darker blue bottom
           vec3 col = mix(botCol, topCol, vUv.y);
-          gl_FragColor = vec4(col, 0.35); // 0.35 opacity
+          // Very faint glowing edges
+          float edgeX = smoothstep(0.0, 0.02, vUv.x) * smoothstep(1.0, 0.98, vUv.x);
+          float edgeY = smoothstep(0.0, 0.02, vUv.y) * smoothstep(1.0, 0.98, vUv.y);
+          float edge = 1.0 - (edgeX * edgeY);
+          
+          gl_FragColor = vec4(col + edge * 0.1, 0.15); // Glassy 0.15 opacity
         }
       `
     });
@@ -145,6 +196,22 @@ function VerticalWall({ volume, state, face }) {
     return (
       <mesh position={[WORLD.x1 / 2, -depthSpan / 2, WORLD.z1]}>
         <planeGeometry args={[width, depthSpan, 1, 1]} />
+        <primitive object={material} attach="material" />
+      </mesh>
+    );
+  }
+  if (face === "south") {
+    return (
+      <mesh position={[WORLD.x1 / 2, -depthSpan / 2, WORLD.z0]} rotation={[0, Math.PI, 0]}>
+        <planeGeometry args={[width, depthSpan, 1, 1]} />
+        <primitive object={material} attach="material" />
+      </mesh>
+    );
+  }
+  if (face === "west") {
+    return (
+      <mesh position={[WORLD.x0, -depthSpan / 2, WORLD.z1 / 2]} rotation={[0, Math.PI / 2, 0]}>
+        <planeGeometry args={[Math.abs(WORLD.z1), depthSpan, 1, 1]} />
         <primitive object={material} attach="material" />
       </mesh>
     );

@@ -88,15 +88,10 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     uDataW: { value: dataW },
     uDataH: { value: dataH },
     uOverlay: { value: state.showSurface ? 0.85 : 0.0 },
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), []);
-
-  // Update uniforms when data/state change
-  useMemo(() => {
-    uniforms.uDataMap.value = dataTex;
-  }, [dataTex, uniforms]);
+  }), [dataTex, waterNormals, planeW, planeH, dataW, dataH, state.showSurface]);
 
   useFrame((s) => {
+    if (!matRef.current) return;
     if (!meshRef.current) return;
     const t = s.clock.elapsedTime;
     uniforms.uTime.value = t;
