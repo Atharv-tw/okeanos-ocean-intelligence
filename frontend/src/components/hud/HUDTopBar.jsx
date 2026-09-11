@@ -36,25 +36,23 @@ export default function HUDTopBar({ meta, onViewChange }) {
   return (
     <div
       data-testid="hud-topbar"
-      className="fixed top-0 left-0 right-0 p-5 flex justify-between items-start z-50 pointer-events-none"
+      className="fixed top-6 left-6 right-6 flex justify-between items-start z-50 pointer-events-none"
     >
-      <div className="pointer-events-auto flex items-center gap-4 hud-panel px-4 py-2.5">
-        <div className="w-2 h-2 rounded-full bg-cyan-400 pulse-ring" />
+      <div className="pointer-events-auto flex items-center gap-4 hud-panel-floating px-6 py-3">
+        <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 pulse-ring" />
         <div>
-          <div className="label-caps text-cyan-300/90">INCOIS · NIO</div>
-          <div className="font-mono text-[10px] text-slate-400 mt-0.5">
+          <div className="label-caps text-cyan-300 tracking-[0.25em]">INCOIS · NIO</div>
+          <div className="font-mono text-[9px] text-slate-400/80 mt-0.5 uppercase">
             {region ? `${region.name} · ${region.lat[0]}–${region.lat[1]}°N · ${region.lon[0]}–${region.lon[1]}°E` : ""}
           </div>
         </div>
       </div>
 
-
-
-      <div className="pointer-events-auto flex items-center gap-2">
+      <div className="pointer-events-auto flex items-center gap-2 hud-panel-floating px-4 py-2.5">
         <button
           data-testid="btn-2d-map"
           onClick={() => onViewChange && onViewChange("map")}
-          className="hud-btn px-3 py-2 rounded-md text-[10px] uppercase tracking-widest font-bold"
+          className="hud-btn px-4 py-2 rounded-full text-[10px] uppercase tracking-widest font-bold"
           title="Return to 2D map"
         >
           2D Map
@@ -62,16 +60,18 @@ export default function HUDTopBar({ meta, onViewChange }) {
 
         <button
           onClick={() => onViewChange && onViewChange("cuboid")}
-          className="hud-btn px-3 py-2 rounded-md text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10"
+          className="hud-btn px-4 py-2 rounded-full text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10"
           title="Analyze depth profile in 3D Explorer"
         >
           3D Explorer
         </button>
 
+        <div className="w-px h-6 bg-white/10 mx-2" />
+
         {/* Time of day chip */}
         <div
           data-testid="time-of-day"
-          className="hud-panel px-3 py-2 flex items-center gap-2"
+          className="px-3 py-1 flex items-center gap-2.5"
           title={`Timeline day ${state.day + 1}/30`}
         >
           <div
@@ -85,27 +85,28 @@ export default function HUDTopBar({ meta, onViewChange }) {
               boxShadow: `0 0 12px ${sun > 0.5 ? "#ffd05b" : sun > 0.2 ? "#ff6a3a" : "#7f97b8"}`,
             }}
           />
-          <div className="text-[10px] font-mono font-bold text-slate-200 uppercase">{label}</div>
+          <div className="text-[10px] font-mono font-bold text-slate-200 uppercase tracking-widest">{label}</div>
         </div>
 
         <select
           data-testid="region-select"
           value={state.selectedRegion}
           onChange={(e) => dispatch({ type: "SET_REGION", regionId: e.target.value })}
-          className="hud-panel bg-transparent text-slate-200 text-xs px-3 py-2 outline-none cursor-pointer"
-          style={{ background: "rgba(2,17,36,0.62)" }}
+          className="bg-transparent text-cyan-200 font-bold font-mono text-[10px] tracking-wider uppercase px-2 py-1 outline-none cursor-pointer hover:text-cyan-100 transition-colors"
         >
           {(meta?.regions || []).map((r) => (
-            <option key={r.id} value={r.id} style={{ background: "#021124" }}>
+            <option key={r.id} value={r.id} style={{ background: "#021124", color: "#f8fafc" }}>
               {r.name}
             </option>
           ))}
         </select>
 
+        <div className="w-px h-6 bg-white/10 mx-2" />
+
         <button
           data-testid="btn-snapshot"
           onClick={onSnapshot}
-          className="hud-btn px-3 py-2 rounded-md text-[10px] uppercase tracking-widest font-bold"
+          className="hud-btn px-4 py-2 rounded-full text-[10px] uppercase tracking-widest font-bold"
           title="Download PNG snapshot"
         >
           Snapshot
@@ -114,7 +115,7 @@ export default function HUDTopBar({ meta, onViewChange }) {
         <button
           data-testid="toggle-simple-mode"
           onClick={() => dispatch({ type: "SET", payload: { simpleMode: !state.simpleMode } })}
-          className={`hud-btn px-3 py-2 rounded-md text-[10px] uppercase tracking-widest font-bold ${state.simpleMode ? "active" : ""}`}
+          className={`hud-btn px-4 py-2 rounded-full text-[10px] uppercase tracking-widest font-bold ${state.simpleMode ? "active" : ""}`}
         >
           {state.simpleMode ? "Advanced" : "Simple"}
         </button>
