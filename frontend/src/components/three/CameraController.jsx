@@ -15,6 +15,7 @@ export default function CameraController({ controlsRef, meta }) {
   const { camera } = useThree();
   const { state } = useStore();
   const lastKey = useRef(-1);
+  const lastSelectedPointKey = useRef(null);
 
   // Region fly-to
   useEffect(() => {
@@ -86,13 +87,22 @@ export default function CameraController({ controlsRef, meta }) {
   useEffect(() => {
     if (!meta || !meta.selectedPoint || !controlsRef.current) return;
     const pt = meta.selectedPoint;
+
+    // Stop infinite loop: only run if it's a new point
+    const ptKey = `${pt.lat},${pt.lon}`;
+    if (lastSelectedPointKey.current === ptKey) return;
+    lastSelectedPointKey.current = ptKey;
+
     const x = WORLD.lonToX(pt.lon);
     const z = WORLD.latToZ(pt.lat);
+    
+    // Calculate actual depth to fly to
+    const targetY = -state.depth * (state.verticalExaggeration / 1000) * 8;
     
     // Animate to point
     const t1 = gsap.to(controlsRef.current.target, {
       x,
-      y: -2, // look at near surface
+      y: targetY,
       z,
       duration: 2.0,
       ease: "power3.inOut",
@@ -102,7 +112,7 @@ export default function CameraController({ controlsRef, meta }) {
     // Zoom camera in closely
     const t2 = gsap.to(camera.position, {
       x: x + 4,
-      y: 4,
+      y: targetY + 6,
       z: z + 4,
       duration: 2.0,
       ease: "power3.inOut",
@@ -112,7 +122,7 @@ export default function CameraController({ controlsRef, meta }) {
       t1.kill();
       t2.kill();
     };
-  }, [meta, camera, controlsRef]);
+  }, [meta, camera, controlsRef, state.depth, state.verticalExaggeration]);
 
   return null;
 }
