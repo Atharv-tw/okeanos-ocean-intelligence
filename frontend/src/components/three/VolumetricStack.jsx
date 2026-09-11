@@ -101,9 +101,6 @@ export default function VolumetricStack({ volume, state }) {
   return (
     <group>
       {layers.map((l, idx) => {
-        // Hide the 0m map slice on the very top of the cube so it doesn't conflict with the water surface
-        if (l.depth < 1) return null;
-
         const closestDist = Math.abs(l.depth - state.depth);
         const focus = Math.exp(-(closestDist * closestDist) / 400);
         // Focused layer solid & readable, others translucent haze

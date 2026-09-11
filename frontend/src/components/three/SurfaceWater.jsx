@@ -63,8 +63,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
   const waterNormals = useLoader(THREE.TextureLoader, WATER_NORMALS_URL);
   useMemo(() => {
     waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
-    // Lowered repeat from (28, 14) to (4, 2) to make the normal map texture HUGE (zoomed-in slice look)
-    waterNormals.repeat.set(4, 2);
+    waterNormals.repeat.set(28, 14);
     return null;
   }, [waterNormals]);
 
@@ -176,8 +175,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
           // Base blue water
           vec3 base = uBaseColor;
 
-          // Overlay: SST tint blended in with smooth radial fade (Removed per user request)
-          /* 
+          // Overlay: SST tint blended in with smooth radial fade
           float insideX = 1.0 - smoothstep(0.9, 1.0, abs(dataUv.x - 0.5) * 2.0);
           float insideY = 1.0 - smoothstep(0.9, 1.0, abs(dataUv.y - 0.5) * 2.0);
           float inside = insideX * insideY;
@@ -185,7 +183,6 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
             vec3 sst = texture2D(uDataMap, clamp(dataUv, 0.0, 1.0)).rgb;
             base = mix(base, sst, inside * uOverlay);
           }
-          */
 
           // Specular highlight from physical normals
           float spec = pow(max(dot(reflect(-sunDir, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 32.0);

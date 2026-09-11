@@ -7,6 +7,7 @@ import { fetchVolume, fetchSurface, fetchCurrents } from "@/lib/api";
 import VolumetricStack from "@/components/three/VolumetricStack";
 import CurrentParticles from "@/components/three/CurrentParticles";
 import IsoSurface from "@/components/three/IsoSurface";
+import SurfaceWater from "@/components/three/SurfaceWater";
 import StreamlineArrows from "@/components/three/StreamlineArrows";
 import SkyDome from "@/components/three/SkyDome";
 import CameraController from "@/components/three/CameraController";
@@ -156,12 +157,16 @@ function SelectedPointColumn({ selectedPoint, state }) {
 export default function OceanScene({ meta, selectedPoint }) {
   const { state, dispatch } = useStore();
   const [volume, setVolume] = useState(null);
+  const [surface, setSurface] = useState(null);
   const [currents, setCurrents] = useState(null);
   const controlsRef = useRef();
 
   useEffect(() => {
     fetchVolume({ day: state.day, dataset: state.dataset }).then(setVolume).catch(() => {});
   }, [state.day, state.dataset]);
+  useEffect(() => {
+    fetchSurface({ variable: state.surfaceVar, day: state.day }).then(setSurface).catch(() => {});
+  }, [state.day, state.surfaceVar]);
   useEffect(() => {
     fetchCurrents({ day: state.day, depth: state.depth }).then(setCurrents).catch(() => {});
   }, [state.day, state.depth]);
@@ -191,6 +196,9 @@ export default function OceanScene({ meta, selectedPoint }) {
       )}
 
       <Suspense fallback={null}>
+        {state.showSurface && surface && (
+          <SurfaceWater surface={surface} state={state} day={state.day} />
+        )}
         {state.showSlices && volume && (
           <VolumetricStack volume={volume} state={state} />
         )}
