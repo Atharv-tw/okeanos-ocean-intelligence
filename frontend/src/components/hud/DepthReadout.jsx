@@ -14,27 +14,29 @@ export default function DepthReadout() {
   return (
     <div
       data-testid="depth-readout"
-      className="fixed left-1/2 -translate-x-1/2 top-24 z-30 pointer-events-none hud-panel px-6 py-2.5"
+      className="fixed left-1/2 -translate-x-1/2 top-28 z-30 pointer-events-none hud-panel-floating px-8 py-3 flex items-center gap-8"
     >
-      <div className="flex items-center gap-6">
-        <div>
-          <div className="label-caps">Depth</div>
-          <div className="font-display text-2xl font-black glow-cyan" style={{ color: "#00f0ff" }}>
-            {state.depth} m
-          </div>
+      <div className="flex items-baseline gap-2">
+        <div className="font-display text-4xl font-black glow-cyan tracking-tight" style={{ color: "#00f0ff" }}>
+          {state.depth}
         </div>
-        <div className="w-px h-8 bg-white/10" />
-        <div>
-          <div className="label-caps">Zone</div>
-          <div className="text-sm font-bold" style={{ color: zone.color }}>
-            {zone.label}
-          </div>
+        <div className="text-cyan-400/60 font-bold text-sm">m</div>
+      </div>
+      
+      <div className="w-px h-10 bg-white/10" />
+      
+      <div className="flex flex-col justify-center">
+        <div className="label-caps mb-0.5">Ocean Zone</div>
+        <div className="text-sm font-bold tracking-wide" style={{ color: zone.color, textShadow: `0 0 10px ${zone.color}66` }}>
+          {zone.label}
         </div>
-        <div className="w-px h-8 bg-white/10" />
-        <div>
-          <div className="label-caps">Scroll to dive</div>
-          <div className="font-mono text-[10px] text-slate-400">↕ or use depth rail</div>
-        </div>
+      </div>
+      
+      <div className="w-px h-10 bg-white/10" />
+      
+      <div className="flex flex-col justify-center items-center opacity-70">
+        <div className="label-caps mb-0.5">Scroll to dive</div>
+        <div className="font-mono text-xs text-slate-400">↕</div>
       </div>
     </div>
   );

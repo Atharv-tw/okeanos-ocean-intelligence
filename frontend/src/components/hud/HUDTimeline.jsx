@@ -1,4 +1,5 @@
 import { useStore } from "@/state/store";
+import { Play, Pause, SkipBack, SkipForward } from "lucide-react";
 
 export default function HUDTimeline({ meta }) {
   const { state, dispatch } = useStore();
@@ -8,57 +9,49 @@ export default function HUDTimeline({ meta }) {
   return (
     <div
       data-testid="hud-timeline"
-      className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[92vw] max-w-5xl z-50 pointer-events-auto hud-panel px-5 py-3"
+      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex items-center gap-5 hud-panel-floating px-6 py-2.5"
     >
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 border-r border-white/10 pr-5">
         <button
           data-testid="btn-prev"
           onClick={() => dispatch({ type: "STEP_DAY", delta: -1 })}
-          className="hud-btn w-9 h-9 rounded-full flex items-center justify-center"
+          className="hud-btn p-2 rounded-full flex items-center justify-center"
           aria-label="Previous day"
         >
-          ◀
+          <SkipBack className="h-4 w-4" />
         </button>
         <button
           data-testid="btn-play"
           onClick={() => dispatch({ type: "SET", payload: { playing: !state.playing } })}
-          className={`hud-btn w-11 h-11 rounded-full flex items-center justify-center text-lg ${state.playing ? "active" : ""}`}
+          className={`hud-btn p-2.5 rounded-full flex items-center justify-center transition-all ${state.playing ? "active scale-110" : ""}`}
           aria-label={state.playing ? "Pause" : "Play"}
         >
-          {state.playing ? "❚❚" : "▶"}
+          {state.playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current ml-0.5" />}
         </button>
         <button
           data-testid="btn-next"
           onClick={() => dispatch({ type: "STEP_DAY", delta: 1 })}
-          className="hud-btn w-9 h-9 rounded-full flex items-center justify-center"
+          className="hud-btn p-2 rounded-full flex items-center justify-center"
           aria-label="Next day"
         >
-          ▶
+          <SkipForward className="h-4 w-4" />
         </button>
+      </div>
 
-        <div className="flex-1 relative">
-          <input
-            data-testid="timeline-slider"
-            type="range"
-            min="0"
-            max={Math.max(0, steps.length - 1)}
-            value={state.day}
-            onChange={(e) => dispatch({ type: "SET", payload: { day: +e.target.value } })}
-            className="ocean-range w-full"
-          />
-          <div className="flex justify-between mt-2 text-[9px] font-mono text-slate-500">
-            <span>{steps[0]}</span>
-            <span>{steps[Math.floor(steps.length / 2)]}</span>
-            <span>{steps[steps.length - 1]}</span>
-          </div>
+      <div className="flex flex-col gap-2 w-64 pr-2">
+        <div className="flex justify-between items-center">
+          <label className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Timeline</label>
+          <span className="text-xs font-mono text-cyan-300 font-bold">{currentDate}</span>
         </div>
-
-        <div className="min-w-[130px] text-right">
-          <div className="label-caps">Observation Date</div>
-          <div className="font-display text-lg font-bold text-cyan-300">
-            {currentDate}
-          </div>
-        </div>
+        <input
+          data-testid="timeline-slider"
+          type="range"
+          min="0"
+          max={Math.max(0, steps.length - 1)}
+          value={state.day}
+          onChange={(e) => dispatch({ type: "SET", payload: { day: +e.target.value } })}
+          className="ocean-range w-full"
+        />
       </div>
     </div>
   );

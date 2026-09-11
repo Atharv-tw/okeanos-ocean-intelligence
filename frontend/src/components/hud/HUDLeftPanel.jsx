@@ -1,34 +1,11 @@
 import { useStore } from "@/state/store";
 
-const SURFACE_VARS = [
-  { id: "sst", label: "Sea Surface Temperature", unit: "°C" },
-];
-
 const DATASETS = [
   { id: "ai_reconstruction", label: "AI Reconstruction", accent: "#00f0ff" },
   { id: "glorys_reference", label: "GLORYS Reference", accent: "#ffb800" },
   { id: "satellite_input", label: "Satellite Input", accent: "#ff2e93" },
 ];
 
-const PALETTES = ["thermal", "viridis", "cividis"];
-
-function Toggle({ testid, label, value, onChange }) {
-  return (
-    <button
-      data-testid={testid}
-      onClick={() => onChange(!value)}
-      className={`hud-btn w-full flex items-center justify-between px-3 py-2 rounded-md text-[11px] uppercase tracking-widest font-bold ${value ? "active" : ""}`}
-    >
-      <span>{label}</span>
-      <span className="w-6 h-3 rounded-full border border-current relative">
-        <span
-          className="absolute top-0.5 w-2 h-2 rounded-full bg-current transition-all"
-          style={{ left: value ? "12px" : "2px" }}
-        />
-      </span>
-    </button>
-  );
-}
 
 export default function HUDLeftPanel() {
   const { state, dispatch } = useStore();
@@ -36,53 +13,41 @@ export default function HUDLeftPanel() {
   return (
     <div
       data-testid="hud-left"
-      className="fixed left-5 top-24 bottom-28 w-[300px] z-40 flex flex-col gap-4 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="fixed left-6 top-36 bottom-28 w-[280px] z-40 flex flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
     >
-      {/* Environment Status (Added for polish) */}
-      <div className="hud-panel p-3">
-        <div className="label-caps mb-2 text-cyan-300/80">Environment Status</div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <div className="text-[10px] text-slate-400 mb-0.5">Active Depth</div>
-            <div className="font-mono text-cyan-400 text-base">{state.depth}m</div>
+      {/* Environment Status */}
+      <div className="hud-panel p-5 relative overflow-hidden shrink-0">
+        <div className="absolute top-0 right-0 w-24 h-24 bg-cyan-500/10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none" />
+        <div className="flex items-center gap-2 mb-3">
+          <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
+          <div className="label-caps text-cyan-300">Environment Status</div>
+        </div>
+        <div className="grid grid-cols-2 gap-4 mt-2">
+          <div className="bg-white/[0.02] border border-white/5 rounded-lg p-3">
+            <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-1 font-bold">Active Depth</div>
+            <div className="font-mono text-cyan-400 text-lg glow-cyan">{state.depth}<span className="text-[10px] text-cyan-500/50 ml-1">m</span></div>
           </div>
-          <div>
-            <div className="text-[10px] text-slate-400 mb-0.5">Z-Scale</div>
-            <div className="font-mono text-slate-200 text-base">{state.verticalExaggeration}×</div>
+          <div className="bg-white/[0.02] border border-white/5 rounded-lg p-3">
+            <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-1 font-bold">Z-Scale</div>
+            <div className="font-mono text-slate-200 text-lg">{state.verticalExaggeration}<span className="text-[10px] text-slate-500 ml-1">×</span></div>
           </div>
         </div>
       </div>
 
-      {/* Surface variable */}
-      <div className="hud-panel p-3">
-        <div className="label-caps mb-3">Surface Variable</div>
-        <div className="grid grid-cols-2 gap-1.5">
-          {SURFACE_VARS.map((v) => (
-            <button
-              key={v.id}
-              data-testid={`svar-${v.id}`}
-              onClick={() => dispatch({ type: "SET", payload: { surfaceVar: v.id } })}
-              className={`hud-btn px-2 py-2 rounded-md text-[9px] uppercase tracking-wider font-bold ${state.surfaceVar === v.id ? "active" : ""}`}
-              title={v.label}
-            >
-              {v.id.toUpperCase()}
-            </button>
-          ))}
-        </div>
-        <div className="mt-2 text-[10px] font-mono text-slate-500">
-          {SURFACE_VARS.find((v) => v.id === state.surfaceVar)?.label}
-        </div>
-      </div>
 
 
       {/* Rendering */}
-      <div className="hud-panel p-3">
-        <div className="label-caps mb-3">Rendering</div>
-        <div className="space-y-3">
-          <div>
-            <div className="flex justify-between text-[10px] text-slate-400 mb-1.5">
-              <span>Opacity</span>
-              <span className="data-value">{(state.opacity * 100).toFixed(0)}%</span>
+      <div className="hud-panel p-5 shrink-0">
+        <div className="flex items-center gap-2 mb-4">
+          <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
+          <div className="label-caps text-cyan-300">Rendering Controls</div>
+        </div>
+        
+        <div className="space-y-5">
+          <div className="group">
+            <div className="flex justify-between items-center text-[10px] text-slate-400 mb-2 transition-colors group-hover:text-cyan-200">
+              <span className="uppercase tracking-widest font-bold">Opacity</span>
+              <span className="data-value px-2 py-0.5 rounded bg-white/5 border border-white/10">{(state.opacity * 100).toFixed(0)}%</span>
             </div>
             <input
               data-testid="slider-opacity"
@@ -90,13 +55,14 @@ export default function HUDLeftPanel() {
               min="0.1" max="1" step="0.05"
               value={state.opacity}
               onChange={(e) => dispatch({ type: "SET", payload: { opacity: +e.target.value } })}
-              className="ocean-range"
+              className="ocean-range w-full"
             />
           </div>
-          <div>
-            <div className="flex justify-between text-[10px] text-slate-400 mb-1.5">
-              <span>Vertical Exaggeration</span>
-              <span className="data-value">{state.verticalExaggeration}×</span>
+          
+          <div className="group">
+            <div className="flex justify-between items-center text-[10px] text-slate-400 mb-2 transition-colors group-hover:text-cyan-200">
+              <span className="uppercase tracking-widest font-bold">Vertical Exaggeration</span>
+              <span className="data-value px-2 py-0.5 rounded bg-white/5 border border-white/10">{state.verticalExaggeration}×</span>
             </div>
             <input
               data-testid="slider-vex"
@@ -104,46 +70,30 @@ export default function HUDLeftPanel() {
               min="1" max="20" step="1"
               value={state.verticalExaggeration}
               onChange={(e) => dispatch({ type: "SET", payload: { verticalExaggeration: +e.target.value } })}
-              className="ocean-range"
+              className="ocean-range w-full"
             />
           </div>
+          
           <div>
-            <div className="flex justify-between text-[10px] text-slate-400 mb-1.5">
-              <span>Color Range (°C)</span>
-              <span className="data-value">{state.colorMin} – {state.colorMax}</span>
+            <div className="flex justify-between items-center text-[10px] text-slate-400 mb-2">
+              <span className="uppercase tracking-widest font-bold text-cyan-300/70">Color Range (°C)</span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-3 relative">
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-slate-500 font-mono text-[10px] z-10">–</div>
               <input
                 data-testid="input-cmin"
                 type="number" value={state.colorMin}
                 onChange={(e) => dispatch({ type: "SET", payload: { colorMin: +e.target.value } })}
-                className="hud-btn px-2 py-1 rounded text-xs font-mono text-white bg-transparent"
+                className="hud-btn px-3 py-2 rounded-lg text-xs font-mono text-cyan-100 text-center focus:ring-1 focus:ring-cyan-400 outline-none w-full"
               />
               <input
                 data-testid="input-cmax"
                 type="number" value={state.colorMax}
                 onChange={(e) => dispatch({ type: "SET", payload: { colorMax: +e.target.value } })}
-                className="hud-btn px-2 py-1 rounded text-xs font-mono text-white bg-transparent"
+                className="hud-btn px-3 py-2 rounded-lg text-xs font-mono text-cyan-100 text-center focus:ring-1 focus:ring-cyan-400 outline-none w-full"
               />
             </div>
           </div>
-          <div>
-            <div className="label-caps mb-2">Palette</div>
-            <div className="flex gap-1.5">
-              {PALETTES.map((p) => (
-                <button
-                  key={p}
-                  data-testid={`palette-${p}`}
-                  onClick={() => dispatch({ type: "SET", payload: { paletteName: p } })}
-                  className={`hud-btn flex-1 px-2 py-1.5 rounded text-[10px] uppercase tracking-widest font-bold ${state.paletteName === p ? "active" : ""}`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-          </div>
-          <Toggle testid="toggle-log" label="Log Scale" value={state.logScale}
-            onChange={(v) => dispatch({ type: "SET", payload: { logScale: v } })} />
         </div>
       </div>
     </div>

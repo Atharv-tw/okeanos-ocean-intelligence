@@ -39,27 +39,27 @@ export default function TimelinePlayer({ date, setDate, minDate, maxDate }) {
   }, [isPlaying, maxDate]);
 
   return (
-    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-4 rounded-xl border border-white/10 bg-slate-950/90 p-3 shadow-2xl backdrop-blur-xl">
-      <div className="flex gap-1 border-r border-white/10 pr-4">
-        <button onClick={decrementDate} className="rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white transition">
+    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-5 hud-panel-floating px-6 py-2.5">
+      <div className="flex items-center gap-2 border-r border-white/10 pr-5">
+        <button onClick={decrementDate} className="hud-btn p-2 rounded-full flex items-center justify-center">
           <SkipBack className="h-4 w-4" />
         </button>
-        <button onClick={() => setIsPlaying(!isPlaying)} className="rounded p-2 text-cyan-400 hover:bg-cyan-900/30 transition">
-          {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current" />}
+        <button onClick={() => setIsPlaying(!isPlaying)} className={`hud-btn p-2.5 rounded-full flex items-center justify-center transition-all ${isPlaying ? "active scale-110" : ""}`}>
+          {isPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current ml-0.5" />}
         </button>
-        <button onClick={() => incrementDate(1)} className="rounded p-2 text-slate-400 hover:bg-white/10 hover:text-white transition">
+        <button onClick={() => incrementDate(1)} className="hud-btn p-2 rounded-full flex items-center justify-center">
           <SkipForward className="h-4 w-4" />
         </button>
       </div>
-      <div className="flex flex-col gap-1 w-48">
-        <label className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Timeline</label>
+      <div className="flex flex-col gap-1 w-48 pl-2">
+        <label className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold mb-0.5">Timeline</label>
         <input 
           type="date" 
           value={date} 
           min={minDate} 
           max={maxDate} 
           onChange={(e) => setDate(e.target.value)}
-          className="bg-transparent text-sm font-mono text-cyan-100 outline-none"
+          className="bg-transparent text-sm font-mono text-cyan-300 font-bold outline-none hover:text-cyan-100 transition-colors cursor-pointer"
         />
       </div>
     </div>

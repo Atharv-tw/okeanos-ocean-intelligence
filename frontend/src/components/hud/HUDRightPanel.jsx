@@ -86,17 +86,21 @@ export default function HUDRightPanel() {
   return (
     <div
       data-testid="hud-right"
-      className="fixed right-5 top-24 bottom-28 w-[360px] z-40 flex flex-col gap-4 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="fixed right-6 top-36 bottom-28 w-[360px] z-40 flex flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
     >
-      <div className="hud-panel p-5">
-        <div className="flex items-center justify-between mb-4">
+      <div className="hud-panel p-5 relative overflow-hidden shrink-0">
+        <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" />
+        <div className="flex items-center gap-2 mb-4 relative z-10">
+          <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
           <div>
-            <div className="label-caps text-cyan-300/80">Validation</div>
-            <div className="font-display text-xl font-bold mt-1">Model vs Observation</div>
+            <div className="label-caps text-cyan-300 tracking-[0.2em]">Validation</div>
+            <div className="font-display text-lg font-bold mt-0.5 text-white glow-cyan">Model vs Observation</div>
           </div>
         </div>
 
-        <ValidationView day={state.day} />
+        <div className="relative z-10">
+          <ValidationView day={state.day} />
+        </div>
       </div>
     </div>
   );

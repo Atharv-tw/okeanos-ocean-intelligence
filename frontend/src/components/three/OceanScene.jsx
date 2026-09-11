@@ -142,10 +142,12 @@ function SelectedPointColumn({ selectedPoint, state }) {
   return (
     <group position={[x, y, z]}>
       {/* Pillar mesh removed per request, but keeping the light and ring */}
+      {/* 
       <mesh position={[0, height/2 + 0.05, 0]} rotation={[-Math.PI/2, 0, 0]}>
         <ringGeometry args={[0.4, 0.7, 32]} />
         <meshBasicMaterial color="#a855f7" side={THREE.DoubleSide} transparent opacity={0.9} />
       </mesh>
+      */}
       {/* Light to illuminate the surface */}
       <pointLight position={[0, height/2, 0]} color="#06b6d4" intensity={2} distance={10} />
     </group>
