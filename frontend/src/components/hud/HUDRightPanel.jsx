@@ -86,7 +86,7 @@ export default function HUDRightPanel() {
   return (
     <div
       data-testid="hud-right"
-      className="fixed right-6 top-28 bottom-28 w-[360px] z-40 flex flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="fixed right-6 top-36 bottom-28 w-[360px] z-40 flex flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
     >
       <div className="hud-panel p-5 relative overflow-hidden">
         <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" />
