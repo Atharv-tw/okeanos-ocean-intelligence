@@ -100,42 +100,11 @@ export default function VolumetricStack({ volume, state }) {
 
   return (
     <group>
-      {layers.map((l, idx) => {
-        // Hide the 0m map slice on the very top of the cube so it doesn't conflict with the water surface
-        if (l.depth < 1) return null;
-
-        const closestDist = Math.abs(l.depth - state.depth);
-        const focus = Math.exp(-(closestDist * closestDist) / 400);
-        // Focused layer solid & readable, others translucent haze
-        const base = 0.06 + state.opacity * 0.05;
-        const alpha = Math.min(0.94, base + focus * (state.opacity * 0.75));
-        const y = -l.depth * vex;
-        
-        // Ocean blue color fading with depth
-        const dive = Math.min(1, l.depth / 1000);
-        const sliceColor = new THREE.Color("#146aa5").lerp(new THREE.Color("#02071a"), dive);
-
-        return (
-          <mesh
-            key={l.keyId}
-            geometry={geometries[idx]}
-            position={[WORLD.x1 / 2, y, WORLD.z1 / 2]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            renderOrder={1000 - Math.round(l.depth)}
-          >
-            <meshBasicMaterial
-              color={sliceColor}
-              transparent
-              opacity={alpha * 0.4}
-              depthWrite={false}
-              blending={THREE.NormalBlending}
-              side={THREE.DoubleSide}
-              toneMapped={false}
-            />
-          </mesh>
-        );
-      })}
-
+      {/* 
+        Horizontal data slices have been completely removed. 
+        They were rendering as weird floating light-blue squares 
+        since we removed the temperature data textures.
+      */}
       <VerticalWall volume={volume} state={state} face="north" />
       <VerticalWall volume={volume} state={state} face="east" />
     </group>
