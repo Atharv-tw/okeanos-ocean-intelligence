@@ -26,7 +26,7 @@ Okeanos learns the mapping from surface to depth.
 | **Inputs** | 7 surface channels: SST, SSS, SLA, currents (U,V), winds (U,V) |
 | **Outputs** | temperature at **15 depths**, 0 m → 1000 m |
 | **Trained against** | GLORYS12V1 reanalysis |
-| **Validated against** | Roemmich-Gilson gridded ARGO (independent) |
+| **Validated against** | INCOIS gridded ARGO (independent; the product the PS names), Roemmich-Gilson as a cross-check |
 
 Every one of these numbers lives in [`src/okeanos/grid.py`](src/okeanos/grid.py).
 Nothing else redefines the grid.
@@ -163,7 +163,7 @@ alternative is a choice needing a reason — recorded in
 | SLA | DUACS C3S two-satellite, 0.25° daily | Copernicus Marine |
 | Currents | OSCAR L4 OC FINAL v2.0, 0.25° daily | PODAAC |
 | Winds | CCMP v3.1, 0.25° 6-hourly | PODAAC |
-| Validation | Gridded ARGO (Roemmich-Gilson / INCOIS LAS) | open |
+| Validation | INCOIS gridded ARGO (`incois_argo_mnt_VAM`, ERDDAP); Roemmich-Gilson cross-check | open |
 
 ERA5 was the planned wind source and is no longer in scope: it is a reanalysis,
 and the revision named scatterometer products instead. **The ECMWF CDS account

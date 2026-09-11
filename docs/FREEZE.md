@@ -78,8 +78,16 @@ test number**:
 | | below-surface | thermocline |
 |---|---:|---:|
 | vs GLORYS, val 2020–21 | 0.6830 ± 0.0018 | 0.9733 ± 0.0052 |
-| vs ARGO, 24 months | 0.7764 ± 0.0095 | 1.1902 ± 0.0309 |
-| vs roughness-matched GLORYS | 0.800 (+4.2 sem) | 1.246 (+3.2 sem) |
+| vs INCOIS gridded ARGO, 24 months | 0.8539 ± 0.0157 | 1.2623 ± 0.0383 |
+| — climatology, same cells | 0.821 | 1.203 |
+| — roughness-matched GLORYS | 0.858 (+0.5 sem) | 1.290 (+1.3 sem) |
+| vs Roemmich-Gilson ARGO, 24 months | 0.7764 ± 0.0095 | 1.1902 ± 0.0309 |
+| — climatology, same cells | 0.730 | 1.102 |
+| — roughness-matched GLORYS | 0.800 (+4.2 sem) | 1.246 (+3.2 sem) |
+
+The ARGO rows were re-measured on 11 September 2026 against INCOIS, the product
+the PS names, with the climatology row fixed (`DECISIONS.md` §6.15). Nothing
+frozen changed: same weights, same archive, same normalisation.
 
 ---
 

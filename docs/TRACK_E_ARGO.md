@@ -100,12 +100,17 @@ a contribution. Background in `RESEARCH_LOG.md` §2.8.
 
 ## The data
 
-**Roemmich-Gilson gridded ARGO climatology** —
-<https://sio-argo.ucsd.edu/RG_Climatology.html>. 1° monthly, 2004–2022, 58
-pressure levels. Small compared with anything else here, and no login.
+**INCOIS gridded ARGO — the product the PS names, and the headline since 11
+September 2026.** `incois_argo_mnt_VAM` on `erddap.incois.gov.in`: 1° monthly,
+2004 to the present, on metre levels that include all 14 of ours below the
+surface. `okeanos.argo_incois` fetches and cleans it. Score it only where its
+own relative error (`TERR`) is at most 0.5 — it fills cells no float reaches,
+and scored there it disagrees with GLORYS at r = 0.58. `DECISIONS.md` §6.15.
 
-The PS also names **INCOIS Live Access Server gridded ARGO**. Worth a look since
-it is the organisation setting the problem, but RG is the pragmatic start.
+**Roemmich-Gilson gridded ARGO** —
+<https://sio-argo.ucsd.edu/RG_Climatology.html>. 1° monthly, 2004–2022, 58
+pressure levels. What this track started with; now the cross-check
+(`--source rg`).
 
 ---
 
