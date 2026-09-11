@@ -63,7 +63,8 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
   const waterNormals = useLoader(THREE.TextureLoader, WATER_NORMALS_URL);
   useMemo(() => {
     waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
-    waterNormals.repeat.set(28, 14);
+    // Lowered repeat from (28, 14) to (4, 2) to make the normal map texture HUGE (zoomed-in slice look)
+    waterNormals.repeat.set(4, 2);
     return null;
   }, [waterNormals]);
 
