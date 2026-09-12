@@ -1065,6 +1065,80 @@ scored against the training target and says so.
 gridded analysis: no mapping, no first guess, daily. INCOIS publishes those on
 the same server (`Indian_ARGO_Floats`, ERDDAP tabledap). It has not been done.
 
+### 6.16 What the viewer was displaying
+*12 September 2026 · branch `atharv-validation` off `main`*
+
+The INCOIS validation (§6.15) was redone on `main`, and every data path the
+live screens use was read at the same time. The interface is sound; the layer
+under it was not. Eleven defects, each of which put something on screen that
+was not what it said it was. In order of what a judge would have seen:
+
+**The map drew no model data at all.** `FieldRaster` installs its image source
+behind `if (gl.isStyleLoaded()) install(); else gl.once("load", install)`. Both
+are false together: the component mounts only once a field has arrived, long
+after the map's `load` has fired and while `isStyleLoaded()` is still false
+waiting on basemap tiles. Neither branch ever ran, so every field was fetched,
+decoded, coloured and dropped into a `pending` slot nothing drained. The
+basemap, the legend, the units, the source line and the hover readout were all
+correct — over an empty map.
+
+**Skill varied with where you clicked.** `/validation` multiplied every RMSE,
+bias and correlation by `1 + 0.2·sin(2·lat)·cos(2·lon)` — commented "to
+simulate spatial variation" — and the panel retitled itself "Model vs
+Observation" at that coordinate. Nothing here measures skill per cell.
+
+**The panel's means counted a missing measurement as zero.** 0 m has no ARGO
+comparison and the API serves `null` precisely so it cannot read as perfect;
+JavaScript's `+` turned it back into 0.
+
+**Two guards could not fail.** `/metadata` returned the constant `"B"`, so
+both clients' Stage A refusals were checking a literal; and CORS did not expose
+`X-Shape`, so the shape check read `null` and passed on any payload.
+
+**The 3D view had no guards at all** — `lib/api.js` never checked
+`model_loaded` or the stage, where `lib/okeanos.js` refuses both.
+
+**A failed fetch left the previous day on screen.** Three `.catch(() => {})`
+in `OceanScene`, and no cancel flag, so a slow response could also overwrite a
+newer one.
+
+**Colour meant a different temperature at every depth.** `VolumetricStack`
+stretched each layer to its own min/max, scaling the vertical gradient — the
+subject of the whole project — out of the picture, and leaving the HUD's
+"Color Range" inputs inert.
+
+**The isosurface drew land at the sea surface**: columns that never cross the
+target temperature fell through with `crossDepth = 0`.
+
+**The map swallowed its own refusal** into `console.error` and painted anyway.
+
+**`/observations` returned `[]`** — "no floats reported this month", which is
+false — against a test that had been asserting 501 and failing.
+
+**Two endpoints answered with invented ocean** when no checkpoint was loaded:
+generated input fields from a coordinate ramp plus seeded noise, and a
+reference volume of zeros.
+
+**And the generators were still one import away.** `demoApi.js` and
+`dummyApi.js` — sine-wave temperature fields — plus `MapExplorer`, which chose
+between real and generated data at runtime with `require()`. Unreachable from
+`App.js`, and deleted rather than left for someone to wire back up.
+
+Two things are worth separating out. The dataset toggle's GLORYS option (a 0 m
+slice copied to all fifteen levels) and its "Satellite Input" option (the
+reconstruction relabelled) are **not reachable**: `HUDLeftPanel` defines the
+list and never renders it. They are fixed because the list is sitting there.
+And the frontend CI job had been red on two node_modules warnings under
+`CI=true`, which made the warnings-as-errors gate worthless; it now ignores
+those two, and only from dependencies.
+
+Verified against the running stack: the map paints January 2020 at 0 m with a
+warm Bay of Bengal against a 23-24 °C northern Arabian Sea; the validation card
+reads "Basin-wide skill, vs INCOIS gridded ARGO, 24 months" with mean RMSE 0.85
+and mean r 0.87, matching `reports/argo_validation.md`; `/validation?lat&lon`
+returns bytes identical to `/validation`; and killing the API mid-session
+clears the ocean and shows "API error", instead of holding yesterday's.
+
 ---
 
 ## 7. What is currently void
