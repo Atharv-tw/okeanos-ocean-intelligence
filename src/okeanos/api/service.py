@@ -155,21 +155,18 @@ class ModelService:
         return NormStats(x_mean=x_mean, x_std=x_std, y_mean=y_mean, y_std=y_std)
 
     def get_surface_for_date(self, date_str: str) -> np.ndarray | None:
-        """Loads the real physical surface input stack X for a given YYYY-MM-DD date from disk using FieldsReader."""
-        arr = self.fields_reader.get_surface(date_str)
-        if arr is None and not self.model_loaded:
-            # Generate synthetic fallback data for local UI development
-            seed = sum(ord(c) for c in date_str)
-            np.random.seed(seed)
-            # Create smooth pseudo-realistic dummy fields
-            base = np.linspace(-1, 1, N_LAT)[:, None] + np.linspace(-1, 1, N_LON)[None, :]
-            dummy = np.zeros((self.in_channels, N_LAT, N_LON), dtype=np.float32)
-            for c in range(self.in_channels):
-                dummy[c] = base + np.random.randn(N_LAT, N_LON) * 0.1
-            # Mask out the land
-            dummy = np.where(self.mask, dummy, np.nan)
-            return dummy
-        return arr
+        """The surface input stack for a date, or None when it is not on disk.
+
+        None means the caller returns 404. There was a fallback here that built
+        input fields out of a coordinate ramp plus seeded Gaussian noise when
+        the date was missing and no checkpoint was loaded - "for local UI
+        development". They looked like fields, the network ran on them, and what
+        came out was served through /volume and /slice as ocean temperature.
+        Every viewer refuses an untrained checkpoint now, so nothing could
+        display it anyway; and a generator that produces a plausible ocean on
+        demand is the failure this project keeps writing down.
+        """
+        return self.fields_reader.get_surface(date_str)
 
     def lat_lon_to_indices(self, lat: float, lon: float) -> tuple[int, int]:
         """Finds nearest grid cell index (i_lat, i_lon) for a coordinate."""

@@ -235,13 +235,10 @@ def get_reference(
     idx = _get_depth_index(depth)
     target_vol = svc.fields_reader.get_target(date)
     if target_vol is None:
-        if not svc.model_loaded:
-            import numpy as np
-            from okeanos.grid import N_LAT, N_LON, N_DEPTH
-            # Dummy reference data
-            target_vol = np.zeros((N_DEPTH, N_LAT, N_LON), dtype=np.float16)
-        else:
-            raise HTTPException(status_code=404, detail="Reference data not found for date")
+        # This used to answer with an array of zeros when no checkpoint was
+        # loaded. A 0 °C ocean is not a reanalysis, and the viewer had no way
+        # to tell it from one.
+        raise HTTPException(status_code=404, detail="Reference data not found for date")
     return _binary_response(target_vol[idx])
 
 
