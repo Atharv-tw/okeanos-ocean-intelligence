@@ -99,7 +99,7 @@ function ValidationView({ onMeta }) {
 
 
 
-export default function HUDRightPanel() {
+export default function HUDRightPanel({ isMobileMode }) {
   const [meta, setMeta] = useState(null);
 
   return (
