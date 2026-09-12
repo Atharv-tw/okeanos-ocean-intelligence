@@ -135,9 +135,9 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
         </button>
       </div>
 
-      <div className="absolute max-md:left-0 left-6 max-md:top-auto top-24 max-md:bottom-6 bottom-24 max-md:w-full w-[340px] flex max-md:flex-row flex-col max-md:gap-4 gap-3 z-40 max-md:overflow-x-auto overflow-y-auto hidden-scrollbar pointer-events-auto max-md:px-4 max-md:pb-4">
+      <div className="max-md:hidden absolute left-6 top-24 bottom-24 w-[340px] flex flex-col gap-3 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
         {/* Left Side: Dense Status & Data Panel */}
-        <div className="hud-panel p-4 shrink-0 max-md:w-[300px]">
+        <div className="hud-panel p-4 shrink-0">
           <div className="flex items-center gap-2 mb-3">
             <div className="w-1 h-2.5 rounded-full bg-cyan-400"></div>
             <div className="text-[10px] uppercase font-bold tracking-widest text-cyan-300">Location Details</div>
