@@ -283,7 +283,7 @@ export default function MapView({
         )}
 
         {/* Left column */}
-        <div className="pointer-events-none absolute top-4 bottom-24 md:bottom-4 left-2 md:left-4 z-10 flex w-[264px] flex-col gap-3">
+        <div className="pointer-events-none absolute top-4 bottom-24 md:bottom-4 left-2 md:left-4 z-10 flex max-md:w-[220px] w-[264px] flex-col gap-3">
           <button
             onClick={() => setRailOpen((o) => !o)}
             className="hud-btn pointer-events-auto flex w-fit items-center gap-2 rounded-md px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-widest"
