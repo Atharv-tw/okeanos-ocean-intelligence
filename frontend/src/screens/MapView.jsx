@@ -85,7 +85,12 @@ const DOMAIN_OUTLINE = {
   },
 };
 
-const MASK_LAYER = { id: "domain-mask", type: "fill", paint: { "fill-color": "#01050a", "fill-opacity": 1.0 } };
+// Everything outside the domain, dimmed rather than blacked out. At full
+// opacity this was invisible only because maxBounds kept the viewport inside
+// the domain; with room to zoom out it turned the surrounding world into a
+// black void. Dimming keeps the region the subject while leaving the
+// surrounding coastline readable, and the dashed outline still marks the edge.
+const MASK_LAYER = { id: "domain-mask", type: "fill", paint: { "fill-color": "#01050a", "fill-opacity": 0.55 } };
 const OUTLINE_LAYER = {
   id: "domain-outline",
   type: "line",
@@ -231,8 +236,14 @@ export default function MapView({ onSelectPoint, selectedPoint: point, onViewCha
   // pad made the bounds 66 deg wide, which on a wide screen clamps the zoom
   // past INITIAL_VIEW and crops the domain to its own edges. The pad has to be
   // wide enough that the framed domain plus its surroundings still fits.
-  const PAD_LON = 25;
-  const PAD_LAT = 15;
+  // These also set how far out you can zoom: maplibre refuses to show anything
+  // beyond maxBounds, so the floor is the zoom at which the bounds fill the
+  // window. 15 x 10 puts that floor at roughly the domain plus a basin's worth
+  // of margin on a wide screen. Deriving it from the bounds rather than a fixed
+  // minZoom keeps it adaptive - a fixed floor would stop a narrow window from
+  // zooming out far enough to see the whole domain.
+  const PAD_LON = 15;
+  const PAD_LAT = 10;
   const bbox = domain || { lon_min: 45, lon_max: 105, lat_min: 5, lat_max: 30 };
   const maxBounds = [
     [bbox.lon_min - PAD_LON, Math.max(bbox.lat_min - PAD_LAT, -80)],
