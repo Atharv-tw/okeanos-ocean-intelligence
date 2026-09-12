@@ -230,6 +230,8 @@ export default function MapView({
         metadata={metadata} 
         currentView={currentView}
         onViewChange={onViewChange}
+        railOpen={railOpen}
+        setRailOpen={setRailOpen}
       />
 
       <div className="relative min-h-0 flex-1">
@@ -284,13 +286,7 @@ export default function MapView({
 
         {/* Left column */}
         <div className="pointer-events-none absolute top-4 bottom-24 md:bottom-4 left-2 md:left-4 z-10 flex max-md:w-[220px] w-[264px] flex-col gap-3">
-          <button
-            onClick={() => setRailOpen((o) => !o)}
-            className="hud-btn pointer-events-auto flex w-fit items-center gap-2 rounded-md px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-widest"
-          >
-            {railOpen ? <PanelLeftClose className="h-3.5 w-3.5" /> : <PanelLeftOpen className="h-3.5 w-3.5" />}
-            {railOpen ? "Hide" : "Layers"}
-          </button>
+          
 
         {metadata && railOpen && (
             <div className="pointer-events-auto flex min-h-0 flex-1 flex-col gap-3">
@@ -385,14 +381,19 @@ export default function MapView({
   );
 }
 
-function Header({ metadata, currentView, onViewChange }) {
+function Header({ metadata, currentView, onViewChange, railOpen, setRailOpen }) {
   return (
     <header className="z-30 flex items-center justify-between border-b border-white/10 bg-slate-950 px-5 py-2.5">
-      <div>
-        <h1 className="font-mono text-base font-bold tracking-wide text-white">OKEANOS</h1>
+      <div className="flex items-center gap-3">
+        <button onClick={() => setRailOpen(!railOpen)} className="rounded p-1 text-slate-400 hover:bg-white/5 hover:text-cyan-300 transition-colors md:hidden" title="Toggle Sidebar">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+        </button>
+        <div>
+          <h1 className="font-mono text-base font-bold tracking-wide text-white flex items-center gap-2">OKEANOS</h1>
         <p className="max-md:hidden text-[10px] uppercase tracking-widest text-cyan-400">
           North Indian Ocean · subsurface temperature reconstruction
         </p>
+        </div>
       </div>
 
       <div className="flex rounded-md border border-white/10 bg-black/40 p-1">
