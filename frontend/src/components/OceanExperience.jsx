@@ -30,8 +30,9 @@ export default function OceanExperience({ active, onSelectFloat, selectedPoint, 
 
   return (
     <div className="absolute inset-0" data-testid="ocean-experience">
-      {/* 3D scene as background */}
-      <OceanScene meta={meta} selectedPoint={selectedPoint} />
+      {/* 3D scene as background. It reports a failed field here rather than
+          leaving the previous day's ocean on screen under the new date. */}
+      <OceanScene meta={meta} selectedPoint={selectedPoint} onError={setErr} />
 
       {/* HUD overlays */}
       <HUDTopBar meta={meta} onViewChange={onViewChange} />
