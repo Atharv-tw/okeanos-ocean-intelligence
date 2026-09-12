@@ -39,7 +39,6 @@ export default function App() {
               <MapView 
                 onSelectPoint={handleMapPointSelect} 
                 selectedPoint={selectedPoint} 
-                currentView={screen}
                 onViewChange={setScreen}
               />
             </div>
