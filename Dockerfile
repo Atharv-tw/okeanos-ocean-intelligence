@@ -17,6 +17,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy project files
 COPY requirements.txt pyproject.toml README.md ./
 COPY src/ ./src/
+# /validation serves reports/argo_validation.csv and its .json sidecar off disk -
+# it never computes them - and resolves them relative to the package root, so
+# without this the endpoint 404s in the image while working locally.
+COPY reports/ ./reports/
 
 # Install dependencies and okeanos package
 RUN pip install --upgrade pip && \
