@@ -390,7 +390,7 @@ function Header({ metadata, currentView, onViewChange }) {
     <header className="z-30 flex items-center justify-between border-b border-white/10 bg-slate-950 px-5 py-2.5">
       <div>
         <h1 className="font-mono text-base font-bold tracking-wide text-white">OKEANOS</h1>
-        <p className="hidden md:block text-[10px] uppercase tracking-widest text-cyan-400">
+        <p className="max-md:hidden text-[10px] uppercase tracking-widest text-cyan-400">
           North Indian Ocean · subsurface temperature reconstruction
         </p>
       </div>

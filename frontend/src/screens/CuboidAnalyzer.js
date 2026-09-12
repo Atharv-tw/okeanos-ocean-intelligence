@@ -116,21 +116,21 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
       </div>
 
       {/* Floating Header */}
-      <div className="absolute top-2 md:top-6 left-1/2 -translate-x-1/2 flex flex-wrap justify-center items-center gap-1.5 md:gap-3 hud-panel-floating px-2 py-1 md:px-5 md:py-2 z-50 w-full max-w-[95vw] md:w-auto">
-        <button data-testid="btn-back-to-explorer" onClick={onBack} className="hud-btn px-2 md:px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-slate-300">
+      <div className="absolute max-md:top-2 top-6 left-1/2 -translate-x-1/2 flex max-md:flex-wrap justify-center items-center max-md:gap-1.5 gap-3 hud-panel-floating max-md:px-2 max-md:py-1 px-5 py-2 z-50 max-md:w-full max-md:max-w-[95vw]">
+        <button data-testid="btn-back-to-explorer" onClick={onBack} className="hud-btn max-md:px-2 px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-slate-300">
           <ChevronLeft size={14} /> <span className="hidden sm:inline">Back</span>
         </button>
-        <div className="hidden md:block w-px h-6 bg-white/10 mx-1" />
+        <div className="max-md:hidden w-px h-6 bg-white/10 mx-1" />
         <div className="flex flex-col items-center">
-          <div className="label-caps text-cyan-300 tracking-[0.1em] md:tracking-[0.2em] flex items-center gap-1 md:gap-2">
+          <div className="label-caps text-cyan-300 max-md:tracking-[0.1em] tracking-[0.2em] flex items-center max-md:gap-1 gap-2">
             <span className="hidden sm:inline">Reconstructed Profile</span><span className="sm:hidden">Profile</span> <span className="text-cyan-500">•</span> {data.date}
           </div>
         </div>
-        <div className="hidden md:block w-px h-6 bg-white/10 mx-1" />
-        <button data-testid="btn-export" onClick={exportJson} className="hud-btn px-2 md:px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10">
+        <div className="max-md:hidden w-px h-6 bg-white/10 mx-1" />
+        <button data-testid="btn-export" onClick={exportJson} className="hud-btn max-md:px-2 px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10">
           <Download className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Export</span>
         </button>
-        <button data-testid="btn-maximize-graph" onClick={() => setExpandedGraph(true)} className="hud-btn px-2 md:px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-amber-300 border-amber-500/30 hover:bg-amber-500/10">
+        <button data-testid="btn-maximize-graph" onClick={() => setExpandedGraph(true)} className="hud-btn max-md:px-2 px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-amber-300 border-amber-500/30 hover:bg-amber-500/10">
           <Maximize2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Graph</span>
         </button>
       </div>
