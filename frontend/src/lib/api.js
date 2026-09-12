@@ -205,23 +205,12 @@ export async function fetchCurrents({ day, depth = 0 }) {
   }
 }
 
-export async function fetchObservations({ day }) {
-  const dateStr = getDateString(day);
-  // Convert YYYY-MM-DD to YYYY-MM
-  const month = dateStr.substring(0, 7);
-  return fetchJson(`${ROOT_BASE}/observations/${month}`).catch((err) => {
-    console.warn("Observations not fully supported natively. Returning empty array.", err);
-    return { observations: [] };
-  });
-}
-
-export async function fetchObservationProfile({ id, day }) {
-  const dateStr = getDateString(day);
-  return fetchJson(`${ROOT_BASE}/profile/${dateStr}?lat=15.0&lon=65.0`).catch((err) => {
-     console.warn("Raw profiles unsupported", err);
-     return null;
-  });
-}
+/* fetchObservations and fetchObservationProfile lived here and had no callers.
+ * The second is worth remembering: given any observation id it requested the
+ * *model's* column at a hardcoded 15°N 65°E and returned it as that
+ * observation's profile. There are no float observations in this project to
+ * ask for - the in-situ product is a monthly 1° analysis - so there is nothing
+ * for either to return. */
 
 /**
  * Basin-wide skill against independent gridded ARGO, by depth.
