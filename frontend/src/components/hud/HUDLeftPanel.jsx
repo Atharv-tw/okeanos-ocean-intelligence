@@ -13,10 +13,10 @@ export default function HUDLeftPanel() {
   return (
     <div
       data-testid="hud-left"
-      className="hidden md:flex fixed left-6 top-36 bottom-28 w-[280px] z-40 flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="fixed md:left-6 md:top-36 left-0 bottom-24 md:bottom-28 w-full md:w-[280px] z-40 flex flex-row md:flex-col gap-4 md:gap-5 pointer-events-auto overflow-x-auto md:overflow-y-auto hidden-scrollbar px-4 md:px-0"
     >
       {/* Environment Status */}
-      <div className="hud-panel p-5 relative overflow-hidden shrink-0">
+      <div className="hud-panel p-4 md:p-5 relative overflow-hidden shrink-0 w-[280px] md:w-auto">
         <div className="absolute top-0 right-0 w-24 h-24 bg-cyan-500/10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none" />
         <div className="flex items-center gap-2 mb-3">
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
@@ -37,7 +37,7 @@ export default function HUDLeftPanel() {
 
 
       {/* Rendering */}
-      <div className="hud-panel p-5 shrink-0">
+      <div className="hud-panel p-4 md:p-5 shrink-0 w-[280px] md:w-auto">
         <div className="flex items-center gap-2 mb-4">
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
           <div className="label-caps text-cyan-300">Rendering Controls</div>

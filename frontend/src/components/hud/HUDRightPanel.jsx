@@ -90,9 +90,9 @@ export default function HUDRightPanel({ selectedPoint }) {
   return (
     <div
       data-testid="hud-right"
-      className="hidden md:flex fixed right-6 top-36 bottom-28 w-[360px] z-40 flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="fixed md:right-6 md:top-36 left-0 top-16 md:top-36 md:bottom-28 w-full md:w-[360px] z-40 flex flex-row md:flex-col gap-4 md:gap-5 pointer-events-auto overflow-x-auto md:overflow-y-auto hidden-scrollbar px-4 md:px-0"
     >
-      <div className="hud-panel p-5 relative overflow-hidden shrink-0">
+      <div className="hud-panel p-4 md:p-5 relative overflow-hidden shrink-0 w-[300px] md:w-auto">
         <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-3xl -mr-12 -mt-12 pointer-events-none" />
         <div className="flex items-center gap-2 mb-4 relative z-10">
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
