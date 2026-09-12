@@ -120,12 +120,7 @@ import { fetchMetadata } from "../lib/okeanos";
 
 const MODEL_LAYER = LAYER_BY_ID.model_temp;
 
-export default function MapView({ 
-  onSelectPoint,
-  selectedPoint: point,
-  currentView,
-  onViewChange
-}) {
+export default function MapView({ onSelectPoint, selectedPoint: point, onViewChange }) {
   const [metadata, setMetadata] = useState(null);
   const [date, setDate] = useState("2020-01-01");
   const [layerId, setLayerId] = useState("model_temp");
@@ -143,7 +138,6 @@ export default function MapView({
       .catch((e) => setMetaError(e.message || String(e)));
   }, []);
 
-  const [railOpen, setRailOpen] = useState(true);
   const [viewState, setViewState] = useState(INITIAL_VIEW);
   const [hover, setHover] = useState(null);
   const mapRef = useRef(null);
@@ -207,16 +201,8 @@ export default function MapView({
       if (lat < domain.lat_min || lat > domain.lat_max || lng < domain.lon_min || lng > domain.lon_max) return;
       const node = snapToNode(lat, lng, domain);
       select(node.lat, node.lon);
-
-      if (gate.data?.field) {
-        const isOcean = valueAt(gate.data.field, node.lat, node.lon, domain) !== null;
-        if (isOcean && onViewChange) {
-          // Defer the view change to allow the click animation/event to finish
-          setTimeout(() => onViewChange("ocean"), 100);
-        }
-      }
     },
-    [select, domain, gate.data, onViewChange]
+    [select, domain]
   );
 
   const onMouseMove = useCallback(
@@ -240,12 +226,17 @@ export default function MapView({
   const pointValue = point && domain && data?.field ? valueAt(data.field, point.lat, point.lon, domain) : null;
   const pointIsOcean = point && domain && gate.data?.field ? valueAt(gate.data.field, point.lat, point.lon, domain) !== null : null;
 
-  const maxBounds = domain ? [
-    [domain.lon_min - 3, domain.lat_min - 3],
-    [domain.lon_max + 3, domain.lat_max + 3],
-  ] : [
-    [45 - 3, 5 - 3],
-    [105 + 3, 30 + 3],
+  // maplibre will not let the viewport leave maxBounds, so bounds narrower
+  // than the window force it to zoom *in* until they fill the frame. A 3 deg
+  // pad made the bounds 66 deg wide, which on a wide screen clamps the zoom
+  // past INITIAL_VIEW and crops the domain to its own edges. The pad has to be
+  // wide enough that the framed domain plus its surroundings still fits.
+  const PAD_LON = 25;
+  const PAD_LAT = 15;
+  const bbox = domain || { lon_min: 45, lon_max: 105, lat_min: 5, lat_max: 30 };
+  const maxBounds = [
+    [bbox.lon_min - PAD_LON, Math.max(bbox.lat_min - PAD_LAT, -80)],
+    [bbox.lon_max + PAD_LON, Math.min(bbox.lat_max + PAD_LAT, 80)],
   ];
 
   const markerGeoJSON = useMemo(
@@ -258,14 +249,6 @@ export default function MapView({
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#030712]">
-      <Header 
-        metadata={metadata} 
-        currentView={currentView}
-        onViewChange={onViewChange}
-        railOpen={railOpen}
-        setRailOpen={setRailOpen}
-      />
-
       <div className="relative min-h-0 flex-1">
         {metadata ? (
           <Map
@@ -279,6 +262,7 @@ export default function MapView({
             onMouseOut={() => setHover(null)}
             cursor="crosshair"
             maxBounds={maxBounds}
+            attributionControl={false}
           >
             {image && domain && (
               <FieldRaster
@@ -337,7 +321,7 @@ export default function MapView({
             </div>
           )}
 
-          {metadata && railOpen && (
+          {metadata && (
             <div className="pointer-events-auto flex min-h-0 flex-1 flex-col gap-3">
               <LayerRail
                 layerId={layer.id}
@@ -411,38 +395,5 @@ export default function MapView({
         )}
       </div>
     </div>
-  );
-}
-
-function Header({ metadata, currentView, onViewChange, railOpen, setRailOpen }) {
-  return (
-    <header className="z-30 flex items-center justify-between border-b border-white/10 bg-slate-950 px-5 py-2.5">
-      <div className="flex items-center gap-3">
-        <button onClick={() => setRailOpen(!railOpen)} className="rounded p-1 text-slate-400 hover:bg-white/5 hover:text-cyan-300 transition-colors" title="Toggle Sidebar">
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
-        </button>
-        <div>
-          <h1 className="font-mono text-base font-bold tracking-wide text-white flex items-center gap-2">OKEANOS</h1>
-        <p className="max-md:hidden text-[10px] uppercase tracking-widest text-cyan-400">
-          North Indian Ocean · subsurface temperature reconstruction
-        </p>
-        </div>
-      </div>
-
-      <div className="flex rounded-md border border-white/10 bg-black/40 p-1">
-        <button 
-          className={`rounded px-4 py-1.5 text-xs font-semibold transition-colors ${currentView === "map" ? "bg-cyan-900/50 text-cyan-100 shadow" : "text-slate-400 hover:text-white"}`}
-          onClick={() => onViewChange && onViewChange("map")}
-        >
-          2D Map
-        </button>
-        <button 
-          className={`rounded px-4 py-1.5 text-xs font-medium transition-colors ${currentView === "ocean" ? "bg-cyan-900/50 text-cyan-100 shadow" : "text-slate-400 hover:text-white"}`}
-          onClick={() => onViewChange && onViewChange("ocean")}
-        >
-          3D Ocean
-        </button>
-      </div>
-    </header>
   );
 }
