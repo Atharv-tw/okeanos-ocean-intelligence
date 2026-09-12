@@ -80,30 +80,26 @@ export default function VolumetricStack({ volume, state }) {
     return out;
   }, [volume]);
 
-  // Generate the detailed heatmaps for each layer
+  /**
+   * One colour scale for every layer: the Color Range the HUD already shows.
+   *
+   * Each layer used to be stretched to its own min and max, so the warmest
+   * water in a level always came out at the top of the palette - 29 °C at the
+   * surface and 8 °C at 1000 m rendered as the same colour. In a stack whose
+   * whole subject is how temperature falls with depth, that removed the signal
+   * from the picture and left only the horizontal structure. It also made the
+   * HUD's "Color Range (°C)" inputs inert: they were read only when a layer was
+   * entirely NaN, so typing in them changed nothing.
+   */
   const textures = useMemo(
     () =>
-      layers.map((l) => {
-        let sliceMin = Infinity;
-        let sliceMax = -Infinity;
-        for (let j = 0; j < l.ny; j++) {
-          for (let i = 0; i < l.nx; i++) {
-            const v = l.grid[j][i];
-            if (v !== null && !isNaN(v) && v > -10 && v < 50) {
-              if (v < sliceMin) sliceMin = v;
-              if (v > sliceMax) sliceMax = v;
-            }
-          }
-        }
-        if (sliceMin === Infinity) {
-          sliceMin = state.colorMin;
-          sliceMax = state.colorMax;
-        }
-        if (sliceMin === sliceMax) {
-          sliceMax += 0.1;
-        }
-        return buildTexture(l.grid, l.nx, l.ny, palette, sliceMin, sliceMax, state.logScale);
-      }),
+      layers.map((l) =>
+        buildTexture(
+          l.grid, l.nx, l.ny, palette,
+          state.colorMin, Math.max(state.colorMax, state.colorMin + 0.1),
+          state.logScale,
+        ),
+      ),
     [layers, palette, state.colorMin, state.colorMax, state.logScale],
   );
 
