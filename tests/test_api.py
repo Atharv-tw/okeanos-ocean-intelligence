@@ -144,3 +144,65 @@ def test_validation_serves_null_not_zero_for_a_missing_measurement(client: TestC
     for row in stats:
         for key in ("rmse", "bias", "correlation"):
             assert row[key] is None or isinstance(row[key], float)
+
+
+def test_stage_is_derived_from_the_channel_count(client: TestClient):
+    """The Stage B guard in both viewers has to be able to fail.
+
+    /metadata returned the constant "B", so a service loaded with a 5-channel
+    Stage A checkpoint would still have announced Stage B and been displayed.
+    """
+    from okeanos.api.main import _stage
+
+    assert _stage(7) == "B"
+    assert _stage(5) == "A"
+    assert _stage(6) == "unknown", "an unrecognised width must not claim Stage B"
+
+    data = client.get("/metadata").json()
+    assert data["stage"] == _stage(data["in_channels"])
+
+
+def test_binary_shape_headers_are_readable_cross_origin(client: TestClient):
+    """The viewer checks X-Shape before decoding. CORS has to let it see it."""
+    # CORS response headers only appear when the request carries an Origin,
+    # which is exactly the case the viewer is in and TestClient is not.
+    response = client.get("/slice/2022-06-15/0",
+                          headers={"Origin": "http://localhost:3000"})
+    if response.status_code == 404:
+        pytest.skip("no data on disk for that date")
+    exposed = [h.strip() for h in
+               response.headers.get("access-control-expose-headers", "").split(",")]
+    assert "X-Shape" in exposed, "a shape check reading null passes on any payload"
+
+
+def test_validation_does_not_vary_with_the_point(client: TestClient):
+    """Skill is basin-wide. It must not change with a coordinate.
+
+    /validation took lat and lon and scaled every RMSE, bias and correlation by
+    `1 + 0.2*sin(2*lat)*cos(2*lon)` - "to simulate spatial variation" - while
+    the viewer retitled the card "Model vs Observation" at that point. Nothing
+    in this project measures skill per cell: the ARGO comparison is 24 months of
+    basin-wide monthly means on a 1 degree grid.
+    """
+    plain = client.get("/validation")
+    if plain.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    for lat, lon in ((15.0, 88.0), (25.0, 60.0), (8.5, 77.25)):
+        located = client.get("/validation", params={"lat": lat, "lon": lon})
+        assert located.status_code == 200
+        assert located.json()["stats"] == plain.json()["stats"], (
+            f"skill changed at {lat},{lon} - the numbers are being invented")
+
+
+def test_validation_says_what_it_measured(client: TestClient):
+    """A skill number without its product and period invites being read as the
+    error at the point the user clicked."""
+    response = client.get("/validation")
+    if response.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    meta = response.json().get("meta")
+    if meta is None:
+        pytest.skip("reports/argo_validation.json not generated yet")
+    assert meta["scope"] == "basin-wide"
+    assert meta["product"], "the reference product has to be named"
+    assert meta["matched_months"] > 0

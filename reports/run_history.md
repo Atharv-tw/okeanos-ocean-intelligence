@@ -76,6 +76,21 @@ are indistinguishable here.
 | 2026-09-05T07:25:02Z | climatology | B | climatology-stageB | 10 | 2020-2021 | 0.951 | 1.463 |
 | 2026-09-05T07:30:54Z | ridge | B | ridge-stageB | 10 | 2020-2021 | 0.871 | 1.245 |
 | 2026-09-05T07:42:14Z | gbm | B | gbm-stageB | 10 | 2020-2021 | 0.689 | 1.009 |
+| 2026-09-11T09:09:11Z | glorys_vs_argo | B | glorys-vs-argo-incois | 10 | 2020-2021 | 0.906 | 1.364 |
+| 2026-09-11T09:09:11Z | climatology_vs_argo | B | climatology-vs-argo-incois | 10 | 2020-2021 | 0.821 | 1.203 |
+| 2026-09-11T09:09:11Z | unet_vs_argo | B | unet-vs-argo-incois | 10 | 2020-2021 | 0.837 | 1.219 |
+| 2026-09-11T09:09:11Z | unet_vs_argo | B | unet-vs-argo-incois | 10 | 2020-2021 | 0.858 | 1.293 |
+| 2026-09-11T09:09:11Z | unet_vs_argo | B | unet-vs-argo-incois | 10 | 2020-2021 | 0.867 | 1.274 |
+| 2026-09-11T09:11:06Z | glorys_vs_argo | B | glorys-vs-argo-rg | 10 | 2020-2021 | 0.843 | 1.306 |
+| 2026-09-11T09:11:06Z | climatology_vs_argo | B | climatology-vs-argo-rg | 10 | 2020-2021 | 0.730 | 1.102 |
+| 2026-09-11T09:11:06Z | unet_vs_argo | B | unet-vs-argo-rg | 10 | 2020-2021 | 0.766 | 1.155 |
+| 2026-09-11T09:11:06Z | unet_vs_argo | B | unet-vs-argo-rg | 10 | 2020-2021 | 0.781 | 1.211 |
+| 2026-09-11T09:11:06Z | unet_vs_argo | B | unet-vs-argo-rg | 10 | 2020-2021 | 0.783 | 1.205 |
+| 2026-09-11T09:24:25Z | glorys_vs_argo | B | glorys-vs-argo-incois | 10 | 2020-2021 | 0.906 | 1.364 |
+| 2026-09-11T09:24:25Z | climatology_vs_argo | B | climatology-vs-argo-incois | 10 | 2020-2021 | 0.821 | 1.203 |
+| 2026-09-11T09:24:26Z | unet_vs_argo | B | unet-vs-argo-incois | 10 | 2020-2021 | 0.837 | 1.219 |
+| 2026-09-11T09:24:26Z | unet_vs_argo | B | unet-vs-argo-incois | 10 | 2020-2021 | 0.858 | 1.293 |
+| 2026-09-11T09:24:26Z | unet_vs_argo | B | unet-vs-argo-incois | 10 | 2020-2021 | 0.867 | 1.274 |
 
 > **Warning:** the latest run of each model did not use the
 > same years. Rerun them together before quoting a comparison.

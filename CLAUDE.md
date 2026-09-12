@@ -45,11 +45,15 @@ ever raising an error:
    Stage B table and says so at the top.
 2. **"validation framework using independent ARGO observations"** — **closed.**
    `okeanos.validate_argo` scores GLORYS, climatology and the network against
-   Roemmich-Gilson floats over 24 contemporaneous months, and
+   **INCOIS gridded ARGO** - the product the PS names - over 24 contemporaneous
+   months, with Roemmich-Gilson as a cross-check, and
    `reports/argo_validation.md` regenerates from it. Read that file before
    quoting `baseline_comparison.md` as evidence the reconstruction is right:
-   everything in the latter is scored against the training target.
-   `DECISIONS.md` §6.7 has the two silent failures this went through.
+   everything in the latter is scored against the training target. **Against
+   both float products a day-of-year climatology scores closest**, so the ARGO
+   comparison does not by itself show skill beyond climatology. `DECISIONS.md`
+   §6.7 has the two silent failures this went through first, §6.15 the switch
+   to INCOIS and the broken floor it exposed.
 3. **"satellite embeddings" / "embedding engine"** — `UNet.encode()` now exposes
    it and three arms measured what it carries. See `PS_COMPLIANCE.md` Gap 3;
    the structure analysis is `okeanos.embedding`.

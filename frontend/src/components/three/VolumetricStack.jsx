@@ -6,29 +6,10 @@ import { DEPTHS } from "@/state/store";
 
 const SUB_STEPS = 3;
 
-function buildTexture(data, nx, ny, palette, min, max, log) {
-  const buf = new Uint8Array(nx * ny * 4);
-  const range = max - min || 1;
-  for (let j = 0; j < ny; j++) {
-    for (let i = 0; i < nx; i++) {
-      const v = data[j][i];
-      let t = (v - min) / range;
-      if (log) t = Math.log10(Math.max(1e-3, t * 9 + 1));
-      const [r, g, b] = sampleColor(t, palette);
-      const idx = (j * nx + i) * 4;
-      buf[idx] = r;
-      buf[idx + 1] = g;
-      buf[idx + 2] = b;
-      buf[idx + 3] = 255;
-    }
-  }
-  const tex = new THREE.DataTexture(buf, nx, ny, THREE.RGBAFormat);
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
+/* buildTexture lived here: a per-cell heatmap for each horizontal layer. The
+ * layers are flat colours now, from each level's mean temperature, and the
+ * per-cell structure is on the vertical walls instead. Leaving it unused would
+ * fail the build, which treats warnings as errors again. */
 
 /** Precomputed noise-displaced plane geometry — organic, not gridded. */
 function makeDisplacedPlane(w, h, wSeg, hSeg, seed = 0, amp = 0.4) {

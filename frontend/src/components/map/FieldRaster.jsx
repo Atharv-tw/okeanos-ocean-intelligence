@@ -87,16 +87,35 @@ export default function FieldRaster({ image, domain, opacity = 0.92, smooth = tr
   const installed = useRef(false);
   const pending = useRef(null);
 
-  // Install the source and layer once, after the style is ready. Calling
-  // addSource from a <Map> child before load throws "Style is not done
-  // loading", and `once("load")` alone never fires if load already happened.
+  // Install the source and layer once the style will accept them.
+  //
+  // This is harder than it looks, and getting it wrong left the map with no
+  // field on it at all - a basemap under a legend describing data that was
+  // fetched, decoded, and never drawn. The previous version asked
+  // `isStyleLoaded()` and otherwise waited for `once("load")`. Both can be
+  // false at the same time: `load` has already fired by the time this mounts
+  // (it only mounts once a field has arrived, which is well after the map),
+  // and `isStyleLoaded()` stays false while the basemap's raster tiles are
+  // still in flight. Neither branch ever ran.
+  //
+  // So: attempt it now, and again on every styledata until it takes. addSource
+  // throws "Style is not done loading" when it is too early, which is the
+  // signal to wait for the next event rather than a reason to give up.
   useEffect(() => {
     if (!map || !domain) return undefined;
     const gl = map.getMap();
     let cancelled = false;
 
     const install = () => {
-      if (cancelled || gl.getSource("okeanos-field")) return;
+      if (cancelled) return;
+      // The map is the authority, not the ref: if the style was torn down and
+      // rebuilt under us - a style reload, or React remounting the map, which
+      // StrictMode does on every dev mount - the layer is gone while the ref
+      // still says installed, and the field would never be drawn again.
+      if (gl.getSource("okeanos-field")) {
+        installed.current = true;
+        return;
+      }
       gl.addSource("okeanos-field", {
         type: "image",
         url: BLANK_PNG,
@@ -125,11 +144,22 @@ export default function FieldRaster({ image, domain, opacity = 0.92, smooth = tr
       }
     };
 
-    if (gl.isStyleLoaded()) install();
-    else gl.once("load", install);
+    const attempt = () => {
+      try {
+        install();
+      } catch {
+        // Too early. styledata will bring us back.
+      }
+    };
+
+    attempt();
+    gl.on("styledata", attempt);
+    gl.on("load", attempt);
 
     return () => {
       cancelled = true;
+      gl.off("styledata", attempt);
+      gl.off("load", attempt);
       installed.current = false;
       try {
         if (gl.getLayer("okeanos-field")) gl.removeLayer("okeanos-field");
@@ -144,7 +174,7 @@ export default function FieldRaster({ image, domain, opacity = 0.92, smooth = tr
   // before the style finishes loading is not dropped.
   useEffect(() => {
     if (!map || !image) return;
-    const source = installed.current ? map.getMap().getSource("okeanos-field") : null;
+    const source = map.getMap().getSource("okeanos-field") || null;
     if (source) source.updateImage({ url: imageDataToDataURL(image) });
     else pending.current = image;
   }, [map, image]);

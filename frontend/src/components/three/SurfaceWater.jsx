@@ -106,10 +106,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
 
-  // Update uniforms when state changes
-  useMemo(() => {
-    // uniform update logic handled in useFrame
-  }, [uniforms]);
+  // The uniforms above are mutated in useFrame; there is nothing to memoise.
 
   useFrame((s) => {
     if (!meshRef.current) return;
