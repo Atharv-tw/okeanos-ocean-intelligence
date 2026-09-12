@@ -111,7 +111,7 @@ export default function MapView({
       .catch((e) => setMetaError(e.message || String(e)));
   }, []);
 
-  const [railOpen, setRailOpen] = useState(typeof window !== "undefined" && window.innerWidth >= 768);
+  const [railOpen, setRailOpen] = useState(true);
   const [viewState, setViewState] = useState(INITIAL_VIEW);
   const [hover, setHover] = useState(null);
   const mapRef = useRef(null);
@@ -325,7 +325,7 @@ export default function MapView({
 
         {/* Right column */}
         {metadata && (
-          <div className="absolute right-2 top-16 md:right-4 md:top-4 z-10 flex w-[calc(50vw-1rem)] md:w-[268px] flex-col gap-2">
+          <div className="absolute max-md:right-2 max-md:top-4 right-4 top-4 z-10 flex max-md:w-[120px] w-[268px] flex-col gap-2">
             <Legend layer={layer} range={data?.range} depthM={depthM} />
           </div>
         )}
