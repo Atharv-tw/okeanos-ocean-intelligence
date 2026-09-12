@@ -131,7 +131,7 @@ export default function LocationPanel({
         onClick={onExplore}
         disabled={!point || isOcean === false}
         data-testid="explore-subsurface"
-        className="mt-3 max-md:mt-1.5 flex w-full items-center justify-center gap-2 rounded-md border border-cyan-400/60 bg-cyan-400/15 px-3 max-md:py-1.5 py-2.5 max-md:text-[10px] text-xs font-bold uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-600"
+        className="max-md:hidden mt-3 max-md:mt-1.5 flex w-full items-center justify-center gap-2 rounded-md border border-cyan-400/60 bg-cyan-400/15 px-3 max-md:py-1.5 py-2.5 max-md:text-[10px] text-xs font-bold uppercase tracking-widest text-cyan-100 transition hover:bg-cyan-400/25 disabled:cursor-not-allowed disabled:border-white/10 disabled:bg-white/5 disabled:text-slate-600"
       >
         Explore subsurface
         <ArrowRight className="h-3.5 w-3.5" />
