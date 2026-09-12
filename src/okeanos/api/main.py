@@ -326,8 +326,26 @@ def get_validation():
 
 @app.get("/observations/{month}", tags=["Inference"])
 def get_observations(month: str = Path(...)):
+    """Individual float tracks, which this project does not have.
+
+    The in-situ product is gridded ARGO: a monthly analysis on a 1 degree grid,
+    carrying no WMO numbers, cycles or trajectories. There is nothing honest to
+    return.
+
+    This returned `[]`, which is a different claim - "no floats reported in that
+    month" - and a false one. Floats reported; we do not hold their identities.
+    A 501 says the endpoint is unimplemented, which is the true statement, and
+    is what tests/test_api.py has been asserting.
+    """
     _ = month  # noqa: ARG001
-    return []
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            "Individual ARGO float tracks are not part of this project. The in-situ "
+            "product is gridded ARGO (monthly, 1°), which has no float identities. "
+            "Use /profile/{date} for the reconstructed column at a point."
+        ),
+    )
 
 # Keep profile endpoint for backward compatibility with UI routes if needed
 @app.get("/profile/{date}", tags=["Inference"])
