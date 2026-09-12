@@ -75,7 +75,24 @@ async function fetchJson(url) {
 export async function fetchMeta() {
   try {
     const meta = await fetchJson(`${ROOT_BASE}/metadata`);
-    
+
+    // The same two refusals the map's client makes, for the same reasons. This
+    // view had neither, so it would have drawn an untrained network's
+    // activations, or a Stage A reconstruction, as an ocean.
+    if (!meta.model_loaded) {
+      throw new Error(
+        "The API has no trained checkpoint loaded, so every temperature it returns " +
+        "would be an untrained network's activations. Not displaying them."
+      );
+    }
+    if (meta.stage !== "B") {
+      throw new Error(
+        `The API is serving Stage ${meta.stage} (${meta.in_channels} input channels). ` +
+        "Stage A inputs come from the target's own ocean model, which makes the " +
+        "reconstruction circular. Only Stage B satellite inputs are displayed."
+      );
+    }
+
     let timesteps = [];
     if (meta.splits && meta.splits.test) {
       const start = new Date(meta.splits.test[0]);
@@ -106,7 +123,7 @@ export async function fetchMeta() {
       regions: [{ id: "full", name: "North Indian Ocean", lat: [5, 30], lon: [45, 105] }],
       timesteps: timesteps,
       num_steps: timesteps.length,
-      stage: meta.stage || "B",
+      stage: meta.stage,
       fingerprint: meta.checkpoint_fingerprint
     };
   } catch (err) {

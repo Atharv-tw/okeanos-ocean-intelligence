@@ -20,7 +20,7 @@ from okeanos.api.schemas import (
     ReadyResponse,
 )
 from okeanos.api.service import ModelService
-from okeanos.grid import DEPTHS, INPUT_VARS
+from okeanos.grid import DEPTHS, INPUT_VARS, N_INPUT
 
 # Global service instance initialized in lifespan
 model_service: ModelService | None = None
@@ -48,6 +48,10 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Without this a browser cannot read them cross-origin, so the viewer's
+    # `response.headers.get("x-shape")` returns null and the shape check it
+    # guards passes on every payload - including one of the wrong shape.
+    expose_headers=["X-Shape", "X-Dtype", "X-Fill"],
 )
 
 
@@ -89,12 +93,32 @@ def readiness_check() -> ReadyResponse:
     return ReadyResponse(ready=True, model_loaded=True)
 
 
+# Stage A is the five GLORYS-derived channels, Stage B the seven satellite
+# ones. `grid.INPUT_VARS` defines Stage B; Stage A has no constant here.
+STAGE_A_CHANNELS = 5
+
+
+def _stage(in_channels: int) -> str:
+    """Which stage the loaded model actually takes its inputs from.
+
+    This was the constant "B". Both viewers refuse to display Stage A - it is
+    GLORYS predicting GLORYS, which `CLAUDE.md` says may never be presented as
+    a result - and with a constant here that refusal could never fire. A guard
+    that cannot fail certifies nothing.
+    """
+    if in_channels == N_INPUT:
+        return "B"
+    if in_channels == STAGE_A_CHANNELS:
+        return "A"
+    return "unknown"
+
+
 @app.get("/metadata", response_model=MetadataResponse, tags=["System"])
 def get_metadata() -> MetadataResponse:
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
     return MetadataResponse(
-        stage="B",
+        stage=_stage(model_service.in_channels),
         in_channels=model_service.in_channels,
         model_arch=model_service.model_arch,
         model_loaded=model_service.model_loaded,
