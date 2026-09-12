@@ -153,36 +153,60 @@ export async function fetchSlice({ depth, day, dataset = "ai" }) {
   };
 }
 
-export async function fetchVolume({ day, dataset = "ai" }) {
+/**
+ * Fifteen depth levels for a date, for whichever dataset the toggle names.
+ *
+ * Two of the three used to show something other than their label:
+ *
+ * - **GLORYS Reference** requested `/reference/{date}/0` - one 0 m slice - and
+ *   then copied that slice into all fifteen levels ("if it's a single slice,
+ *   just reuse offset 0"). The reanalysis appeared as a column of constant
+ *   temperature from the surface to 1000 m: no thermocline, in a viewer whose
+ *   subject is the thermocline. It now fetches each level.
+ * - **Satellite Input** fell through to `/volume/{date}`, the model's own
+ *   reconstruction, because the endpoint was chosen by "is it GLORYS?". The
+ *   inputs are surface fields and have no subsurface; there is nothing to
+ *   stack, so this returns null and the scene draws the surface alone.
+ */
+export async function fetchVolume({ day, dataset = "ai_reconstruction" }) {
   const dateStr = getDateString(day);
-  const endpoint = dataset === "glorys_reference" ? `/reference/${dateStr}/0` : `/volume/${dateStr}`;
-  // Note: if user asks for glorys reference volume, our backend currently only has /reference/date/depth.
-  // The current UI uses /volume/{day} predominantly.
-  const url = `${ROOT_BASE}${endpoint}`;
-  
+  const nz = DEPTH_LEVELS.length;
+
+  if (dataset === "satellite_input") return null;
+
+  if (dataset === "glorys_reference") {
+    const levels = await Promise.all(
+      DEPTH_LEVELS.map((depth) =>
+        fetchFloat16BinaryAs2D(`${ROOT_BASE}/reference/${dateStr}/${depth}`, GRID_NX, GRID_NY)
+      )
+    );
+    return {
+      day: dateStr,
+      dataset,
+      nx: GRID_NX,
+      ny: GRID_NY,
+      nz,
+      slices: levels.map((level, d) => ({ depth: DEPTH_LEVELS[d], data: level.data })),
+    };
+  }
+
+  const url = `${ROOT_BASE}/volume/${dateStr}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Failed to fetch volume from ${url}`);
-  
+
   const buffer = await response.arrayBuffer();
-  
-  const nz = DEPTH_LEVELS.length;
   const expectedBytes = nz * GRID_NX * GRID_NY * 2;
-  const singleSliceBytes = GRID_NX * GRID_NY * 2;
-  
-  if (buffer.byteLength !== expectedBytes && buffer.byteLength !== singleSliceBytes) {
-    throw new Error(`Invalid volume payload length. Expected ${expectedBytes} or ${singleSliceBytes} but got ${buffer.byteLength}`);
+  if (buffer.byteLength !== expectedBytes) {
+    throw new Error(`Invalid volume payload length. Expected ${expectedBytes} but got ${buffer.byteLength}`);
   }
 
   const uint16 = new Uint16Array(buffer);
   const slices = [];
   const pointsPerSlice = GRID_NX * GRID_NY;
-  
-  const isSingleSlice = buffer.byteLength === singleSliceBytes;
-  
+
   for (let d = 0; d < nz; d++) {
     const data = [];
-    // If it's a single slice (like GLORYS fallback), just reuse offset 0
-    const offset = isSingleSlice ? 0 : d * pointsPerSlice;
+    const offset = d * pointsPerSlice;
     for (let j = 0; j < GRID_NY; j++) {
       const row = [];
       for (let i = 0; i < GRID_NX; i++) {
