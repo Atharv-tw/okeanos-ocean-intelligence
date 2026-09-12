@@ -16,6 +16,29 @@ import { arrowsGeoJSON } from "../lib/vectors";
 
 const INITIAL_VIEW = { longitude: 75, latitude: 17.5, zoom: 4.1, pitch: 0, bearing: 0 };
 
+/**
+ * Where maplibre's worker actually lives.
+ *
+ * maplibre-gl 6 resolves its worker as `new URL("./maplibre-gl-worker.mjs",
+ * import.meta.url)`. Webpack rewrites `import.meta.url` to the bundled chunk's
+ * own path under /static/js/, where no such file is emitted - so the request
+ * 404s, the dev server answers with index.html, and the browser rejects it for
+ * its MIME type. The worker never boots.
+ *
+ * Nothing errors, because raster and image sources are decoded on the main
+ * thread: the basemap and the field kept painting while every *GeoJSON* source
+ * sat parsed-but-never-tiled at `isSourceLoaded() === false`. That silently
+ * removed the current and wind arrows, the domain mask, the domain outline and
+ * the selected-point marker - four of the five overlays on this screen.
+ *
+ * craco.config.js stages the file into public/ from the installed version;
+ * react-map-gl's `workerUrl` prop calls `setWorkerUrl` before constructing the
+ * map. Done through the prop rather than by importing maplibre here on purpose:
+ * a static `import "maplibre-gl"` pulls it out of its async chunk and adds
+ * ~120 kB gzip to the initial bundle.
+ */
+const WORKER_URL = `${process.env.PUBLIC_URL || ""}/maplibre-gl-worker.mjs`;
+
 const ESRI_ATTRIBUTION =
   'Basemap: <a href="https://www.esri.com/">Esri</a>, GEBCO, NOAA, National Geographic, Garmin';
 
@@ -68,10 +91,19 @@ const OUTLINE_LAYER = {
   type: "line",
   paint: { "line-color": "#22d3ee", "line-width": 1.5, "line-dasharray": [3, 3], "line-opacity": 0.7 },
 };
+// Direction is drawn *over* speed, so the arrows have to stay subordinate to the
+// ramp they annotate: pure white at 2 px covers the shading, and a fixed width is
+// either lost at zoom 4 or a thicket at zoom 8. The glyph *count* already adapts
+// through `stride`; this adapts the stroke. Same treatment the earlier viewer
+// settled on, which is the one that was ever actually looked at.
 const ARROW_LAYER = {
   id: "vector-arrows",
   type: "line",
-  paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 1.0 },
+  paint: {
+    "line-color": "#e2e8f0",
+    "line-opacity": 0.7,
+    "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.9, 8, 1.8],
+  },
 };
 const MARKER_LAYER = {
   id: "selected-marker",
@@ -238,6 +270,7 @@ export default function MapView({
         {metadata ? (
           <Map
             ref={mapRef}
+            workerUrl={WORKER_URL}
             mapStyle={MAP_STYLE}
             {...viewState}
             onMove={(e) => setViewState(e.viewState)}
