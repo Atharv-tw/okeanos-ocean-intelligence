@@ -91,10 +91,19 @@ const OUTLINE_LAYER = {
   type: "line",
   paint: { "line-color": "#22d3ee", "line-width": 1.5, "line-dasharray": [3, 3], "line-opacity": 0.7 },
 };
+// Direction is drawn *over* speed, so the arrows have to stay subordinate to the
+// ramp they annotate: pure white at 2 px covers the shading, and a fixed width is
+// either lost at zoom 4 or a thicket at zoom 8. The glyph *count* already adapts
+// through `stride`; this adapts the stroke. Same treatment the earlier viewer
+// settled on, which is the one that was ever actually looked at.
 const ARROW_LAYER = {
   id: "vector-arrows",
   type: "line",
-  paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 1.0 },
+  paint: {
+    "line-color": "#e2e8f0",
+    "line-opacity": 0.7,
+    "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.9, 8, 1.8],
+  },
 };
 const MARKER_LAYER = {
   id: "selected-marker",
