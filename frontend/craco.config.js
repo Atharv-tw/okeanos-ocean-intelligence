@@ -1,6 +1,51 @@
 // craco.config.js
+const fs = require("fs");
 const path = require("path");
 require("dotenv").config();
+
+/**
+ * Put maplibre's worker somewhere the browser can actually fetch it.
+ *
+ * maplibre-gl 6 is ESM-only and resolves its worker as
+ * `new URL("./maplibre-gl-worker.mjs", import.meta.url)`. Bundled by webpack,
+ * `import.meta.url` is the *chunk's* URL under /static/js/, where no such file
+ * is emitted - so the request 404s, the dev server answers with index.html, and
+ * the browser rejects it: "Failed to load module script: non-JavaScript MIME
+ * type text/html".
+ *
+ * The map still draws, which is why this went unnoticed: raster and image
+ * sources are decoded on the main thread. Everything GeoJSON is tiled in the
+ * worker, so the current and wind arrows, the domain mask, the domain outline
+ * and the selected-point marker were all stuck at `isSourceLoaded() === false`
+ * with their features parsed and never drawn.
+ *
+ * Copying the file into public/ and pointing `config.WORKER_URL` at it (see
+ * src/index.js) fixes dev and production alike. Staged here rather than
+ * committed so it can never drift from the installed version - the copies that
+ * were committed had already drifted - and with no new dependency, since CI
+ * installs with --frozen-lockfile.
+ */
+// Both files, not just the worker: maplibre-gl-worker.mjs is itself a module
+// and its first line imports "./maplibre-gl-shared.mjs". Staging only the
+// worker moves the 404 one level down and produces the identical MIME error.
+const MAPLIBRE_WORKER_FILES = ["maplibre-gl-worker.mjs", "maplibre-gl-shared.mjs"];
+
+function stageMaplibreWorker() {
+  for (const name of MAPLIBRE_WORKER_FILES) {
+    const from = path.resolve(__dirname, "node_modules/maplibre-gl/dist", name);
+    const to = path.resolve(__dirname, "public", name);
+    try {
+      if (!fs.existsSync(from)) continue;
+      const src = fs.readFileSync(from);
+      if (fs.existsSync(to) && Buffer.compare(fs.readFileSync(to), src) === 0) continue;
+      fs.writeFileSync(to, src);
+    } catch (err) {
+      console.warn(`[maplibre] could not stage ${name} into public/:`, err.message);
+    }
+  }
+}
+
+stageMaplibreWorker();
 
 // Check if we're in development/preview mode (not production build)
 // Craco sets NODE_ENV=development for start, NODE_ENV=production for build
