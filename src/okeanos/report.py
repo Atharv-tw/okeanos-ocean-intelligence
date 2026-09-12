@@ -729,6 +729,28 @@ def argo_figure(found: list[tuple[str, dict, dict]], path: Path, product: str) -
     log.info("figure -> %s", path)
 
 
+def _argo_sidecar(product: str, meta: dict, unet_meta: dict, path: Path) -> None:
+    """What the CSV beside it is a measurement *of*.
+
+    The API serves these numbers to the viewer, and a skill figure without its
+    reference product, its period and its scope is a number a reader will
+    reasonably assume is the error at the point they clicked. The CSV has no
+    room for that, so it travels here.
+    """
+    path.write_text(json.dumps({
+        "product": product,
+        "source": meta.get("argo_description"),
+        "scope": "basin-wide",
+        "eval_split": meta.get("eval_split"),
+        "matched_months": meta.get("matched_months"),
+        "first_month": meta.get("first_month"),
+        "last_month": meta.get("last_month"),
+        "seeds": len(unet_meta.get("seeds") or []),
+        "note": ("Basin-wide skill against independent gridded ARGO over the "
+                 "matched months. Not the error at any particular point."),
+    }, indent=2) + "\n", encoding="utf-8")
+
+
 def _argo_csv(found: list[tuple[str, dict, dict]], path: Path) -> None:
     """Per-depth table. The column names are a contract: the API's /validation
     and `okeanos.variance` read `<label>_rmse` from the headline file."""
@@ -1066,6 +1088,8 @@ def write_argo_report() -> bool:
     ]
 
     _argo_csv(found, REPORTS / "argo_validation.csv")
+    _argo_sidecar(names[head], meta, metas.get("U-Net (Stage B)", {}),
+                  REPORTS / "argo_validation.json")
     (REPORTS / "argo_validation.md").write_text("\n".join(lines), encoding="utf-8")
     log.info("wrote %s", REPORTS / "argo_validation.md")
     return True

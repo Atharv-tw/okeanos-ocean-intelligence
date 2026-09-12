@@ -223,12 +223,18 @@ export async function fetchObservationProfile({ id, day }) {
   });
 }
 
-export async function fetchValidation({ day, lat, lon }) {
-  let url = `${ROOT_BASE}/validation`;
-  if (lat != null && lon != null) {
-    url += `?lat=${lat}&lon=${lon}`;
-  }
-  return fetchJson(url);
+/**
+ * Basin-wide skill against independent gridded ARGO, by depth.
+ *
+ * No point is passed, because no point can be answered. This used to send the
+ * clicked lat/lon, and the API scaled every number by a sine of the
+ * coordinates - so the panel showed a different "accuracy" wherever you
+ * clicked, all of it invented. The measurement is 24 months of basin-wide
+ * monthly means on a 1 degree grid; `meta` carries the product and period so
+ * the caller can say so.
+ */
+export async function fetchValidation() {
+  return fetchJson(`${ROOT_BASE}/validation`);
 }
 
 /**

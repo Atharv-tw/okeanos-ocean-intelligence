@@ -22,6 +22,7 @@ function Stat({ label, value, tone, small }) {
 export default function CuboidAnalyzer({ point, ramp, onBack }) {
   const [data, setData] = useState(null);
   const [skill, setSkill] = useState(null);
+  const [skillMeta, setSkillMeta] = useState(null);
   const [active, setActive] = useState(0);
   const [expandedGraph, setExpandedGraph] = useState(false);
 
@@ -31,8 +32,14 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
     fetchProfileAt(target)
       .then(setData)
       .catch(() => toast.error("Failed to load profile — is the API running?"));
-    fetchValidation({ day: target.date, lat: target.lat, lon: target.lon })
-      .then((v) => setSkill(v.stats || []))
+    // Basin-wide, and deliberately not passed this point: the panel below says
+    // "not measured at this point", and it used to say that while showing
+    // numbers the API had scaled by a sine of these very coordinates.
+    fetchValidation()
+      .then((v) => {
+        setSkill(v.stats || []);
+        setSkillMeta(v.meta || null);
+      })
       .catch(() => setSkill([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.lat, target.lon, target.date]);
@@ -209,8 +216,12 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
             <div className="label-caps text-cyan-300">Skill vs ARGO by depth</div>
           </div>
           <p className="text-[9px] font-mono text-slate-500 mb-4 leading-snug shrink-0">
-            Basin-wide, U-Net Stage B against independent Roemmich-Gilson observations.
-            From <span className="text-slate-400">reports/argo_validation.csv</span>. Not measured at this point.
+            Basin-wide, U-Net Stage B against independent{" "}
+            <span className="text-slate-400">{skillMeta?.product || "gridded ARGO"}</span>
+            {skillMeta?.matched_months
+              ? ` over ${skillMeta.matched_months} months (${skillMeta.first_month}–${skillMeta.last_month})`
+              : ""}
+            . From <span className="text-slate-400">reports/argo_validation.csv</span>. Not measured at this point.
           </p>
           
           {skill === null && <p className="font-mono text-[10px] text-slate-500">Loading…</p>}

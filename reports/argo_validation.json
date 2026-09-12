@@ -1,0 +1,11 @@
+{
+  "product": "INCOIS gridded ARGO",
+  "source": "INCOIS gridded ARGO (incois_argo_mnt_VAM, erddap.incois.gov.in), 1 deg monthly variational analysis",
+  "scope": "basin-wide",
+  "eval_split": "val",
+  "matched_months": 24,
+  "first_month": "2020-01",
+  "last_month": "2021-12",
+  "seeds": 3,
+  "note": "Basin-wide skill against independent gridded ARGO over the matched months. Not the error at any particular point."
+}

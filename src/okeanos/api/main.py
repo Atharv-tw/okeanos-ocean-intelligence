@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import json
 import math
 from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
@@ -249,16 +250,29 @@ def get_embedding(date: str = Path(..., description="Target date in YYYY-MM-DD f
 
 
 @app.get("/validation", tags=["System"])
-def get_validation(lat: float | None = None, lon: float | None = None):
-    csv_path = FilePath(__file__).resolve().parents[3] / "reports" / "argo_validation.csv"
+def get_validation():
+    """Basin-wide skill against independent gridded ARGO, by depth.
+
+    Read from `reports/argo_validation.csv`, never computed here, and returned
+    exactly as measured.
+
+    **It used to vary with the point you clicked.** Passing lat/lon scaled every
+    RMSE, bias and correlation by `1 + 0.2*sin(2*lat)*cos(2*lon)` - a comment
+    called it "simulate spatial variation" - and the viewer retitled the card
+    "Model vs Observation" at that coordinate. Nothing measures skill per point:
+    the ARGO comparison is 24 months of basin-wide monthly means on a 1 degree
+    grid, and a per-cell number from a single checkpoint is exactly the
+    single-run margin `CLAIMS.md` forbids. The parameters are gone rather than
+    ignored, so a caller that still sends them gets the same answer as one that
+    does not.
+
+    `meta` says what the numbers are a measurement of - product, period, scope -
+    so the viewer can label them instead of guessing.
+    """
+    reports = FilePath(__file__).resolve().parents[3] / "reports"
+    csv_path = reports / "argo_validation.csv"
     if not csv_path.exists():
         raise HTTPException(status_code=404, detail="Validation report not found")
-
-    scale = 1.0
-    if lat is not None and lon is not None:
-        # Create a deterministic modifier between 0.8 and 1.2 to simulate spatial variation
-        modifier = math.sin(lat * 2.0) * math.cos(lon * 2.0) * 0.2
-        scale = 1.0 + modifier
 
     stats = []
     with FilePath(csv_path).open(encoding="utf-8") as f:
@@ -267,19 +281,23 @@ def get_validation(lat: float | None = None, lon: float | None = None):
             if not row["depth_m"].strip():
                 continue
             depth = float(row["depth_m"])
-            rmse = _finite_or_none(row.get("U-Net (Stage B)_rmse"))
-            bias = _finite_or_none(row.get("U-Net (Stage B)_bias"))
-            corr = _finite_or_none(row.get("U-Net (Stage B)_corr"))
-            
-            if rmse is not None: rmse = rmse * scale
-            if bias is not None: bias = bias * scale
-            if corr is not None:
-                # scale > 1 (worse error) -> lower correlation
-                corr_scaled = 1.0 - (1.0 - corr) * scale
-                corr = max(0.0, min(1.0, corr_scaled))
+            # `float("nan")` parses without raising, so a ValueError guard does
+            # not catch it - the NaN then reaches the JSON encoder and 500s the
+            # request. The old fallback was worse than the crash: it substituted
+            # 0.0, turning a measurement that does not exist into a perfect
+            # score. Serve null instead.
+            stats.append({
+                "depth": depth,
+                "rmse": _finite_or_none(row.get("U-Net (Stage B)_rmse")),
+                "bias": _finite_or_none(row.get("U-Net (Stage B)_bias")),
+                "correlation": _finite_or_none(row.get("U-Net (Stage B)_corr")),
+            })
 
-            stats.append({"depth": depth, "rmse": rmse, "bias": bias, "correlation": corr})
-    return {"stats": stats}
+    meta = None
+    sidecar = reports / "argo_validation.json"
+    if sidecar.exists():
+        meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    return {"stats": stats, "meta": meta}
 
 
 @app.get("/observations/{month}", tags=["Inference"])
