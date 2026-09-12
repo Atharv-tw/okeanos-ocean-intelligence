@@ -1,6 +1,6 @@
 import { DataUtils } from 'three';
 
-const ROOT_BASE = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+const ROOT_BASE = process.env.REACT_APP_BACKEND_URL || "https://65.1.95.49.nip.io";
 const API_BASE = `${ROOT_BASE}/api`;
 
 const GRID_NX = 241;

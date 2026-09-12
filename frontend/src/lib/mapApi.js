@@ -1,4 +1,4 @@
-const API_BASE = (process.env.REACT_APP_API_URL || "http://localhost:8000").replace(/\/$/, "");
+const API_BASE = (process.env.REACT_APP_API_URL || "https://65.1.95.49.nip.io").replace(/\/$/, "");
 
 export class MapDataError extends Error {}
 
