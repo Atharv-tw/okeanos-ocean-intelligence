@@ -71,7 +71,7 @@ const OUTLINE_LAYER = {
 const ARROW_LAYER = {
   id: "vector-arrows",
   type: "line",
-  paint: { "line-color": "#e2e8f0", "line-width": 1, "line-opacity": 0.55 },
+  paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 1.0 },
 };
 const MARKER_LAYER = {
   id: "selected-marker",
@@ -111,7 +111,7 @@ export default function MapView({
       .catch((e) => setMetaError(e.message || String(e)));
   }, []);
 
-  const [railOpen, setRailOpen] = useState(true);
+  const [railOpen, setRailOpen] = useState(typeof window !== "undefined" && window.innerWidth >= 768);
   const [viewState, setViewState] = useState(INITIAL_VIEW);
   const [hover, setHover] = useState(null);
   const mapRef = useRef(null);
@@ -143,15 +143,6 @@ export default function MapView({
     });
   }, [data, layer]);
 
-  const imageUrl = useMemo(() => {
-    if (!image) return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const ctx = canvas.getContext("2d");
-    ctx.putImageData(image, 0, 0);
-    return canvas.toDataURL();
-  }, [image]);
 
   const stride = Math.max(2, Math.round(8 / Math.pow(2, viewState.zoom - 4)));
   const arrows = useMemo(() => {
@@ -254,7 +245,7 @@ export default function MapView({
             cursor="crosshair"
             maxBounds={maxBounds}
           >
-            {imageUrl && domain && (
+            {image && domain && (
               <FieldRaster
                 image={image}
                 domain={domain}
@@ -265,15 +256,15 @@ export default function MapView({
             )}
 
             <Source id="domain-mask-src" type="geojson" data={MASK_GEOJSON}>
-              <Layer {...MASK_LAYER} />
+              <Layer {...MASK_LAYER} source="domain-mask-src" />
             </Source>
             <Source id="domain-outline-src" type="geojson" data={DOMAIN_OUTLINE}>
-              <Layer {...OUTLINE_LAYER} />
+              <Layer {...OUTLINE_LAYER} source="domain-outline-src" />
             </Source>
 
             {arrows && (
               <Source id="vector-arrows-src" type="geojson" data={arrows}>
-                <Layer {...ARROW_LAYER} />
+                <Layer {...ARROW_LAYER} source="vector-arrows-src" />
               </Source>
             )}
 
@@ -292,7 +283,7 @@ export default function MapView({
         )}
 
         {/* Left column */}
-        <div className="pointer-events-none absolute inset-y-4 left-4 z-10 flex w-[264px] flex-col gap-3">
+        <div className="pointer-events-none absolute top-4 bottom-24 md:bottom-4 left-2 md:left-4 z-10 flex w-[264px] flex-col gap-3">
           <button
             onClick={() => setRailOpen((o) => !o)}
             className="hud-btn pointer-events-auto flex w-fit items-center gap-2 rounded-md px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-widest"
@@ -334,13 +325,13 @@ export default function MapView({
 
         {/* Right column */}
         {metadata && (
-          <div className="absolute right-4 top-4 z-10 flex w-[268px] flex-col gap-2">
+          <div className="absolute right-2 top-16 md:right-4 md:top-4 z-10 flex w-[calc(50vw-1rem)] md:w-[268px] flex-col gap-2">
             <Legend layer={layer} range={data?.range} depthM={depthM} />
           </div>
         )}
 
         {metadata && (
-          <div className="absolute bottom-4 left-1/2 z-10 w-[min(30rem,calc(100%-24rem))] -translate-x-1/2">
+          <div className="absolute bottom-4 left-1/2 z-10 w-[calc(100%-2rem)] md:w-[min(30rem,calc(100%-24rem))] -translate-x-1/2">
             <Timeline
               date={date}
               onChange={setDate}
@@ -399,7 +390,7 @@ function Header({ metadata, currentView, onViewChange }) {
     <header className="z-30 flex items-center justify-between border-b border-white/10 bg-slate-950 px-5 py-2.5">
       <div>
         <h1 className="font-mono text-base font-bold tracking-wide text-white">OKEANOS</h1>
-        <p className="text-[10px] uppercase tracking-widest text-cyan-400">
+        <p className="max-md:hidden text-[10px] uppercase tracking-widest text-cyan-400">
           North Indian Ocean · subsurface temperature reconstruction
         </p>
       </div>
