@@ -1,12 +1,14 @@
 # What we can say, and what we cannot
 
-Source material for the deck and the idea document. **Updated 5 September 2026,
-after the held-out year was scored.** A slide built from anything older than
-that is likely to be claiming at least one thing on the "cannot say" list — the
-2022 result changed the headline.
+Source material for the deck and the idea document. **Updated 11 September
+2026, after the ARGO validation moved to INCOIS and its climatology row was
+found broken.** A slide built from anything older than that is likely to be
+claiming at least one thing on the "cannot say" list — the 2022 result changed
+the headline on 5 September, and the ARGO section changed on 11 September.
 
 Every number here regenerates: `python -m okeanos.report`,
-`python -m okeanos.argo_final`, `python -m okeanos.variance`.
+`python -m okeanos.validate_argo`, `python -m okeanos.argo_final`,
+`python -m okeanos.variance`.
 
 ---
 
@@ -18,9 +20,10 @@ daily. **On a held-out year the reconstruction beats day-of-year climatology by
 23% below the surface and 29% in the thermocline, and is level with gradient
 boosting on both.** Its central latent representation compresses 24× — 768
 channels to 32 — with no detectable penalty, under two different target
-formulations. Against independent ARGO floats it scores at least as close as
-the reanalysis it was trained on, though a roughness-matched control shows most
-of that margin is its smoothness rather than skill.
+formulations. Against INCOIS gridded ARGO it is closer to the floats than the
+reanalysis it was trained on - though mostly through being smoother - and a
+day-of-year climatology is closer than either, so the float comparison does not
+by itself show skill beyond climatology.
 
 ---
 
@@ -67,20 +70,33 @@ ones with a measured spread**; the baselines are single runs.
 - These are *validation* numbers, kept for the architecture comparisons above.
   For any claim about how well the system works, use the held-out table.
 
-### Against independent ARGO floats — 24 contemporaneous months, ARGO's 1° grid
+### Against INCOIS gridded ARGO — 24 contemporaneous months, its 1° grid
 
-| | below-surface | thermocline |
+The in-situ product the PS names. Scored only where its own relative analysis
+error is at most 0.5, so cells it fills from its first guess — the Persian Gulf,
+the Andaman Sea — do not count as observations. Roemmich-Gilson alongside as a
+cross-check.
+
+| below-surface | INCOIS | RG |
 |---|---:|---:|
-| Climatology | 0.965 | 1.326 |
-| GLORYS (the training target) | 0.843 | 1.306 |
-| GLORYS smoothed to the network's roughness | 0.800 | 1.247 |
-| **U-Net (768), 3 seeds** | 0.7816 ± 0.0182 | 1.2017 ± 0.0243 |
-| **U-Net (latent 32), 3 seeds** | **0.7764 ± 0.0095** | **1.1902 ± 0.0309** |
+| **Climatology** | **0.821** | **0.730** |
+| U-Net (latent 32), 3 seeds | 0.854 ± 0.016 | 0.776 ± 0.010 |
+| GLORYS smoothed to the network's roughness | 0.858 | 0.800 |
+| GLORYS (the training target) | 0.906 | 0.843 |
 
-**Always show the smoothed row.** Under the roughness-matched control, about
-73% of the below-surface gap and 54% of the thermocline gap closes. What
-survives below the surface is 1.8 sem for the 768 model and 4.2 for latent-32;
-the thermocline is 3.2–3.3 sem. Suggestive, not proven.
+**Lead with the climatology row, because a judge will find it.** Both products
+put climatology first, the network second and GLORYS last, on both aggregates.
+What can be said:
+
+- the network is closer to independent floats than the reanalysis it was
+  trained on — **5.8%** against INCOIS — but a roughness-matched GLORYS closes
+  92% of that, so it is mostly smoothness;
+- a monthly 1° analysis of sparse floats rewards smoothness, and climatology is
+  the smoothest field there is, so **this comparison cannot show skill beyond
+  climatology** — the held-out daily comparison is where that is shown;
+- on correlation the network beats climatology at every level to 200 m; on
+  RMSE it loses mainly to a warm thermocline bias inherited from GLORYS
+  (+1.5 °C at 100 m).
 
 ### The compact representation
 
@@ -101,8 +117,9 @@ the thermocline is 3.2–3.3 sem. Suggestive, not proven.
   useful at 50–200 m, and looks good below 500 m partly because variance is low.
 - The thermocline metric is **8× noisier across seeds** than the below-surface
   one (sd 0.0093 vs 0.0012).
-- Scores against ARGO are **15× noisier across seeds** than scores against
-  GLORYS (0.0179 vs 0.0012).
+- Scores against ARGO are **much noisier across seeds** than scores against
+  GLORYS: for the frozen seeds, sd 0.016 against INCOIS and 0.010 against RG,
+  where the GLORYS-scored spread is 0.0018.
 
 ---
 
@@ -113,7 +130,9 @@ supportable now.
 
 | do not say | why | say instead |
 |---|---|---|
-| "Beats the reanalysis against independent floats" | ~73% of the below-surface margin is smoothness; a roughness-matched GLORYS closes most of it | "Scores at least as close to the floats as the reanalysis, with part of that margin attributable to lower grid-scale variability" |
+| "Beats the reanalysis against independent floats" | Against INCOIS, 92% of the below-surface margin is smoothness; a roughness-matched GLORYS closes almost all of it | "Scores closer to the floats than the reanalysis, largely because it is smoother" |
+| "Beats climatology against independent ARGO" / "19% better than climatology against floats" | **Retracted.** The climatology row was fitted on the same 92 days-of-year every year; fitted properly it beats the network against both INCOIS and RG | "Against gridded ARGO a day-of-year climatology scores closest; the float comparison does not by itself show skill beyond climatology" |
+| "Validated against Roemmich-Gilson ARGO" as the headline | The PS names INCOIS gridded ARGO | "Validated against INCOIS gridded ARGO, with Roemmich-Gilson as a cross-check" |
 | "Average pooling improves the model" | **Withdrawn.** Measured against one control run that turned out to be the worst of three on the thermocline; against the mean the margin is 0.1 sd | nothing — the arm is not established |
 | "Our U-Net beats gradient boosting" | On the **held-out year** GBM is ahead below the surface by 0.6 sd and the network ahead in the thermocline by 0.8 sd — neither is a difference | "Level with gradient boosting on the held-out year; both beat the baselines by a wide margin" |
 | "The reconstruction resolves mesoscale features" | It produces about half GLORYS's grid-scale gradient | "Reconstructs basin-scale structure; does not resolve eddy-scale variability" |
@@ -122,7 +141,7 @@ supportable now.
 | "The compact model is smaller" | latent-32 has **more** parameters — 16,339,487 vs 16,288,767; the 1×1 projections cost more than the narrowing saves | "Compressed the representation, not the parameter count" |
 | "Deep learning is necessary for this problem" | On 2022 gradient boosting matches the network on both aggregates — and it receives latitude, longitude and annual harmonics the network never sees | "Both the convolutional model and gradient boosting beat the baselines substantially; on equal footing they are level, and the feature asymmetry favours the baseline" |
 | "The limit is the information in the surface fields" | Not established. Five levers were tested; feature representation, temporal context and loss design were not | "Changing the target formulation alone is unlikely to address the current ceiling" |
-| any single-run margin | seed spread is 0.0012 below-surface, 0.0093 thermocline, 0.0179 against ARGO | quote the mean and spread of three seeds |
+| any single-run margin | seed spread is 0.0012 below-surface, 0.0093 thermocline, 0.016 against INCOIS ARGO | quote the mean and spread of three seeds |
 
 ---
 
@@ -139,9 +158,13 @@ Worth telling in this order, because each step earns the next:
    temperature.
 4. **What the latent does not do.** Removing the skips at identical parameter
    count costs 8%; the compact representation is not a complete description.
-5. **Independent validation.** ARGO floats, 24 contemporaneous months.
-6. **The control we ran on ourselves.** Roughness-matched GLORYS, to test
-   whether our apparent advantage was smoothness. Most of it was.
+5. **Independent validation.** INCOIS gridded ARGO — the product the PS names —
+   24 contemporaneous months, scored only where floats determine the value;
+   Roemmich-Gilson as a cross-check. Climatology scores closest on both.
+6. **The controls we ran on ourselves.** Roughness-matched GLORYS, to test
+   whether our apparent advantage over the reanalysis was smoothness — most of
+   it was. And a broken climatology row, found and fixed, which removed a 19%
+   margin we had been quoting.
 7. **One held-out year, scored once.** 2022 — and it says the network and
    gradient boosting are level, which is reported rather than buried.
 
@@ -156,7 +179,8 @@ RMSE. Lead with them in questions.
 |---|---|---|
 | **held-out 2022** | **`reports/held_out_2022.md`** | `python -m okeanos.report` |
 | baseline ladder (validation) | `reports/baseline_comparison.md` | `python -m okeanos.report` |
-| ARGO + roughness control | `reports/argo_final_table.md` | `python -m okeanos.argo_final` |
+| ARGO, INCOIS headline + RG cross-check | `reports/argo_validation.md` | `python -m okeanos.validate_argo` (and `--source rg`) |
+| ARGO + roughness control | `reports/argo_final_table.md` (`_rg.md`) | `python -m okeanos.argo_final` (and `--source rg`) |
 | structure retained | `reports/variance_diagnostic.md` | `python -m okeanos.variance` |
 | every scored run | `results/history.jsonl` | append-only |
 | why each choice was made | `docs/DECISIONS.md` | — |

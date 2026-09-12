@@ -1,6 +1,6 @@
 import { DataUtils } from 'three';
 
-const ROOT_BASE = process.env.REACT_APP_BACKEND_URL || "http://localhost:8000";
+const ROOT_BASE = process.env.REACT_APP_BACKEND_URL || "https://65.1.95.49.nip.io";
 const API_BASE = `${ROOT_BASE}/api`;
 
 const GRID_NX = 241;
@@ -75,7 +75,24 @@ async function fetchJson(url) {
 export async function fetchMeta() {
   try {
     const meta = await fetchJson(`${ROOT_BASE}/metadata`);
-    
+
+    // The same two refusals the map's client makes, for the same reasons. This
+    // view had neither, so it would have drawn an untrained network's
+    // activations, or a Stage A reconstruction, as an ocean.
+    if (!meta.model_loaded) {
+      throw new Error(
+        "The API has no trained checkpoint loaded, so every temperature it returns " +
+        "would be an untrained network's activations. Not displaying them."
+      );
+    }
+    if (meta.stage !== "B") {
+      throw new Error(
+        `The API is serving Stage ${meta.stage} (${meta.in_channels} input channels). ` +
+        "Stage A inputs come from the target's own ocean model, which makes the " +
+        "reconstruction circular. Only Stage B satellite inputs are displayed."
+      );
+    }
+
     let timesteps = [];
     if (meta.splits && meta.splits.test) {
       const start = new Date(meta.splits.test[0]);
@@ -106,7 +123,7 @@ export async function fetchMeta() {
       regions: [{ id: "full", name: "North Indian Ocean", lat: [5, 30], lon: [45, 105] }],
       timesteps: timesteps,
       num_steps: timesteps.length,
-      stage: meta.stage || "B",
+      stage: meta.stage,
       fingerprint: meta.checkpoint_fingerprint
     };
   } catch (err) {
@@ -136,36 +153,60 @@ export async function fetchSlice({ depth, day, dataset = "ai" }) {
   };
 }
 
-export async function fetchVolume({ day, dataset = "ai" }) {
+/**
+ * Fifteen depth levels for a date, for whichever dataset the toggle names.
+ *
+ * Two of the three used to show something other than their label:
+ *
+ * - **GLORYS Reference** requested `/reference/{date}/0` - one 0 m slice - and
+ *   then copied that slice into all fifteen levels ("if it's a single slice,
+ *   just reuse offset 0"). The reanalysis appeared as a column of constant
+ *   temperature from the surface to 1000 m: no thermocline, in a viewer whose
+ *   subject is the thermocline. It now fetches each level.
+ * - **Satellite Input** fell through to `/volume/{date}`, the model's own
+ *   reconstruction, because the endpoint was chosen by "is it GLORYS?". The
+ *   inputs are surface fields and have no subsurface; there is nothing to
+ *   stack, so this returns null and the scene draws the surface alone.
+ */
+export async function fetchVolume({ day, dataset = "ai_reconstruction" }) {
   const dateStr = getDateString(day);
-  const endpoint = dataset === "glorys_reference" ? `/reference/${dateStr}/0` : `/volume/${dateStr}`;
-  // Note: if user asks for glorys reference volume, our backend currently only has /reference/date/depth.
-  // The current UI uses /volume/{day} predominantly.
-  const url = `${ROOT_BASE}${endpoint}`;
-  
+  const nz = DEPTH_LEVELS.length;
+
+  if (dataset === "satellite_input") return null;
+
+  if (dataset === "glorys_reference") {
+    const levels = await Promise.all(
+      DEPTH_LEVELS.map((depth) =>
+        fetchFloat16BinaryAs2D(`${ROOT_BASE}/reference/${dateStr}/${depth}`, GRID_NX, GRID_NY)
+      )
+    );
+    return {
+      day: dateStr,
+      dataset,
+      nx: GRID_NX,
+      ny: GRID_NY,
+      nz,
+      slices: levels.map((level, d) => ({ depth: DEPTH_LEVELS[d], data: level.data })),
+    };
+  }
+
+  const url = `${ROOT_BASE}/volume/${dateStr}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Failed to fetch volume from ${url}`);
-  
+
   const buffer = await response.arrayBuffer();
-  
-  const nz = DEPTH_LEVELS.length;
   const expectedBytes = nz * GRID_NX * GRID_NY * 2;
-  const singleSliceBytes = GRID_NX * GRID_NY * 2;
-  
-  if (buffer.byteLength !== expectedBytes && buffer.byteLength !== singleSliceBytes) {
-    throw new Error(`Invalid volume payload length. Expected ${expectedBytes} or ${singleSliceBytes} but got ${buffer.byteLength}`);
+  if (buffer.byteLength !== expectedBytes) {
+    throw new Error(`Invalid volume payload length. Expected ${expectedBytes} but got ${buffer.byteLength}`);
   }
 
   const uint16 = new Uint16Array(buffer);
   const slices = [];
   const pointsPerSlice = GRID_NX * GRID_NY;
-  
-  const isSingleSlice = buffer.byteLength === singleSliceBytes;
-  
+
   for (let d = 0; d < nz; d++) {
     const data = [];
-    // If it's a single slice (like GLORYS fallback), just reuse offset 0
-    const offset = isSingleSlice ? 0 : d * pointsPerSlice;
+    const offset = d * pointsPerSlice;
     for (let j = 0; j < GRID_NY; j++) {
       const row = [];
       for (let i = 0; i < GRID_NX; i++) {
@@ -205,30 +246,25 @@ export async function fetchCurrents({ day, depth = 0 }) {
   }
 }
 
-export async function fetchObservations({ day }) {
-  const dateStr = getDateString(day);
-  // Convert YYYY-MM-DD to YYYY-MM
-  const month = dateStr.substring(0, 7);
-  return fetchJson(`${ROOT_BASE}/observations/${month}`).catch((err) => {
-    console.warn("Observations not fully supported natively. Returning empty array.", err);
-    return { observations: [] };
-  });
-}
+/* fetchObservations and fetchObservationProfile lived here and had no callers.
+ * The second is worth remembering: given any observation id it requested the
+ * *model's* column at a hardcoded 15°N 65°E and returned it as that
+ * observation's profile. There are no float observations in this project to
+ * ask for - the in-situ product is a monthly 1° analysis - so there is nothing
+ * for either to return. */
 
-export async function fetchObservationProfile({ id, day }) {
-  const dateStr = getDateString(day);
-  return fetchJson(`${ROOT_BASE}/profile/${dateStr}?lat=15.0&lon=65.0`).catch((err) => {
-     console.warn("Raw profiles unsupported", err);
-     return null;
-  });
-}
-
-export async function fetchValidation({ day, lat, lon }) {
-  let url = `${ROOT_BASE}/validation`;
-  if (lat != null && lon != null) {
-    url += `?lat=${lat}&lon=${lon}`;
-  }
-  return fetchJson(url);
+/**
+ * Basin-wide skill against independent gridded ARGO, by depth.
+ *
+ * No point is passed, because no point can be answered. This used to send the
+ * clicked lat/lon, and the API scaled every number by a sine of the
+ * coordinates - so the panel showed a different "accuracy" wherever you
+ * clicked, all of it invented. The measurement is 24 months of basin-wide
+ * monthly means on a 1 degree grid; `meta` carries the product and period so
+ * the caller can say so.
+ */
+export async function fetchValidation() {
+  return fetchJson(`${ROOT_BASE}/validation`);
 }
 
 /**

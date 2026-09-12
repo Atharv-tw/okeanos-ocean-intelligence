@@ -53,17 +53,33 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
   const matRef = useRef();
   const palette = PALETTES[state.paletteName] || PALETTES.thermal;
 
-  const dataTex = useMemo(() => {
+  const avgSurfaceColor = useMemo(() => {
+    let sum = 0;
+    let count = 0;
+    for (let j = 0; j < surface.ny; j++) {
+      for (let i = 0; i < surface.nx; i++) {
+        const v = surface.data[j][i];
+        if (!isNaN(v) && v !== null) {
+          sum += v;
+          count++;
+        }
+      }
+    }
     const range = surface.var === "sst"
       ? [state.colorMin, state.colorMax]
       : [surface.min, surface.max];
-    return buildTexture(surface.data, surface.nx, surface.ny, palette, range[0], range[1]);
+      
+    const avgTemp = count > 0 ? sum / count : range[0];
+    let t = (avgTemp - range[0]) / (range[1] - range[0] || 1);
+    const [r, g, b] = sampleColor(t, palette);
+    return new THREE.Color(`rgb(${r},${g},${b})`);
   }, [surface, palette, state.colorMin, state.colorMax]);
 
   const waterNormals = useLoader(THREE.TextureLoader, WATER_NORMALS_URL);
   useMemo(() => {
     waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
-    waterNormals.repeat.set(28, 14); // Reverted back to high-res ocean ripples
+    // Lowered repeat from (28, 14) to (4, 2) to make the normal map texture HUGE (zoomed-in slice look)
+    waterNormals.repeat.set(4, 2);
     return null;
   }, [waterNormals]);
 
@@ -79,7 +95,6 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
 
   const uniforms = useMemo(() => ({
     uTime: { value: 0 },
-    uDataMap: { value: dataTex },
     uNormalMap: { value: waterNormals },
     uBaseColor: { value: new THREE.Color("#146aa5") },
     uSunHeight: { value: 0.9 },
@@ -88,23 +103,32 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     uDataW: { value: dataW },
     uDataH: { value: dataH },
     uOverlay: { value: state.showSurface ? 0.85 : 0.0 },
-  }), [dataTex, waterNormals, planeW, planeH, dataW, dataH, state.showSurface]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), []);
+
+  // The uniforms above are mutated in useFrame; there is nothing to memoise.
 
   useFrame((s) => {
-    if (!matRef.current) return;
     if (!meshRef.current) return;
     const t = s.clock.elapsedTime;
     uniforms.uTime.value = t;
     const sun = sunHeight(day || 0);
     uniforms.uSunHeight.value = sun;
-    uniforms.uBaseColor.value.lerpColors(
-      new THREE.Color("#03142a"),
-      new THREE.Color("#146aa5"),
-      Math.pow(Math.max(0, sun), 0.7),
-    );
+    uniforms.uBaseColor.value.copy(avgSurfaceColor).multiplyScalar(0.4 + 0.6 * Math.pow(Math.max(0, sun), 0.7));
     uniforms.uOverlay.value = state.showSurface ? 0.85 : 0.0;
 
-    // Displace vertices on GPU instead of CPU for massive performance gain
+    // Displace vertices (fluid waves) - Reverted to smooth, realistic levels
+    const pos = meshRef.current.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const swell = Math.sin(x * 0.08 + t * 0.4) * 0.42 + Math.cos(y * 0.1 + t * 0.35) * 0.32;
+      const chop = Math.sin(x * 0.35 + y * 0.28 + t * 1.2) * 0.11;
+      const micro = Math.sin(x * 1.1 + y * 0.9 + t * 2.5) * 0.03;
+      pos.setZ(i, swell + chop + micro);
+    }
+    pos.needsUpdate = true;
+    meshRef.current.geometry.computeVertexNormals();
     waterNormals.offset.x = (t * 0.011) % 1;
     waterNormals.offset.y = (t * 0.008) % 1;
   });
@@ -119,59 +143,12 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
         varying vec3 vNormal;
         varying vec2 vNormalUv;
         varying float vElev;
-        uniform float uTime;
-
-        // Gerstner Wave implementation (sharp peaks, flat troughs like FFT oceans)
-        vec3 gerstnerWave(vec2 pos, vec2 dir, float steepness, float wavelength, float speed, float time, inout vec3 tangent, inout vec3 binormal) {
-            float k = 2.0 * 3.14159 / wavelength;
-            float c = sqrt(9.81 / k);
-            vec2 d = normalize(dir);
-            float f = k * (dot(d, pos) - c * time * speed);
-            float a = steepness / k;
-            
-            float wa = k * a;
-            float S = sin(f);
-            float C = cos(f);
-            
-            tangent.x -= d.x * d.x * wa * S;
-            tangent.y -= d.x * d.y * wa * S;
-            tangent.z += d.x * wa * C;
-            
-            binormal.x -= d.x * d.y * wa * S;
-            binormal.y -= d.y * d.y * wa * S;
-            binormal.z += d.y * wa * C;
-            
-            return vec3(
-                d.x * (a * cos(f)),
-                d.y * (a * cos(f)),
-                a * sin(f)
-            );
-        }
-        
         void main() {
           vLocalPos = position;
+          vNormal = normalMatrix * normal;
           vNormalUv = uv * 8.0;
-          
-          vec3 displacedPos = position;
-          vec3 tangent = vec3(1.0, 0.0, 0.0);
-          vec3 binormal = vec3(0.0, 1.0, 0.0);
-          
-          // Combine multiple Gerstner waves for realistic ocean spectrum shape
-          // Speed values significantly reduced for a calmer, slower roll
-          vec3 offset = vec3(0.0);
-          offset += gerstnerWave(position.xy, vec2(1.0, 0.4), 0.15, 14.0, 0.25, uTime, tangent, binormal);
-          offset += gerstnerWave(position.xy, vec2(0.7, -0.6), 0.18, 7.0, 0.35, uTime, tangent, binormal);
-          offset += gerstnerWave(position.xy, vec2(-0.2, 0.8), 0.12, 3.5, 0.45, uTime, tangent, binormal);
-          offset += gerstnerWave(position.xy, vec2(0.5, 0.2), 0.08, 1.5, 0.6, uTime, tangent, binormal);
-          
-          displacedPos += offset;
-          vElev = offset.z;
-
-          // Highly accurate analytical normals from the cross product of the surface derivatives
-          vec3 approxNormal = normalize(cross(tangent, binormal));
-          vNormal = normalMatrix * approxNormal;
-
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(displacedPos, 1.0);
+          vElev = position.z;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
       fragmentShader: /* glsl */ `
@@ -181,7 +158,6 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
         varying vec2 vNormalUv;
         varying float vElev;
 
-        uniform sampler2D uDataMap;
         uniform sampler2D uNormalMap;
         uniform vec3 uBaseColor;
         uniform float uSunHeight;
@@ -195,19 +171,13 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
         void main() {
           // Remap local position to data-domain UV (data-domain centered)
           vec2 dataUv = vec2(0.5) + vec2(vLocalPos.x / uDataW, vLocalPos.y / uDataH);
-          
-          // Dual-layer normal map sampling for a glassy, calm look
-          // Scroll speed halved for slower, more majestic movement
-          vec3 nrm1 = texture2D(uNormalMap, vNormalUv + vec2(uTime * 0.002, uTime * 0.004)).rgb * 2.0 - 1.0;
-          vec3 nrm2 = texture2D(uNormalMap, vNormalUv * 1.5 - vec2(uTime * 0.003, uTime * 0.0015)).rgb * 2.0 - 1.0;
-          vec3 combinedNrm = normalize(nrm1 + nrm2);
-          
-          // Blend with geometric normal
-          vec3 finalNrm = normalize(vNormal + combinedNrm * vec3(0.15, 0.15, 1.0));
+          // Fetch normal from tiling normal-map
+          vec3 nrm = texture2D(uNormalMap, vNormalUv).rgb * 2.0 - 1.0;
+          nrm = normalize(nrm * vec3(0.4, 0.4, 1.0));
 
           // Directional shading (sun from above)
           vec3 sunDir = normalize(vec3(0.4, 1.0, 0.5));
-          float diff = max(dot(finalNrm, sunDir), 0.15);
+          float diff = max(dot(nrm, sunDir), 0.15);
 
           // Base blue water
           vec3 base = uBaseColor;
@@ -223,15 +193,12 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
           }
           */
 
-          // Restored standard specular highlight (less plasticky)
-          vec3 viewDir = normalize(vec3(0.0, 0.0, 1.0));
-          float specIntensity = pow(max(dot(reflect(-sunDir, finalNrm), viewDir), 0.0), 32.0);
-          
-          vec3 color = base * diff;
-          color += vec3(1.0) * specIntensity * (0.15 + uSunHeight * 0.25);
+          // Specular highlight from physical normals
+          float spec = pow(max(dot(reflect(-sunDir, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 32.0);
+          vec3 color = base * diff + vec3(1.0) * spec * (0.15 + uSunHeight * 0.25);
 
           // Simulate depth of water color
-          color = mix(color, uBaseColor * 0.4, 0.2);
+          color = mix(color, uBaseColor * 0.65, 0.15);
 
           // Restore procedural caustics and crest shine from original branch
           float caustic = pow(max(0.0, sin(dataUv.x*80.0+uTime)*sin(dataUv.y*80.0-uTime*0.7)), 6.0)*0.15;
@@ -249,7 +216,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
       ref={meshRef}
       geometry={geo}
       rotation={[-Math.PI / 2, 0, 0]}
-      position={[WORLD.x1 / 2, 0.0, WORLD.z1 / 2]}
+      position={[WORLD.x1 / 2, 0.7, WORLD.z1 / 2]}
     >
       <primitive ref={matRef} object={material} attach="material" />
     </mesh>

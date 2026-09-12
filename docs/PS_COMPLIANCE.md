@@ -22,7 +22,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | 4 | Generate compact **satellite embeddings** using CNN / ViT / autoencoder / GNN / attention | **done** | `UNet.encode()` returns the embedding; `latent_channels` makes it compact — 34× against the full-width bottleneck's 1.4×. Measured: with the skips removed so the latent is the only path, 3,584 floats/day reconstruct at 0.709 °C, beating ridge and losing to gradient boosting. `okeanos.embedding` shows it tracks the seasonal cycle and D20. See §Gap 3. |
 | 5 | Train reconstruction models mapping surface state → temperature profiles | **done** | Stage B, trained on 2010-2019, scored on the full 731-day validation split, three seeds. Beats climatology, ridge and gradient boosting in the thermocline; tied with gradient boosting below the surface. |
 | 6 | Reconstruct temperature at the 15 named standard depths | **done** | Exactly the PS list, in `grid.DEPTHS`. |
-| 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **done** | All three, per depth level, plus below-surface and thermocline aggregates, against both held-out GLORYS years (`baseline_comparison.md`) and Roemmich-Gilson ARGO floats over 24 contemporaneous months (`argo_validation.md`). See §Gap 2. |
+| 7 | Evaluate using **independent observations** and correlation, RMSE, bias | **done** | All three, per depth level, plus below-surface and thermocline aggregates, against both held-out GLORYS years (`baseline_comparison.md`) and **INCOIS gridded ARGO** - the in-situ product the PS names - over 24 contemporaneous months, with Roemmich-Gilson as a cross-check (`argo_validation.md`). See §Gap 2. |
 
 ## "Expected Solution"
 
@@ -32,7 +32,7 @@ products rather than leaving them to us. Last reviewed: 1 September 2026.
 | Satellite embedding engine | **done** | `UNet.encode()` returns it, and `latent_channels` sets its width. 768 -> 32 channels is 24x narrower and produced **no detectable penalty under either target formulation** (absolute 0.6830 vs 0.6850, anomaly 0.7434 vs 0.7425; architecture effect 0.3 sem, interaction 0.6-0.8 sem). 3,584 floats/day against the input's 170,387. See §Gap 3 and `DECISIONS.md` §3.4, §6.13. |
 | Deep learning reconstruction model | **done** *(Stage A)* | Trained, selected on validation, scored, recorded with a checkpoint fingerprint. |
 | Standardised daily 0.25° output | **done** | The `X_`/`Y_` contract in `CLAUDE.md`. |
-| **Validation framework using independent ARGO observations** | **done** | `okeanos.validate_argo`, month against matching month on ARGO's 1 deg grid. U-Net 0.784 degC below-surface against GLORYS's 0.843 - but a roughness-matched GLORYS scores 0.800, so most of that margin is smoothness rather than skill (`okeanos.smooth_control`). See §Gap 2. |
+| **Validation framework using independent ARGO observations** | **done** | `okeanos.validate_argo` against INCOIS gridded ARGO, month against matching month on its 1 deg grid, only where its own relative error says floats determine the value. The network (0.854 ± 0.016) beats GLORYS (0.906), but **day-of-year climatology (0.821) beats both**, against INCOIS and RG alike. See §Gap 2 before quoting any of it. |
 | PoC over Bay of Bengal / Arabian Sea | **partial** | Domain covers both. The inference API is **complete** — five endpoints, Docker, tests, normalisation taken from the checkpoint. Viewer in flight on a branch. Not runnable end to end until a checkpoint trained on the rebuilt data exists. |
 
 ---
@@ -167,26 +167,47 @@ The PS asks twice: requirement 7 says "evaluate using **independent
 observations**", and the Expected Solution names a "validation framework using
 **independent ARGO observations**".
 
-`okeanos.validate_argo` now does it, over 24 contemporaneous months
-(2020-01 to 2021-12) on ARGO's own 1 deg grid:
+`okeanos.validate_argo` does it against **INCOIS gridded ARGO** - the
+in-situ product the PS names, "Gridded ARGO, INCOIS Live Access Server" - over
+24 contemporaneous months (2020-01 to 2021-12) on its own 1 deg grid, for the
+three frozen seeds. Roemmich-Gilson, which this project used first, is kept as
+a cross-check.
 
-| | below-surface RMSE | thermocline RMSE |
+| below-surface RMSE | INCOIS | RG |
 |---|---:|---:|
-| Climatology (floor) | 0.965 | 1.326 |
-| GLORYS (the training target) | 0.843 | 1.306 |
-| **U-Net (Stage B)** | **0.784** | **1.200** |
-| GLORYS smoothed to the network's roughness | 0.800 | 1.248 |
+| GLORYS (the training target) | 0.906 | 0.843 |
+| **Climatology (floor)** | **0.821** | **0.730** |
+| U-Net, 3 seeds | 0.854 ± 0.016 | 0.776 ± 0.010 |
+| GLORYS smoothed to the network's roughness | 0.858 | 0.800 |
 
-**Read the fourth row before quoting the third.** About three-quarters of the
-network's apparent below-surface advantage over GLORYS is attributable to its
-lower grid-scale variability rather than to skill - a smooth field scored
-against a smooth 1 degree monthly reference is flattered. A roughness-matched
-reanalysis closes most of the gap, and what survives below the surface is 1.8
-standard errors on three seeds. `DECISIONS.md` section 6.11.
+**Climatology is the closest row, against both products.** Until 11 September
+this table showed the network 19% ahead of climatology; that floor had been
+fitted on the same 92 days-of-year every year and was broken. Fitted properly
+it reproduces the ladder's floor exactly and beats the network. A monthly
+1 degree analysis of sparse floats rewards smoothness, and a ten-year
+day-of-year mean is the smoothest field in the table - so **this comparison
+cannot show skill beyond climatology**. That claim rests on the daily 0.25
+degree comparison against GLORYS, which is scored against the training target.
+
+**What it does show.** The network is closer to the floats than its own
+target on both products. Against INCOIS a roughness-matched GLORYS closes 92%
+of that margin (+0.5 sem left; against RG, +4.2 sem), so it is mostly
+smoothness. Where INCOIS is most tightly constrained by floats (relative error
+<= 0.3) the network leads climatology by 0.9 seed sd - not a claim. On
+correlation it beats climatology at every level to 200 m; on RMSE it loses
+largely through a warm thermocline bias inherited from GLORYS (+1.5 degC at
+100 m). `DECISIONS.md` section 6.15 has all of it.
+
+**Why INCOIS is masked.** A variational analysis fills every cell, and INCOIS
+fills 740 a month where RG maps 592 - the Persian Gulf, the Andaman Sea, the
+shelves - which is extrapolation, not observation. Its own relative error field
+marks them, and the headline excludes values above 0.5, DIVA's relaxed default
+threshold, fixed before any model was scored. 0.3 and unmasked are reported
+beside it.
 
 `reports/argo_validation.md` regenerates from `python -m okeanos.report`.
-`DECISIONS.md` section 6.7 records the two silent failures this went through:
-a period mismatch that made climatology beat the reanalysis, and figures
+`DECISIONS.md` section 6.7 records the two silent failures this went through
+first: a period mismatch that made climatology beat the reanalysis, and figures
 written by different code from the numbers we were quoting.
 
 Held-out GLORYS years 2020-21 remain a legitimate train/test split, but GLORYS
@@ -203,9 +224,11 @@ information sits on both the target side and one input side. ARGO validation is
 `RESEARCH_LOG.md` §2.8; the tension is between two of the PS's own
 recommendations, not something we introduced.
 
-**What it used, and the reconciliation.** The Roemmich-Gilson gridded
-product (1 deg monthly, `sio-argo.ucsd.edu`), plus its monthly update files
-to carry the record past 2018 into our validation years. Our 0.25 deg daily
+**What it used, and the reconciliation.** INCOIS's `incois_argo_mnt_VAM`
+from `erddap.incois.gov.in` (1 deg monthly, on metre levels that include all 14
+of ours below the surface, so no vertical interpolation), fetched by
+`okeanos.argo_incois`; and for the cross-check the Roemmich-Gilson product
+(`sio-argo.ucsd.edu`) plus its monthly updates. Our 0.25 deg daily
 output is aggregated *up* to ARGO's 1 deg monthly grid rather than the
 reverse: that direction never invents resolution the floats do not have. It
 does smooth, which is one reason the ARGO numbers are not comparable with

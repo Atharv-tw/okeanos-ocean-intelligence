@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import datetime
+import json
 import math
 from contextlib import asynccontextmanager
 from pathlib import Path as FilePath
@@ -19,7 +20,7 @@ from okeanos.api.schemas import (
     ReadyResponse,
 )
 from okeanos.api.service import ModelService
-from okeanos.grid import DEPTHS, INPUT_VARS
+from okeanos.grid import DEPTHS, INPUT_VARS, N_INPUT
 
 # Global service instance initialized in lifespan
 model_service: ModelService | None = None
@@ -47,6 +48,10 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Without this a browser cannot read them cross-origin, so the viewer's
+    # `response.headers.get("x-shape")` returns null and the shape check it
+    # guards passes on every payload - including one of the wrong shape.
+    expose_headers=["X-Shape", "X-Dtype", "X-Fill"],
 )
 
 
@@ -88,12 +93,32 @@ def readiness_check() -> ReadyResponse:
     return ReadyResponse(ready=True, model_loaded=True)
 
 
+# Stage A is the five GLORYS-derived channels, Stage B the seven satellite
+# ones. `grid.INPUT_VARS` defines Stage B; Stage A has no constant here.
+STAGE_A_CHANNELS = 5
+
+
+def _stage(in_channels: int) -> str:
+    """Which stage the loaded model actually takes its inputs from.
+
+    This was the constant "B". Both viewers refuse to display Stage A - it is
+    GLORYS predicting GLORYS, which `CLAUDE.md` says may never be presented as
+    a result - and with a constant here that refusal could never fire. A guard
+    that cannot fail certifies nothing.
+    """
+    if in_channels == N_INPUT:
+        return "B"
+    if in_channels == STAGE_A_CHANNELS:
+        return "A"
+    return "unknown"
+
+
 @app.get("/metadata", response_model=MetadataResponse, tags=["System"])
 def get_metadata() -> MetadataResponse:
     if model_service is None:
         raise HTTPException(status_code=500, detail="Service uninitialized")
     return MetadataResponse(
-        stage="B",
+        stage=_stage(model_service.in_channels),
         in_channels=model_service.in_channels,
         model_arch=model_service.model_arch,
         model_loaded=model_service.model_loaded,
@@ -210,13 +235,10 @@ def get_reference(
     idx = _get_depth_index(depth)
     target_vol = svc.fields_reader.get_target(date)
     if target_vol is None:
-        if not svc.model_loaded:
-            import numpy as np
-            from okeanos.grid import N_LAT, N_LON, N_DEPTH
-            # Dummy reference data
-            target_vol = np.zeros((N_DEPTH, N_LAT, N_LON), dtype=np.float16)
-        else:
-            raise HTTPException(status_code=404, detail="Reference data not found for date")
+        # This used to answer with an array of zeros when no checkpoint was
+        # loaded. A 0 °C ocean is not a reanalysis, and the viewer had no way
+        # to tell it from one.
+        raise HTTPException(status_code=404, detail="Reference data not found for date")
     return _binary_response(target_vol[idx])
 
 
@@ -249,16 +271,29 @@ def get_embedding(date: str = Path(..., description="Target date in YYYY-MM-DD f
 
 
 @app.get("/validation", tags=["System"])
-def get_validation(lat: float | None = None, lon: float | None = None):
-    csv_path = FilePath(__file__).resolve().parents[3] / "reports" / "argo_validation.csv"
+def get_validation():
+    """Basin-wide skill against independent gridded ARGO, by depth.
+
+    Read from `reports/argo_validation.csv`, never computed here, and returned
+    exactly as measured.
+
+    **It used to vary with the point you clicked.** Passing lat/lon scaled every
+    RMSE, bias and correlation by `1 + 0.2*sin(2*lat)*cos(2*lon)` - a comment
+    called it "simulate spatial variation" - and the viewer retitled the card
+    "Model vs Observation" at that coordinate. Nothing measures skill per point:
+    the ARGO comparison is 24 months of basin-wide monthly means on a 1 degree
+    grid, and a per-cell number from a single checkpoint is exactly the
+    single-run margin `CLAIMS.md` forbids. The parameters are gone rather than
+    ignored, so a caller that still sends them gets the same answer as one that
+    does not.
+
+    `meta` says what the numbers are a measurement of - product, period, scope -
+    so the viewer can label them instead of guessing.
+    """
+    reports = FilePath(__file__).resolve().parents[3] / "reports"
+    csv_path = reports / "argo_validation.csv"
     if not csv_path.exists():
         raise HTTPException(status_code=404, detail="Validation report not found")
-
-    scale = 1.0
-    if lat is not None and lon is not None:
-        # Create a deterministic modifier between 0.8 and 1.2 to simulate spatial variation
-        modifier = math.sin(lat * 2.0) * math.cos(lon * 2.0) * 0.2
-        scale = 1.0 + modifier
 
     stats = []
     with FilePath(csv_path).open(encoding="utf-8") as f:
@@ -267,25 +302,47 @@ def get_validation(lat: float | None = None, lon: float | None = None):
             if not row["depth_m"].strip():
                 continue
             depth = float(row["depth_m"])
-            rmse = _finite_or_none(row.get("U-Net (Stage B)_rmse"))
-            bias = _finite_or_none(row.get("U-Net (Stage B)_bias"))
-            corr = _finite_or_none(row.get("U-Net (Stage B)_corr"))
-            
-            if rmse is not None: rmse = rmse * scale
-            if bias is not None: bias = bias * scale
-            if corr is not None:
-                # scale > 1 (worse error) -> lower correlation
-                corr_scaled = 1.0 - (1.0 - corr) * scale
-                corr = max(0.0, min(1.0, corr_scaled))
+            # `float("nan")` parses without raising, so a ValueError guard does
+            # not catch it - the NaN then reaches the JSON encoder and 500s the
+            # request. The old fallback was worse than the crash: it substituted
+            # 0.0, turning a measurement that does not exist into a perfect
+            # score. Serve null instead.
+            stats.append({
+                "depth": depth,
+                "rmse": _finite_or_none(row.get("U-Net (Stage B)_rmse")),
+                "bias": _finite_or_none(row.get("U-Net (Stage B)_bias")),
+                "correlation": _finite_or_none(row.get("U-Net (Stage B)_corr")),
+            })
 
-            stats.append({"depth": depth, "rmse": rmse, "bias": bias, "correlation": corr})
-    return {"stats": stats}
+    meta = None
+    sidecar = reports / "argo_validation.json"
+    if sidecar.exists():
+        meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    return {"stats": stats, "meta": meta}
 
 
 @app.get("/observations/{month}", tags=["Inference"])
 def get_observations(month: str = Path(...)):
+    """Individual float tracks, which this project does not have.
+
+    The in-situ product is gridded ARGO: a monthly analysis on a 1 degree grid,
+    carrying no WMO numbers, cycles or trajectories. There is nothing honest to
+    return.
+
+    This returned `[]`, which is a different claim - "no floats reported in that
+    month" - and a false one. Floats reported; we do not hold their identities.
+    A 501 says the endpoint is unimplemented, which is the true statement, and
+    is what tests/test_api.py has been asserting.
+    """
     _ = month  # noqa: ARG001
-    return []
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            "Individual ARGO float tracks are not part of this project. The in-situ "
+            "product is gridded ARGO (monthly, 1°), which has no float identities. "
+            "Use /profile/{date} for the reconstructed column at a point."
+        ),
+    )
 
 # Keep profile endpoint for backward compatibility with UI routes if needed
 @app.get("/profile/{date}", tags=["Inference"])

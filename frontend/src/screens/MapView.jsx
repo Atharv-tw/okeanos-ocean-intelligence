@@ -99,8 +99,16 @@ export default function MapView({
   const [layerId, setLayerId] = useState("model_temp");
   const [depthIndex, setDepthIndex] = useState(0);
 
+  const [metaError, setMetaError] = useState(null);
+
+  // fetchMetadata is where the viewer refuses to display an untrained
+  // checkpoint or a Stage A service. Sending that refusal to console.error
+  // meant the refusal never reached the person looking at the screen - and the
+  // field request below went out regardless, so the map painted anyway.
   useEffect(() => {
-    fetchMetadata().then(setMetadata).catch(console.error);
+    fetchMetadata()
+      .then(setMetadata)
+      .catch((e) => setMetaError(e.message || String(e)));
   }, []);
 
   const [railOpen, setRailOpen] = useState(typeof window !== "undefined" && window.innerWidth >= 768);
@@ -113,12 +121,16 @@ export default function MapView({
   const depthM = depths[depthIndex];
   const layer = LAYER_BY_ID[layerId] || MODEL_LAYER;
 
+  // No field is requested until metadata has passed those checks: a layer
+  // drawn beside a refusal is the refusal not being enforced.
+  const ready = Boolean(metadata);
+
   // useLayerField loads the data via okeanos.js and returns { field, range }
-  const { data, error, loading } = useLayerField(layer, date, depthM);
+  const { data, error, loading } = useLayerField(ready ? layer : null, date, depthM);
 
   // We need an unmasked ocean gate to determine if a point is ocean or land
   // We use model_temp since the model is evaluated there
-  const gate = useLayerField(MODEL_LAYER, date, depthM);
+  const gate = useLayerField(ready ? MODEL_LAYER : null, date, depthM);
 
   const image = useMemo(() => {
     if (!data?.field || !data?.range) return null;
@@ -337,12 +349,16 @@ export default function MapView({
           </div>
         )}
 
-        {error && (
+        {(metaError || error) && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/70 p-6 backdrop-blur-sm">
             <div className="hud-panel max-w-md p-6 text-center">
               <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-rose-400" />
-              <h2 className="font-mono text-base font-bold text-white">No field to show</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-300">{error.message || error}</p>
+              <h2 className="font-mono text-base font-bold text-white">
+                {metaError ? "Not showing this" : "No field to show"}
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-300">
+                {metaError || error.message || error}
+              </p>
             </div>
           </div>
         )}

@@ -1,0 +1,4 @@
+data/
+checkpoints_frozen/
+.venv/
+__pycache__/

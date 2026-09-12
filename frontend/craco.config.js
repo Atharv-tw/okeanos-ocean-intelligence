@@ -85,6 +85,24 @@ let webpackConfig = {
     },
     configure: (webpackConfig) => {
 
+      // CI builds with CI=true, where every webpack warning is an error - which
+      // is what stops an unused import or a bad hook dependency reaching main.
+      // Two warnings come from inside node_modules, so they fail the build for
+      // something nobody here can fix, and they have had the frontend job red.
+      // Both are ignored *only* when they come from a dependency: the same
+      // warning from our own source still fails, which is the whole point.
+      webpackConfig.ignoreWarnings = [
+        ...(webpackConfig.ignoreWarnings || []),
+        // @mediapipe/tasks-vision points at .js.map files it does not ship.
+        (warning) => /Failed to parse source map/.test(warning.message || ""),
+        // A dependency assembles a require() argument at runtime.
+        (warning) =>
+          /the request of a dependency is an expression/.test(warning.message || "") &&
+          /node_modules/.test(
+            warning.module?.resource || warning.module?.identifier?.() || "",
+          ),
+      ];
+
       // Add ignored patterns to reduce watched directories
         webpackConfig.watchOptions = {
           ...webpackConfig.watchOptions,

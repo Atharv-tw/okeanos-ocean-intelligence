@@ -37,10 +37,10 @@ function DepthFog({ day, depth }) {
     dawnCol.clone().multiplyScalar(Math.min(1, Math.max(0, dawnW))),
   ).add(nightCol.clone().multiplyScalar(Math.min(1, Math.max(0, nightW))));
   const finalCol = surfCol.lerp(trench, dive);
-  const density = 0.012 + dive * 0.05;
+  // Remove fog by setting density to 0 for a highly vivid look
   return (
     <>
-      <fogExp2 attach="fog" args={[finalCol.getHex(), density]} />
+      <fogExp2 attach="fog" args={[finalCol.getHex(), 0]} />
       <color attach="background" args={[finalCol.getHex()]} />
     </>
   );
@@ -154,21 +154,62 @@ function SelectedPointColumn({ selectedPoint, state }) {
   );
 }
 
-export default function OceanScene({ meta, selectedPoint }) {
+export default function OceanScene({ meta, selectedPoint, onError }) {
   const { state, dispatch } = useStore();
   const [volume, setVolume] = useState(null);
   const [surface, setSurface] = useState(null);
   const [currents, setCurrents] = useState(null);
   const controlsRef = useRef();
 
+  /**
+   * Load one field, and drop it if it fails.
+   *
+   * Each of these used to end in `.catch(() => {})`. A failed request left the
+   * previous day's array in state, so the ocean on screen belonged to one date
+   * while the timeline, the HUD and the exported snapshot all named another -
+   * and scrubbing over a gap in the archive looked like an ocean that simply
+   * did not change. The `alive` flag is the second half: without it a slow
+   * response for an earlier day can land after a later one and overwrite it,
+   * which scrubbing makes likely rather than theoretical.
+   */
   useEffect(() => {
-    fetchVolume({ day: state.day, dataset: state.dataset }).then(setVolume).catch(() => {});
-  }, [state.day, state.dataset]);
+    let alive = true;
+    fetchVolume({ day: state.day, dataset: state.dataset })
+      .then((value) => alive && setVolume(value))
+      .catch((e) => {
+        if (!alive) return;
+        setVolume(null);
+        if (onError) onError(`volume: ${e.message}`);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [state.day, state.dataset, onError]);
+
   useEffect(() => {
-    fetchSurface({ variable: state.surfaceVar, day: state.day }).then(setSurface).catch(() => {});
-  }, [state.day, state.surfaceVar]);
+    let alive = true;
+    fetchSurface({ variable: state.surfaceVar, day: state.day })
+      .then((value) => alive && setSurface(value))
+      .catch((e) => {
+        if (!alive) return;
+        setSurface(null);
+        if (onError) onError(`surface ${state.surfaceVar}: ${e.message}`);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [state.day, state.surfaceVar, onError]);
+
   useEffect(() => {
-    fetchCurrents({ day: state.day, depth: state.depth }).then(setCurrents).catch(() => {});
+    let alive = true;
+    // fetchCurrents resolves to null below the surface by design - it does not
+    // fabricate subsurface currents - so a null here is an answer, not a failure.
+    fetchCurrents({ day: state.day, depth: state.depth })
+      .then((value) => alive && setCurrents(value))
+      .catch(() => alive && setCurrents(null));
+    return () => {
+      alive = false;
+    };
   }, [state.day, state.depth]);
 
   useEffect(() => {
@@ -208,7 +249,9 @@ export default function OceanScene({ meta, selectedPoint }) {
         {state.showCurrents && currents && (
           <CurrentParticles currents={currents} state={state} />
         )}
-        {/* StreamlineArrows (cones) removed per user request */}
+        {state.showStreamlines && currents && (
+          <StreamlineArrows currents={currents} state={state} />
+        )}
         <SelectedPointColumn selectedPoint={selectedPoint} state={state} />
       </Suspense>
 

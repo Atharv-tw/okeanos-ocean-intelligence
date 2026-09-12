@@ -1,21 +1,37 @@
 import { useEffect, useState } from "react";
-import { useStore } from "@/state/store";
-import { fetchObservationProfile, fetchValidation, fetchObservations } from "@/lib/api";
+import { fetchValidation } from "@/lib/api";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, BarChart, Bar,
 } from "recharts";
 
 
 
-function ValidationView({ day, selectedPoint }) {
+/** Mean over the depths that have a measurement.
+ *
+ * `null` is how the API says "not measured here" - the 0 m level has no ARGO
+ * comparison. Summing it arithmetically turns it into 0, which for RMSE and
+ * bias reads as a perfect score and for correlation as no skill at all. Both
+ * were wrong by a fifteenth. */
+function meanOf(stats, key) {
+  const values = stats.map((row) => row[key]).filter((v) => typeof v === "number" && isFinite(v));
+  if (!values.length) return null;
+  return values.reduce((a, b) => a + b, 0) / values.length;
+}
+
+function fmt(v) {
+  return v == null ? "—" : v.toFixed(2);
+}
+
+function ValidationView({ onMeta }) {
   const [stats, setStats] = useState(null);
   useEffect(() => {
-    fetchValidation({ 
-      day, 
-      lat: selectedPoint?.lat, 
-      lon: selectedPoint?.lon 
-    }).then((r) => setStats(r.stats));
-  }, [day, selectedPoint]);
+    // No point is passed: skill is basin-wide and there is no per-point number
+    // to ask for. See fetchValidation.
+    fetchValidation().then((r) => {
+      setStats(r.stats);
+      if (onMeta) onMeta(r.meta || null);
+    });
+  }, [onMeta]);
 
   if (!stats) return <div className="text-xs text-slate-500 font-mono">Loading metrics…</div>;
 
@@ -60,23 +76,22 @@ function ValidationView({ day, selectedPoint }) {
       <div className="grid grid-cols-3 gap-2 text-center pt-2 border-t border-white/5">
         <div>
           <div className="label-caps">Mean RMSE</div>
-          <div className="text-cyan-300 font-mono text-lg mt-1">
-            {(stats.reduce((s, r) => s + r.rmse, 0) / stats.length).toFixed(2)}
-          </div>
+          <div className="text-cyan-300 font-mono text-lg mt-1">{fmt(meanOf(stats, "rmse"))}</div>
         </div>
         <div>
           <div className="label-caps">Mean Bias</div>
-          <div className="text-amber-300 font-mono text-lg mt-1">
-            {(stats.reduce((s, r) => s + r.bias, 0) / stats.length).toFixed(2)}
-          </div>
+          <div className="text-amber-300 font-mono text-lg mt-1">{fmt(meanOf(stats, "bias"))}</div>
         </div>
         <div>
           <div className="label-caps">Mean R</div>
           <div className="text-emerald-300 font-mono text-lg mt-1">
-            {(stats.reduce((s, r) => s + r.correlation, 0) / stats.length).toFixed(2)}
+            {fmt(meanOf(stats, "correlation"))}
           </div>
         </div>
       </div>
+      <p className="text-[9px] font-mono text-slate-500 leading-tight">
+        Means over the depths with an observation; 0 m has none.
+      </p>
     </div>
   );
 }
@@ -84,8 +99,8 @@ function ValidationView({ day, selectedPoint }) {
 
 
 
-export default function HUDRightPanel({ selectedPoint }) {
-  const { state } = useStore();
+export default function HUDRightPanel() {
+  const [meta, setMeta] = useState(null);
 
   return (
     <div
@@ -98,14 +113,24 @@ export default function HUDRightPanel({ selectedPoint }) {
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
           <div>
             <div className="label-caps text-cyan-300 tracking-[0.2em]">Validation</div>
+            {/* Basin-wide, always. This title used to become "Model vs
+                Observation (lat°, lon°)" on a click, over numbers the API had
+                scaled by a sine of those coordinates. Nothing is measured per
+                point: the comparison is monthly means on a 1° grid. */}
             <div className="font-display text-lg font-bold mt-0.5 text-white glow-cyan">
-              {selectedPoint ? `Model vs Observation (${selectedPoint.lat}°, ${selectedPoint.lon}°)` : "Basin-Wide Average"}
+              Basin-wide skill
+            </div>
+            <div className="text-[10px] font-mono text-slate-400 mt-0.5 leading-tight">
+              vs {meta?.product || "independent gridded ARGO"}
+              {meta?.matched_months
+                ? ` · ${meta.matched_months} months, ${meta.first_month}–${meta.last_month}`
+                : ""}
             </div>
           </div>
         </div>
 
         <div className="relative z-10">
-          <ValidationView day={state.day} selectedPoint={selectedPoint} />
+          <ValidationView onMeta={setMeta} />
         </div>
       </div>
     </div>

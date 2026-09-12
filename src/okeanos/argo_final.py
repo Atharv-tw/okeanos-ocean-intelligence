@@ -18,7 +18,13 @@ Each checkpoint is scored twice against the floats:
   which is the control from `okeanos.smooth_control`. Sigma is solved from the
   gradient alone, never from an ARGO score.
 
+The reference is INCOIS gridded ARGO by default - the product SIH26066 names -
+scored where its own relative analysis error is at most 0.5 (see
+`okeanos.argo_incois`). `--source rg` re-runs the same table against
+Roemmich-Gilson into `argo_final_table_rg.md`.
+
     .venv/Scripts/python.exe -m okeanos.argo_final
+    .venv/Scripts/python.exe -m okeanos.argo_final --source rg
 """
 
 from __future__ import annotations
@@ -34,7 +40,7 @@ from okeanos.grid import N_DEPTH
 from okeanos.log import get
 from okeanos.paths import REPO_ROOT, results_dir
 from okeanos.smooth_control import monthly, smooth_masked, solve_sigma
-from okeanos.validate_argo import aggregate_to_argo, load_argo_series
+from okeanos.validate_argo import FROZEN, SOURCES, aggregate_to_argo, load_series
 from okeanos.variance import _level_masks, grid_gradient, predict_year
 
 log = get("argo_final")
@@ -143,19 +149,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data-dir", type=Path,
                     default=REPO_ROOT / "data" / "processed_b")
+    ap.add_argument("--source", default="incois", choices=sorted(SOURCES))
     ap.add_argument("--years", nargs="+", type=int, default=[2020, 2021])
-    ap.add_argument("--checkpoints", nargs="+", type=Path, default=[
-        REPO_ROOT / "build/seeds/out/checkpoints_seed42/best.pt",
-        REPO_ROOT / "build/seeds/out/checkpoints_seed43/best.pt",
-        REPO_ROOT / "build/seeds/out/checkpoints_seed44/best.pt",
-        REPO_ROOT / "build/latent32_b/out/checkpoints_lat32_s42/best.pt",
-        REPO_ROOT / "build/latent32_b/out/checkpoints_lat32_s43/best.pt",
-        REPO_ROOT / "build/latent32_b/out/checkpoints_lat32_s44/best.pt",
-    ])
+    # The frozen seeds. This used to default to six pre-freeze checkpoints,
+    # three of them an architecture that was not frozen.
+    ap.add_argument("--checkpoints", nargs="+", type=Path, default=FROZEN)
     args = ap.parse_args()
 
     mask = np.load(REPO_ROOT / "data" / "processed" / "mask.npy").astype(bool)
-    argo = load_argo_series()
+    argo = load_series(args.source)
+    out_name = ("argo_final_table.md" if args.source == "incois"
+                else f"argo_final_table_{args.source}.md")
 
     rows = []
     for c in args.checkpoints:
@@ -177,6 +181,8 @@ def main() -> int:
 
     lines = [
         "# ARGO comparison, with provenance",
+        "",
+        f"**Reference: {SOURCES[args.source]}.**",
         "",
         "Every row is one checkpoint. A margin between two rows is meaningless",
         "unless they agree on architecture, inputs, training years, checkpoint",
@@ -264,15 +270,14 @@ def main() -> int:
         "",
         "## Provenance",
         "",
-        "- Regenerate: `python -m okeanos.argo_final`",
+        f"- Regenerate: `python -m okeanos.argo_final --source {args.source}`",
         "- Control: `okeanos.smooth_control`; structure: `okeanos.variance`",
         "",
     ]
 
     REPORTS.mkdir(parents=True, exist_ok=True)
-    (REPORTS / "argo_final_table.md").write_text("\n".join(lines),
-                                                 encoding="utf-8")
-    log.info("wrote %s", REPORTS / "argo_final_table.md")
+    (REPORTS / out_name).write_text("\n".join(lines), encoding="utf-8")
+    log.info("wrote %s", REPORTS / out_name)
     print("\n".join(lines[-40:]))
     return 0
 
