@@ -1,20 +1,29 @@
 import { useEffect, useState, useMemo } from "react";
-import { motion } from "framer-motion";
-import { ChevronLeft, ChevronUp, ChevronDown, Download, Thermometer, TrendingDown, Waypoints } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { ChevronLeft, ChevronUp, ChevronDown, Download, Thermometer, TrendingDown, Waypoints, Loader2, AlertCircle, Maximize2, X } from "lucide-react";
 import { toast } from "sonner";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend as RLegend, ReferenceLine, BarChart, Bar, Cell } from "recharts";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell, Legend as RLegend } from "recharts";
 import DepthCuboid from "@/three/DepthCuboid";
 import { fetchProfileAt, fetchValidation } from "@/lib/api";
 import { rampColor, tempToNorm } from "@/lib/colormap";
 
-const AXIS = { fontSize: 10, fontFamily: "JetBrains Mono", fill: "#64748b" };
-
+const AXIS = { fontSize: 10, fontFamily: "JetBrains Mono", fill: "#94a3b8" };
 const fmt = (v, digits = 2) => (v == null || !Number.isFinite(v) ? "—" : v.toFixed(digits));
+
+function Stat({ label, value, tone, small }) {
+  return (
+    <div className="bg-slate-900/50 border border-slate-800 rounded-md px-2 py-1.5">
+      <p className="text-[8px] uppercase font-mono text-slate-500 tracking-wider mb-0.5">{label}</p>
+      <p className={`font-mono ${small ? "text-xs mt-0.5" : "text-xs mt-0.5"} ${tone}`}>{value}</p>
+    </div>
+  );
+}
 
 export default function CuboidAnalyzer({ point, ramp, onBack }) {
   const [data, setData] = useState(null);
   const [skill, setSkill] = useState(null);
   const [active, setActive] = useState(0);
+  const [expandedGraph, setExpandedGraph] = useState(false);
 
   const target = point || { lat: 15.0, lon: 88.0, date: "2022-06-15" };
 
@@ -22,23 +31,19 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
     fetchProfileAt(target)
       .then(setData)
       .catch(() => toast.error("Failed to load profile — is the API running?"));
-    // Basin-wide skill against independent ARGO. Read from reports/, never
-    // computed here: a per-point RMSE from one checkpoint would be exactly the
-    // single-run margin reports/CLAIMS.md forbids quoting.
     fetchValidation({ day: target.date, lat: target.lat, lon: target.lon })
       .then((v) => setSkill(v.stats || []))
       .catch(() => setSkill([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target.lat, target.lon, target.date]);
 
-  // Steepest gradient between adjacent levels that both have water.
   const thermoclineIdx = useMemo(() => {
     if (!data) return 0;
     let maxg = 0, idx = 0;
     for (let i = 1; i < data.profile.length; i++) {
       const a = data.profile[i - 1].ai, b = data.profile[i].ai;
       if (a == null || b == null) continue;
-      const g = Math.abs(a - b) / (data.profile[i].depth - data.profile[i - 1].depth + 0.1);
+      const g = (a - b) / (data.profile[i].depth - data.profile[i - 1].depth || 1);
       if (g > maxg) { maxg = g; idx = i; }
     }
     return idx;
@@ -46,11 +51,12 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
 
   if (!data) {
     return (
-      <div className="w-screen h-screen flex flex-col items-center justify-center bg-[#050a17] relative">
-        <button onClick={onBack} className="absolute top-6 left-6 hud-panel glass-hover rounded-sm px-3 py-1.5 flex items-center gap-1.5 text-xs font-mono text-slate-200 z-50">
-          <ChevronLeft size={14} /> Back to 3D Explorer
+      <div className="w-screen h-screen flex flex-col items-center justify-center bg-[#01050a] relative">
+        <button onClick={onBack} className="absolute top-6 left-6 hud-panel px-4 py-2 rounded-full flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-300 hover:text-white transition-colors z-50">
+          <ChevronLeft size={16} /> 3D Ocean
         </button>
-        <p className="font-mono text-cyan-300 text-sm animate-pulse">Loading profile…</p>
+        <Loader2 className="h-8 w-8 animate-spin text-cyan-400 mb-4" />
+        <p className="font-mono text-cyan-300 text-xs uppercase tracking-widest animate-pulse">Loading volumetric profile…</p>
       </div>
     );
   }
@@ -69,146 +75,227 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
     a.download = `okeanos_profile_${data.lat.toFixed(2)}N_${data.lon.toFixed(2)}E_${data.date}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("Profile exported (JSON)");
+    toast("Profile exported", { style: { background: "#021124", color: "#f8fafc", border: "1px solid rgba(0,240,255,0.3)" } });
   };
+
+  const renderProfileChart = (hideLegend = false) => (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart layout="vertical" data={data.profile} margin={{ top: 5, right: 12, bottom: 5, left: -10 }}>
+        <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="2 4" />
+        <XAxis type="number" domain={[0, 32]} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} label={{ value: "°C", position: "insideBottomRight", fill: "#64748b", fontSize: 10 }} />
+        <YAxis type="number" dataKey="depth" reversed domain={[0, 1000]} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} width={38} label={{ value: "m", position: "insideTopLeft", fill: "#64748b", fontSize: 10 }} />
+        <Tooltip contentStyle={{ background: "rgba(2,17,36,0.95)", border: "1px solid rgba(0,240,255,0.3)", borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 11 }} labelStyle={{ color: "#94a3b8" }} />
+        {!hideLegend && <RLegend wrapperStyle={{ fontSize: 10, fontFamily: "JetBrains Mono" }} />}
+        <ReferenceLine y={data.profile[thermoclineIdx]?.depth} stroke="#f59e0b" strokeDasharray="4 3" label={{ value: "thermocline", fill: "#f59e0b", fontSize: 9, position: "right" }} />
+        <ReferenceLine y={layer.depth} stroke="#00f2fe" strokeWidth={1} />
+        <Line dataKey="ai" name="AI Recon" stroke="#00f2fe" strokeWidth={2} dot={(props) => {
+          const { cx, cy, index } = props;
+          return <circle key={index} cx={cx} cy={cy} r={index === active ? 5 : 2} fill={index === active ? "#fff" : "#00f0ff"} stroke={index === active ? "#00f0ff" : "none"} strokeWidth={2} style={{ cursor: "pointer" }} onClick={() => setActive(index)} />;
+        }} isAnimationActive={false} />
+      </LineChart>
+    </ResponsiveContainer>
+  );
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }}
-      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-      className="w-screen h-screen relative bg-[#050a17] hud-grid overflow-hidden flex flex-col"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      transition={{ duration: 0.45 }}
+      className="w-screen h-screen relative bg-[#01050a] overflow-hidden"
       data-testid="cuboid-screen"
     >
-      {/* Header */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-cyan-500/20 z-20">
-        <div className="flex items-center gap-3">
-          <button data-testid="btn-back-to-explorer" onClick={onBack} className="hud-panel glass-hover rounded-sm px-3 py-1.5 flex items-center gap-1.5 text-xs font-mono text-slate-200">
-            <ChevronLeft size={14} /> 3D Explorer
-          </button>
-          <div>
-            <h1 className="font-head text-base font-bold text-slate-100 leading-none">
-              Reconstructed profile <span className="text-cyan-400">·</span> {data.date}
-            </h1>
-            <p className="text-[10px] font-mono text-slate-500 mt-0.5">
-              {data.lat.toFixed(3)}°N · {data.lon.toFixed(3)}°E · 15 levels · 0–1000 m
-              {data.isSynthetic && <span className="text-rose-400"> · UNTRAINED MODEL</span>}
-            </p>
+      {/* 3D scene as background */}
+      <div className="absolute inset-0">
+        <DepthCuboid profile={data.profile} activeIndex={active} onSelect={setActive} ramp={ramp} />
+      </div>
+
+      {/* Floating Header */}
+      <div className="absolute top-6 left-1/2 -translate-x-1/2 flex items-center gap-3 hud-panel-floating px-5 py-2 z-50">
+        <button data-testid="btn-back-to-explorer" onClick={onBack} className="hud-btn px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-slate-300">
+          <ChevronLeft size={14} /> 3D Ocean
+        </button>
+        <div className="w-px h-6 bg-white/10 mx-1" />
+        <div className="flex flex-col items-center">
+          <div className="label-caps text-cyan-300 tracking-[0.2em] flex items-center gap-2">
+            Reconstructed Profile <span className="text-cyan-500">•</span> {data.date}
           </div>
         </div>
-        <button data-testid="btn-export" onClick={exportJson} className="hud-panel glass-hover rounded-sm px-3 py-1.5 flex items-center gap-1.5 text-xs font-mono text-cyan-300">
-          <Download size={13} /> Export
+        <div className="w-px h-6 bg-white/10 mx-1" />
+        <button data-testid="btn-export" onClick={exportJson} className="hud-btn px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10">
+          <Download size={13} /> Export JSON
         </button>
       </div>
 
-      <div className="flex-1 grid grid-cols-12 gap-3 p-3 min-h-0">
-        {/* 3D cuboid */}
-        <div className="col-span-4 relative hud-panel rounded-sm reticle overflow-hidden">
-          <div className="absolute top-2 left-3 z-10 text-[10px] font-mono uppercase tracking-widest text-slate-400">Depth Cuboid · 15 layers</div>
-          <DepthCuboid profile={data.profile} activeIndex={active} onSelect={setActive} ramp={ramp} />
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 hud-panel rounded-sm px-2 py-1.5 flex items-center gap-2" data-testid="layer-stepper">
-            <button data-testid="layer-up" onClick={() => setActive(Math.max(0, active - 1))} disabled={active === 0} className="text-cyan-300 disabled:text-slate-600"><ChevronUp size={16} /></button>
-            <span className="font-mono text-xs text-cyan-200 w-20 text-center">{layer.depth} m</span>
-            <button data-testid="layer-down" onClick={() => setActive(Math.min(data.profile.length - 1, active + 1))} disabled={active === data.profile.length - 1} className="text-cyan-300 disabled:text-slate-600"><ChevronDown size={16} /></button>
+      {/* Left Panel */}
+      <div className="absolute left-6 top-24 bottom-24 w-[340px] flex flex-col gap-3 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
+        
+        <div className="hud-panel p-4 shrink-0">
+          <div className="flex items-center gap-2 mb-3">
+            <div className="w-1 h-2.5 rounded-full bg-cyan-400"></div>
+            <div className="text-[10px] uppercase font-bold tracking-widest text-cyan-300">Location Details</div>
           </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Latitude</div>
+              <div className="font-mono text-slate-200 text-base">{data.lat.toFixed(3)}°N</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Longitude</div>
+              <div className="font-mono text-slate-200 text-base">{data.lon.toFixed(3)}°E</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Resolution</div>
+              <div className="font-mono text-slate-400 text-xs">15 levels</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Depth Range</div>
+              <div className="font-mono text-slate-400 text-xs">0–1000 m</div>
+            </div>
+          </div>
+          {data.isSynthetic && (
+            <div className="mt-3 flex items-start gap-1.5 bg-rose-500/10 border border-rose-500/20 rounded p-2">
+              <AlertCircle className="h-3.5 w-3.5 text-rose-400 shrink-0 mt-0.5" />
+              <p className="text-[9px] text-rose-300 leading-tight">This region uses an untrained fallback model. Outputs are synthetic.</p>
+            </div>
+          )}
         </div>
 
-        {/* Middle: active layer + profile chart */}
-        <div className="col-span-5 flex flex-col gap-3 min-h-0">
-          <div className="hud-panel rounded-sm p-3" data-testid="active-layer-panel">
+        <div className="hud-panel p-4 flex-1 min-h-0 flex flex-col">
+          <div className="flex items-center gap-2 mb-3 shrink-0">
+            <div className="w-1 h-2.5 rounded-full bg-cyan-400"></div>
+            <div className="text-[10px] uppercase font-bold tracking-widest text-cyan-300">Active Layer</div>
+          </div>
+          
+          <div className="flex items-center justify-between mb-3 bg-white/5 border border-white/10 rounded-lg p-2 shrink-0">
+            <span className="font-mono text-base font-bold text-cyan-100">{layer.depth} m</span>
+            <span className="font-mono text-[10px] px-2 py-0.5 rounded font-bold" style={{ background: rampColor(tempToNorm(layer.ai ?? 0), ramp), color: "#04121f" }}>Level {active + 1}</span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 shrink-0">
+            <Stat label="AI Recon" value={layer.ai == null ? "—" : `${fmt(layer.ai)}°`} tone="text-cyan-300" small />
+            <Stat label="∇T /m" value={grad} tone="text-slate-200" small />
+            <Stat label="Water" value={layer.ai == null ? "no" : "yes"} tone={layer.ai == null ? "text-slate-500" : "text-emerald-300"} small />
+          </div>
+
+          {active === thermoclineIdx && (
+            <div className="mt-2.5 flex items-center gap-1.5 text-[9px] font-mono text-amber-300 shrink-0">
+              <Waypoints size={10} /> Thermocline — steepest temperature gradient
+            </div>
+          )}
+          {active === 0 && (
+            <div className="mt-2.5 text-[9px] font-mono text-slate-500 leading-tight shrink-0">
+              0 m is close to the SST input restated; the thermocline is where the reconstruction earns its skill.
+            </div>
+          )}
+
+          <div className="mt-3 flex-1 min-h-0 flex flex-col border-t border-white/5 pt-3">
             <div className="flex items-center justify-between mb-2">
-              <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400 flex items-center gap-1.5"><Thermometer size={12} className="text-cyan-400" /> Active Layer</p>
-              <span className="font-mono text-xs px-2 py-0.5 rounded-sm" style={{ background: rampColor(tempToNorm(layer.ai ?? 0), ramp), color: "#04121f" }}>{layer.depth} m band</span>
+              <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400">Temperature vs Depth · 0–1000 m</p>
+              <button onClick={() => setExpandedGraph(true)} className="text-cyan-400 hover:text-cyan-200 transition-colors" title="Expand Graph">
+                <Maximize2 size={12} />
+              </button>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              <Stat label="AI Recon" value={layer.ai == null ? "—" : `${fmt(layer.ai)}°`} tone="text-cyan-300" />
-              <Stat label="∇T /m" value={grad} tone="text-slate-200" />
-              <Stat label="Water" value={layer.ai == null ? "below sea floor" : "yes"} tone={layer.ai == null ? "text-slate-500" : "text-emerald-300"} small />
-            </div>
-            {active === thermoclineIdx && (
-              <div className="mt-2 flex items-center gap-1.5 text-[10px] font-mono text-amber-300"><Waypoints size={12} /> Thermocline — steepest temperature gradient</div>
-            )}
-            {active === 0 && (
-              <div className="mt-2 text-[10px] font-mono text-slate-500">
-                0 m is close to the SST input restated; the thermocline is where the reconstruction earns its skill.
-              </div>
-            )}
-          </div>
-
-          <div className="hud-panel rounded-sm p-3 flex-1 min-h-0 flex flex-col" data-testid="temperature-profile-chart">
-            <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400 mb-1">Temperature vs Depth · 0–1000 m</p>
             <div className="flex-1 min-h-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart layout="vertical" data={data.profile} margin={{ top: 5, right: 12, bottom: 5, left: 0 }}>
-                  <CartesianGrid stroke="#1e293b" strokeDasharray="2 4" />
-                  <XAxis type="number" domain={[0, 32]} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} label={{ value: "°C", position: "insideBottomRight", fill: "#64748b", fontSize: 10 }} />
-                  <YAxis type="number" dataKey="depth" reversed domain={[0, 1000]} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} width={38} label={{ value: "m", position: "insideTopLeft", fill: "#64748b", fontSize: 10 }} />
-                  <Tooltip contentStyle={{ background: "#0b1329", border: "1px solid rgba(56,189,248,0.3)", borderRadius: 4, fontFamily: "JetBrains Mono", fontSize: 11 }} labelStyle={{ color: "#94a3b8" }} />
-                  <RLegend wrapperStyle={{ fontSize: 10, fontFamily: "JetBrains Mono" }} />
-                  <ReferenceLine y={data.profile[thermoclineIdx].depth} stroke="#f59e0b" strokeDasharray="4 3" label={{ value: "thermocline", fill: "#f59e0b", fontSize: 9, position: "right" }} />
-                  <ReferenceLine y={layer.depth} stroke="#00f2fe" strokeWidth={1} />
-                  <Line dataKey="ai" name="AI Reconstruction" stroke="#00f2fe" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
-                </LineChart>
-              </ResponsiveContainer>
+              {renderProfileChart(true)}
             </div>
-          </div>
-        </div>
-
-        {/* Right: real ARGO validation, basin-wide */}
-        <div className="col-span-3 flex flex-col gap-3 min-h-0">
-          <div className="hud-panel rounded-sm p-3 flex-1 min-h-0 flex flex-col" data-testid="reconstruction-skill-panel">
-            <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400 mb-0.5 flex items-center gap-1.5"><TrendingDown size={12} className="text-cyan-400" /> Skill vs ARGO by depth</p>
-            <p className="text-[9px] font-mono text-slate-600 mb-2 leading-snug">
-              Basin-wide, U-Net Stage B against independent Roemmich-Gilson observations.
-              From <span className="text-slate-500">reports/argo_validation.csv</span>. Not measured at this point.
-            </p>
-            {skill === null && <p className="font-mono text-[10px] text-slate-500">Loading…</p>}
-            {skill && skill.length === 0 && <p className="font-mono text-[10px] text-slate-500">Validation report unavailable.</p>}
-            {skill && skill.length > 0 && (
-              <>
-                <div className="h-28 mb-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart layout="vertical" data={skill.filter((s) => s.rmse != null)} margin={{ top: 2, right: 8, bottom: 2, left: -8 }}>
-                      <XAxis type="number" tick={AXIS} axisLine={false} tickLine={false} />
-                      <YAxis type="category" dataKey="depth" tick={{ ...AXIS, fontSize: 8 }} axisLine={false} tickLine={false} width={30} />
-                      <Tooltip contentStyle={{ background: "#0b1329", border: "1px solid rgba(56,189,248,0.3)", borderRadius: 4, fontFamily: "JetBrains Mono", fontSize: 11 }} cursor={{ fill: "rgba(56,189,248,0.08)" }} />
-                      <Bar dataKey="rmse" radius={[0, 2, 2, 0]}>
-                        {skill.filter((s) => s.rmse != null).map((s, i) => <Cell key={i} fill={s.depth === layer.depth ? "#00f2fe" : "#334f7a"} />)}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="flex-1 overflow-y-auto">
-                  <table className="w-full font-mono text-[10px]">
-                    <thead className="sticky top-0 bg-[#0b1329]">
-                      <tr className="text-slate-500 text-left"><th className="py-1">m</th><th>RMSE</th><th>r</th><th>bias</th></tr>
-                    </thead>
-                    <tbody>
-                      {skill.map((s, i) => (
-                        <tr key={s.depth} onClick={() => setActive(i)} data-testid={`skill-row-${s.depth}`}
-                          className={`cursor-pointer ${s.depth === layer.depth ? "text-cyan-300 bg-cyan-500/10" : "text-slate-400 hover:bg-slate-800/40"}`}>
-                          <td className="py-0.5">{s.depth}</td>
-                          <td>{fmt(s.rmse, 3)}</td>
-                          <td>{fmt(s.correlation, 3)}</td>
-                          <td>{s.bias == null ? "—" : `${s.bias > 0 ? "+" : ""}${s.bias.toFixed(3)}`}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
           </div>
         </div>
       </div>
-    </motion.div>
-  );
-}
 
-function Stat({ label, value, tone, small }) {
-  return (
-    <div className="bg-slate-900/50 border border-slate-700 rounded-sm px-2 py-1.5">
-      <p className="text-[8px] uppercase font-mono text-slate-500 tracking-wider">{label}</p>
-      <p className={`font-mono ${small ? "text-xs" : "text-sm"} ${tone}`}>{value}</p>
-    </div>
+      {/* Right Panel */}
+      <div className="absolute right-6 top-24 bottom-24 w-[380px] flex flex-col gap-4 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
+        <div className="hud-panel p-5 flex flex-col h-full min-h-0">
+          <div className="flex items-center gap-2 mb-1 shrink-0">
+            <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
+            <div className="label-caps text-cyan-300">Skill vs ARGO by depth</div>
+          </div>
+          <p className="text-[9px] font-mono text-slate-500 mb-4 leading-snug shrink-0">
+            Basin-wide, U-Net Stage B against independent Roemmich-Gilson observations.
+            From <span className="text-slate-400">reports/argo_validation.csv</span>. Not measured at this point.
+          </p>
+          
+          {skill === null && <p className="font-mono text-[10px] text-slate-500">Loading…</p>}
+          {skill && skill.length === 0 && <p className="font-mono text-[10px] text-slate-500">Validation report unavailable.</p>}
+          {skill && skill.length > 0 && (
+            <div className="flex-1 min-h-0 flex flex-col gap-4">
+              <div className="h-32 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart layout="vertical" data={skill.filter((s) => s.rmse != null)} margin={{ top: 2, right: 8, bottom: 2, left: -10 }}>
+                    <XAxis type="number" tick={AXIS} axisLine={false} tickLine={false} />
+                    <YAxis type="category" dataKey="depth" tick={{ ...AXIS, fontSize: 9 }} axisLine={false} tickLine={false} width={30} />
+                    <Tooltip contentStyle={{ background: "rgba(2,17,36,0.95)", border: "1px solid rgba(0,240,255,0.3)", borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 11 }} cursor={{ fill: "rgba(0,240,255,0.08)" }} />
+                    <Bar dataKey="rmse" radius={[0, 2, 2, 0]}>
+                      {skill.filter((s) => s.rmse != null).map((s, i) => <Cell key={i} fill={s.depth === layer.depth ? "#00f0ff" : "rgba(0, 240, 255, 0.3)"} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto hidden-scrollbar rounded bg-black/20 border border-white/5">
+                <table className="w-full font-mono text-[10px]">
+                  <thead className="sticky top-0 bg-[#021124] border-b border-white/10 z-10">
+                    <tr className="text-slate-400 text-left">
+                      <th className="py-2 pl-3">m</th>
+                      <th>RMSE</th>
+                      <th>r</th>
+                      <th>bias</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {skill.map((s, i) => (
+                      <tr key={s.depth} onClick={() => setActive(i)} data-testid={`skill-row-${s.depth}`}
+                        className={`cursor-pointer transition-colors ${s.depth === layer.depth ? "text-cyan-300 bg-cyan-500/10" : "text-slate-400 hover:bg-white/5"}`}>
+                        <td className="py-1.5 pl-3">{s.depth}</td>
+                        <td>{fmt(s.rmse, 3)}</td>
+                        <td>{fmt(s.correlation, 3)}</td>
+                        <td>{s.bias == null ? "—" : `${s.bias > 0 ? "+" : ""}${s.bias.toFixed(3)}`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Layer Stepper */}
+      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 hud-panel-floating px-4 py-2 pointer-events-auto">
+        <button data-testid="layer-up" onClick={() => setActive(Math.max(0, active - 1))} disabled={active === 0} className="hud-btn p-2 rounded-full disabled:opacity-30">
+          <ChevronUp size={16} />
+        </button>
+        <div className="flex flex-col items-center px-4 border-x border-white/10">
+          <span className="label-caps mb-0.5">Depth</span>
+          <span className="font-mono text-cyan-300 text-base font-bold w-16 text-center">{layer.depth}m</span>
+        </div>
+        <button data-testid="layer-down" onClick={() => setActive(Math.min(data.profile.length - 1, active + 1))} disabled={active === data.profile.length - 1} className="hud-btn p-2 rounded-full disabled:opacity-30">
+          <ChevronDown size={16} />
+        </button>
+      </div>
+
+      {/* Expanded Graph Modal */}
+      <AnimatePresence>
+        {expandedGraph && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.95 }}
+            transition={{ duration: 0.2 }}
+            className="absolute inset-16 z-[60] hud-panel p-8 flex flex-col bg-[#020610]/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl pointer-events-auto"
+          >
+            <div className="flex justify-between items-start mb-6 shrink-0">
+              <div>
+                <h2 className="text-cyan-300 text-lg font-bold tracking-widest uppercase mb-1">Temperature vs Depth Profile</h2>
+                <p className="text-slate-400 text-xs font-mono">Detailed view · 0–1000 m · {data.date}</p>
+              </div>
+              <button onClick={() => setExpandedGraph(false)} className="hud-btn p-2 rounded-full hover:bg-white/10 text-slate-300 transition-colors">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 bg-black/20 rounded-lg p-4 border border-white/5">
+              {renderProfileChart(false)}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }

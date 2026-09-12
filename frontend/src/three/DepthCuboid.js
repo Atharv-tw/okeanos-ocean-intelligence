@@ -7,6 +7,7 @@ const WIDTH = 7, GAP = 0.92, TOP = 6.5;
 
 function Slab({ layer, i, active, onSelect, ramp }) {
   const ref = useRef();
+  const labelRef = useRef();
   const [hover, setHover] = useState(false);
   const y = TOP - i * GAP;
   // Below the sea floor the model has no water to predict and the API returns
@@ -26,6 +27,11 @@ function Slab({ layer, i, active, onSelect, ramp }) {
       ref.current.scale.x = hover ? 1.06 : 1;
       ref.current.scale.z = hover ? 1.06 : 1;
     }
+
+    if (labelRef.current) {
+      const isVisible = state.camera.position.x > 0;
+      labelRef.current.style.opacity = isVisible ? "1" : "0";
+    }
   });
   return (
     <group position={[0, y, 0]}>
@@ -41,7 +47,7 @@ function Slab({ layer, i, active, onSelect, ramp }) {
       </mesh>
       {/* depth label */}
       <Html position={[WIDTH / 2 + 0.6, 0, 0]} center distanceFactor={22}>
-        <div className={`font-mono text-[10px] whitespace-nowrap pointer-events-none ${active ? "text-cyan-300 font-bold" : "text-slate-500"}`}>
+        <div ref={labelRef} className={`transition-opacity duration-300 font-mono text-[10px] whitespace-nowrap pointer-events-none ${active ? "text-white font-bold drop-shadow-[0_1px_1px_rgba(0,0,0,1)]" : "text-slate-300 drop-shadow-[0_1px_1px_rgba(0,0,0,1)]"}`}>
           {layer.depth}m · {noWater ? "no water" : `${layer.ai.toFixed(1)}°C`}
         </div>
       </Html>
