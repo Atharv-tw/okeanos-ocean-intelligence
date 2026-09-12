@@ -288,22 +288,8 @@ export default function MapView({
         <div className="pointer-events-none absolute top-4 bottom-24 md:bottom-4 left-2 md:left-4 z-10 flex max-md:w-[220px] w-[264px] flex-col gap-3">
           
 
-        {metadata && railOpen && (
-            <div className="pointer-events-auto flex min-h-0 flex-1 flex-col gap-3">
-              <LayerRail
-                layerId={layer.id}
-                onSelect={setLayerId}
-                depthM={depthM}
-                depths={depths}
-                depthIndex={depthIndex}
-                onDepth={setDepthIndex}
-                showDepth={layer.depthAware}
-              />
-            </div>
-          )}
-
-          {metadata && (
-            <div className="pointer-events-auto mt-auto shrink-0">
+        {metadata && (
+            <div className="pointer-events-auto shrink-0">
               <LocationPanel
                 point={point}
                 domain={domain}
@@ -314,6 +300,20 @@ export default function MapView({
                 onExplore={() => {
                   if (point && onViewChange) onViewChange("ocean");
                 }}
+              />
+            </div>
+          )}
+
+          {metadata && railOpen && (
+            <div className="pointer-events-auto flex min-h-0 flex-1 flex-col gap-3">
+              <LayerRail
+                layerId={layer.id}
+                onSelect={setLayerId}
+                depthM={depthM}
+                depths={depths}
+                depthIndex={depthIndex}
+                onDepth={setDepthIndex}
+                showDepth={layer.depthAware}
               />
             </div>
           )}
