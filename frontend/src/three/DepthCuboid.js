@@ -46,7 +46,11 @@ function Slab({ layer, i, active, onSelect, ramp }) {
         <Edges color={active ? "#00f2fe" : "#1e293b"} scale={1.001} threshold={15} />
       </mesh>
       {/* depth label */}
-      <Html position={[WIDTH / 2 + 0.6, 0, 0]} center distanceFactor={22}>
+      {/* drei's Html defaults to a zIndexRange topping out at 16777271, which
+          beats every z- class in the app - the labels drew straight through the
+          expanded graph modal. Capping the range below the HUD layers (panels
+          z-40, header z-50, modal z-60) puts them back over the canvas only. */}
+      <Html position={[WIDTH / 2 + 0.6, 0, 0]} center distanceFactor={22} zIndexRange={[30, 0]}>
         <div ref={labelRef} className={`transition-opacity duration-300 font-mono text-[10px] whitespace-nowrap pointer-events-none ${active ? "text-white font-bold drop-shadow-[0_1px_1px_rgba(0,0,0,1)]" : "text-slate-300 drop-shadow-[0_1px_1px_rgba(0,0,0,1)]"}`}>
           {layer.depth}m · {noWater ? "no water" : `${layer.ai.toFixed(1)}°C`}
         </div>
