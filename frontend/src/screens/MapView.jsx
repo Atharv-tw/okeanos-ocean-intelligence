@@ -71,7 +71,7 @@ const OUTLINE_LAYER = {
 const ARROW_LAYER = {
   id: "vector-arrows",
   type: "line",
-  paint: { "line-color": "#e2e8f0", "line-width": 1, "line-opacity": 0.55 },
+  paint: { "line-color": "#ffffff", "line-width": 2, "line-opacity": 1.0 },
 };
 const MARKER_LAYER = {
   id: "selected-marker",
@@ -131,15 +131,6 @@ export default function MapView({
     });
   }, [data, layer]);
 
-  const imageUrl = useMemo(() => {
-    if (!image) return null;
-    const canvas = document.createElement("canvas");
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const ctx = canvas.getContext("2d");
-    ctx.putImageData(image, 0, 0);
-    return canvas.toDataURL();
-  }, [image]);
 
   const stride = Math.max(2, Math.round(8 / Math.pow(2, viewState.zoom - 4)));
   const arrows = useMemo(() => {
@@ -242,7 +233,7 @@ export default function MapView({
             cursor="crosshair"
             maxBounds={maxBounds}
           >
-            {imageUrl && domain && (
+            {image && domain && (
               <FieldRaster
                 image={image}
                 domain={domain}
@@ -253,15 +244,15 @@ export default function MapView({
             )}
 
             <Source id="domain-mask-src" type="geojson" data={MASK_GEOJSON}>
-              <Layer {...MASK_LAYER} />
+              <Layer {...MASK_LAYER} source="domain-mask-src" />
             </Source>
             <Source id="domain-outline-src" type="geojson" data={DOMAIN_OUTLINE}>
-              <Layer {...OUTLINE_LAYER} />
+              <Layer {...OUTLINE_LAYER} source="domain-outline-src" />
             </Source>
 
             {arrows && (
               <Source id="vector-arrows-src" type="geojson" data={arrows}>
-                <Layer {...ARROW_LAYER} />
+                <Layer {...ARROW_LAYER} source="vector-arrows-src" />
               </Source>
             )}
 
