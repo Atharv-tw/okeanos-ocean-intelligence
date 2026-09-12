@@ -25,6 +25,7 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
   const [skillMeta, setSkillMeta] = useState(null);
   const [active, setActive] = useState(0);
   const [expandedGraph, setExpandedGraph] = useState(false);
+  const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
 
   const target = point || { lat: 15.0, lon: 88.0, date: "2022-06-15" };
 
@@ -111,6 +112,72 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
       data-testid="cuboid-screen"
     >
       {/* 3D scene as background */}
+      
+      {/* Mobile Info Toggle Button */}
+      <button 
+        className="md:hidden absolute bottom-6 right-6 z-[60] hud-btn px-4 py-3 rounded-full text-xs font-bold uppercase tracking-widest text-cyan-300 shadow-[0_0_15px_rgba(0,240,255,0.3)] bg-[#021124]/90 backdrop-blur flex items-center gap-2"
+        onClick={() => setMobileInfoOpen(true)}
+      >
+        Location Details <ChevronUp size={14} />
+      </button>
+
+      {/* Mobile Info Overlay */}
+      <AnimatePresence>
+      {mobileInfoOpen && (
+        <motion.div 
+          initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 25, stiffness: 200 }}
+          className="md:hidden fixed inset-0 z-[100] bg-[#01050a]/95 backdrop-blur-xl overflow-y-auto hidden-scrollbar flex flex-col p-5 pt-16 pb-12"
+        >
+          <button 
+            className="absolute top-6 right-6 hud-btn p-2 rounded-full text-rose-300 bg-rose-500/10 border-rose-500/30"
+            onClick={() => setMobileInfoOpen(false)}
+          >
+            <ChevronDown size={20} />
+          </button>
+          
+          <div className="text-sm font-mono font-bold text-white mb-4 uppercase tracking-widest border-b border-white/10 pb-2 flex items-center gap-2">
+            <div className="w-1.5 h-3.5 rounded-full bg-cyan-400"></div> Location Details
+          </div>
+          
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 mb-6">
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Latitude</div>
+              <div className="font-mono text-cyan-200 text-lg">{data.lat.toFixed(3)}°N</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Longitude</div>
+              <div className="font-mono text-cyan-200 text-lg">{data.lon.toFixed(3)}°E</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Resolution</div>
+              <div className="font-mono text-slate-400 text-xs">15 levels</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase tracking-widest text-slate-400 mb-0.5 font-bold">Depth Range</div>
+              <div className="font-mono text-slate-400 text-xs">0–1000 m</div>
+            </div>
+          </div>
+          
+          <div className="text-sm font-mono font-bold text-white mt-2 mb-4 uppercase tracking-widest border-b border-white/10 pb-2 flex items-center gap-2">
+            <div className="w-1.5 h-3.5 rounded-full bg-cyan-400"></div> Active Layer: {layer.depth} m
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 mb-6">
+            <Stat label="AI Recon" value={layer.ai == null ? "—" : `${fmt(layer.ai)}°`} tone="text-cyan-300" />
+            <Stat label="∇T /m" value={grad} tone="text-slate-200" />
+            <Stat label="Water" value={layer.ai == null ? "no" : "yes"} tone={layer.ai == null ? "text-slate-500" : "text-emerald-300"} />
+          </div>
+
+          <div className="flex-1 min-h-[300px] mt-2 mb-8 bg-white/5 border border-white/10 rounded-xl p-3">
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-[10px] uppercase font-mono tracking-widest text-slate-400">Temperature vs Depth</p>
+            </div>
+            {renderProfileChart(true)}
+          </div>
+        </motion.div>
+      )}
+      </AnimatePresence>
+
       <div className="absolute inset-0">
         <DepthCuboid profile={data.profile} activeIndex={active} onSelect={setActive} ramp={ramp} />
       </div>
@@ -135,9 +202,9 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
         </button>
       </div>
 
-      <div className="absolute max-md:left-0 left-6 max-md:top-auto top-24 max-md:bottom-6 bottom-24 max-md:w-full w-[340px] flex max-md:flex-row flex-col max-md:gap-4 gap-3 z-40 max-md:overflow-x-auto overflow-y-auto hidden-scrollbar pointer-events-auto max-md:px-4 max-md:pb-4">
+      <div className="max-md:hidden absolute left-6 top-24 bottom-24 w-[340px] flex flex-col gap-3 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
         {/* Left Side: Dense Status & Data Panel */}
-        <div className="hud-panel p-4 shrink-0 max-md:w-[300px]">
+        <div className="hud-panel p-4 shrink-0">
           <div className="flex items-center gap-2 mb-3">
             <div className="w-1 h-2.5 rounded-full bg-cyan-400"></div>
             <div className="text-[10px] uppercase font-bold tracking-widest text-cyan-300">Location Details</div>

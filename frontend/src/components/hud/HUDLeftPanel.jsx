@@ -7,16 +7,16 @@ const DATASETS = [
 ];
 
 
-export default function HUDLeftPanel() {
+export default function HUDLeftPanel({ isMobileMode }) {
   const { state, dispatch } = useStore();
 
   return (
     <div
       data-testid="hud-left"
-      className="fixed max-md:left-0 left-6 max-md:top-auto top-36 max-md:bottom-24 bottom-28 max-md:w-full w-[280px] z-40 flex max-md:flex-row flex-col max-md:gap-4 gap-5 pointer-events-auto max-md:overflow-x-auto overflow-y-auto hidden-scrollbar max-md:px-4"
+      className={isMobileMode ? "w-full flex flex-col gap-4" : "max-md:hidden fixed left-6 top-36 bottom-28 w-[280px] z-40 flex flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"}
     >
       {/* Environment Status */}
-      <div className="hud-panel max-md:p-4 p-5 relative overflow-hidden shrink-0 max-md:w-[280px]">
+      <div className="hud-panel p-5 relative overflow-hidden shrink-0">
         <div className="absolute top-0 right-0 w-24 h-24 bg-cyan-500/10 rounded-full blur-2xl -mr-10 -mt-10 pointer-events-none" />
         <div className="flex items-center gap-2 mb-3">
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
@@ -37,7 +37,7 @@ export default function HUDLeftPanel() {
 
 
       {/* Rendering */}
-      <div className="hud-panel max-md:p-4 p-5 shrink-0 max-md:w-[280px]">
+      <div className="hud-panel p-5 shrink-0">
         <div className="flex items-center gap-2 mb-4">
           <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
           <div className="label-caps text-cyan-300">Rendering Controls</div>
