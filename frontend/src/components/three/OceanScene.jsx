@@ -37,10 +37,10 @@ function DepthFog({ day, depth }) {
     dawnCol.clone().multiplyScalar(Math.min(1, Math.max(0, dawnW))),
   ).add(nightCol.clone().multiplyScalar(Math.min(1, Math.max(0, nightW))));
   const finalCol = surfCol.lerp(trench, dive);
-  const density = 0.012 + dive * 0.05;
+  // Remove fog by setting density to 0 for a highly vivid look
   return (
     <>
-      <fogExp2 attach="fog" args={[finalCol.getHex(), density]} />
+      <fogExp2 attach="fog" args={[finalCol.getHex(), 0]} />
       <color attach="background" args={[finalCol.getHex()]} />
     </>
   );
@@ -249,7 +249,9 @@ export default function OceanScene({ meta, selectedPoint, onError }) {
         {state.showCurrents && currents && (
           <CurrentParticles currents={currents} state={state} />
         )}
-        {/* StreamlineArrows (cones) removed per user request */}
+        {state.showStreamlines && currents && (
+          <StreamlineArrows currents={currents} state={state} />
+        )}
         <SelectedPointColumn selectedPoint={selectedPoint} state={state} />
       </Suspense>
 
