@@ -13,7 +13,7 @@ export default function HUDLeftPanel() {
   return (
     <div
       data-testid="hud-left"
-      className="fixed left-6 top-36 bottom-28 w-[280px] z-40 flex flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
+      className="hidden md:flex fixed left-6 top-36 bottom-28 w-[280px] z-40 flex-col gap-5 pointer-events-auto overflow-y-auto hidden-scrollbar"
     >
       {/* Environment Status */}
       <div className="hud-panel p-5 relative overflow-hidden shrink-0">

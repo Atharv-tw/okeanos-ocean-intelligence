@@ -109,25 +109,27 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
       </div>
 
       {/* Floating Header */}
-      <div className="absolute top-6 left-1/2 -translate-x-1/2 flex items-center gap-3 hud-panel-floating px-5 py-2 z-50">
-        <button data-testid="btn-back-to-explorer" onClick={onBack} className="hud-btn px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-slate-300">
-          <ChevronLeft size={14} /> 3D Ocean
+      <div className="absolute top-2 md:top-6 left-1/2 -translate-x-1/2 flex flex-wrap justify-center items-center gap-1.5 md:gap-3 hud-panel-floating px-2 py-1 md:px-5 md:py-2 z-50 w-full max-w-[95vw] md:w-auto">
+        <button data-testid="btn-back-to-explorer" onClick={onBack} className="hud-btn px-2 md:px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-slate-300">
+          <ChevronLeft size={14} /> <span className="hidden sm:inline">Back</span>
         </button>
-        <div className="w-px h-6 bg-white/10 mx-1" />
+        <div className="hidden md:block w-px h-6 bg-white/10 mx-1" />
         <div className="flex flex-col items-center">
-          <div className="label-caps text-cyan-300 tracking-[0.2em] flex items-center gap-2">
-            Reconstructed Profile <span className="text-cyan-500">•</span> {data.date}
+          <div className="label-caps text-cyan-300 tracking-[0.1em] md:tracking-[0.2em] flex items-center gap-1 md:gap-2">
+            <span className="hidden sm:inline">Reconstructed Profile</span><span className="sm:hidden">Profile</span> <span className="text-cyan-500">•</span> {data.date}
           </div>
         </div>
-        <div className="w-px h-6 bg-white/10 mx-1" />
-        <button data-testid="btn-export" onClick={exportJson} className="hud-btn px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10">
-          <Download size={13} /> Export JSON
+        <div className="hidden md:block w-px h-6 bg-white/10 mx-1" />
+        <button data-testid="btn-export" onClick={exportJson} className="hud-btn px-2 md:px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/10">
+          <Download className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Export</span>
+        </button>
+        <button data-testid="btn-maximize-graph" onClick={() => setExpandedGraph(true)} className="hud-btn px-2 md:px-4 py-1.5 rounded-full flex items-center gap-1.5 text-[10px] uppercase tracking-widest font-bold text-amber-300 border-amber-500/30 hover:bg-amber-500/10">
+          <Maximize2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Graph</span>
         </button>
       </div>
 
-      {/* Left Panel */}
-      <div className="absolute left-6 top-24 bottom-24 w-[340px] flex flex-col gap-3 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
-        
+      <div className="hidden md:flex absolute left-6 top-24 bottom-24 w-[340px] flex-col gap-3 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
+        {/* Left Side: Dense Status & Data Panel */}
         <div className="hud-panel p-4 shrink-0">
           <div className="flex items-center gap-2 mb-3">
             <div className="w-1 h-2.5 rounded-full bg-cyan-400"></div>

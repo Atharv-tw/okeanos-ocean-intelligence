@@ -5,7 +5,7 @@ export default function HUDDepthRail() {
   return (
     <div
       data-testid="depth-rail"
-      className="fixed right-[400px] top-36 bottom-28 z-30 pointer-events-auto flex flex-col items-center"
+      className="fixed right-2 md:right-[400px] top-24 md:top-36 bottom-20 md:bottom-28 z-30 pointer-events-auto flex flex-col items-center"
       style={{ width: 48 }}
     >
       <div className="bg-slate-950/40 backdrop-blur-xl border border-white/10 rounded-full py-6 flex flex-col items-center gap-2 h-full shadow-[0_0_30px_rgba(0,0,0,0.5)] relative overflow-hidden">

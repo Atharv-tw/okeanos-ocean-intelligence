@@ -9,7 +9,7 @@ export default function HUDTimeline({ meta }) {
   return (
     <div
       data-testid="hud-timeline"
-      className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex items-center gap-5 hud-panel-floating px-6 py-2.5"
+      className="fixed bottom-2 md:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-auto flex items-center gap-2 md:gap-5 hud-panel-floating px-3 md:px-6 py-2 md:py-2.5 w-[95vw] md:w-auto"
     >
       <div className="flex items-center gap-2 border-r border-white/10 pr-5">
         <button
@@ -38,7 +38,7 @@ export default function HUDTimeline({ meta }) {
         </button>
       </div>
 
-      <div className="flex flex-col gap-2 w-64 pr-2">
+      <div className="flex flex-col gap-2 flex-1 md:w-64 md:flex-none pr-1 md:pr-2">
         <div className="flex justify-between items-center">
           <label className="text-[10px] uppercase tracking-widest text-slate-500 font-semibold">Timeline</label>
           <span className="text-xs font-mono text-cyan-300 font-bold">{currentDate}</span>

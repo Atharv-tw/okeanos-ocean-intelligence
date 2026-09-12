@@ -313,13 +313,13 @@ export default function MapView({
 
         {/* Right column */}
         {metadata && (
-          <div className="absolute right-4 top-4 z-10 flex w-[268px] flex-col gap-2">
+          <div className="hidden md:flex absolute right-4 top-4 z-10 w-[268px] flex-col gap-2">
             <Legend layer={layer} range={data?.range} depthM={depthM} />
           </div>
         )}
 
         {metadata && (
-          <div className="absolute bottom-4 left-1/2 z-10 w-[min(30rem,calc(100%-24rem))] -translate-x-1/2">
+          <div className="absolute bottom-4 left-1/2 z-10 w-[calc(100%-2rem)] md:w-[min(30rem,calc(100%-24rem))] -translate-x-1/2">
             <Timeline
               date={date}
               onChange={setDate}
@@ -374,7 +374,7 @@ function Header({ metadata, currentView, onViewChange }) {
     <header className="z-30 flex items-center justify-between border-b border-white/10 bg-slate-950 px-5 py-2.5">
       <div>
         <h1 className="font-mono text-base font-bold tracking-wide text-white">OKEANOS</h1>
-        <p className="text-[10px] uppercase tracking-widest text-cyan-400">
+        <p className="hidden md:block text-[10px] uppercase tracking-widest text-cyan-400">
           North Indian Ocean · subsurface temperature reconstruction
         </p>
       </div>
