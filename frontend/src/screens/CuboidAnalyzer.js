@@ -302,10 +302,12 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
      * down with it. */
     fetchReferenceProfile(date, lat, lon)
       .then((r) => live && setGlorys(r))
-      .catch(() => live && setGlorys({ unavailable: true }));
+      .catch((e) => live && setGlorys({ unavailable: true, reason: `GLORYS: ${e.message}` }));
     fetchArgoProfile(date, lat, lon)
       .then((r) => live && setArgo(r))
-      .catch(() => live && setArgo({ available: false, reason: "The ARGO service did not answer." }));
+      // The real reason, not "did not answer": a backend without this endpoint
+      // returns 404, and that points at a stale deploy rather than a dead server.
+      .catch((e) => live && setArgo({ available: false, reason: `ARGO: ${e.message}` }));
 
     // Basin-wide, and deliberately not passed this point: the panel below says
     // "not measured at this point", and it used to say that while showing
@@ -412,7 +414,7 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
         <CartesianGrid stroke="rgba(255,255,255,0.05)" strokeDasharray="2 4" />
         {/* Stretched to the data, not pinned to 0-32. */}
         <XAxis type="number" domain={range} tickFormatter={(v) => v.toFixed(1)} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} label={{ value: "°C", position: "insideBottomRight", fill: "#64748b", fontSize: 10 }} />
-        <YAxis type="number" dataKey="depth" reversed domain={[0, 1000]} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} width={38} label={{ value: "m", position: "insideTopLeft", fill: "#64748b", fontSize: 10 }} />
+        <YAxis type="number" dataKey="depth" domain={[0, 1000]} tick={AXIS} axisLine={{ stroke: "#334155" }} tickLine={false} width={38} label={{ value: "m", position: "insideTopLeft", fill: "#64748b", fontSize: 10 }} />
         <Tooltip
           contentStyle={{ background: "rgba(2,17,36,0.95)", border: "1px solid rgba(0,240,255,0.3)", borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 11 }}
           labelStyle={{ color: "#94a3b8" }}
@@ -623,6 +625,11 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
             <Stat label="ARGO" value={layer.argo == null ? "—" : `${fmt(layer.argo)}°`} tone="text-amber-300" small />
           </div>
 
+          {glorys?.unavailable && glorys.reason && (
+            <div data-testid="glorys-unavailable" className="mt-2 text-[10px] font-mono text-amber-200 leading-snug bg-amber-400/[0.05] border border-amber-400/20 rounded p-2 shrink-0">
+              {glorys.reason}
+            </div>
+          )}
           {argo && !argo.available && argo.reason && (
             <div data-testid="argo-unavailable" className="mt-2 text-[9px] font-mono text-amber-300/80 leading-snug bg-amber-400/[0.05] border border-amber-400/20 rounded p-2 shrink-0">
               {argo.reason}

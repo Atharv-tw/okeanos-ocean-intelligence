@@ -35,8 +35,11 @@ export default function LocationPanel({
 
   const submit = (event) => {
     event.preventDefault();
-    const latitude = Number(lat);
-    const longitude = Number(lon);
+    // Stray spaces ("67 .500") are a typo, not a different number; strip them.
+    // An empty box must not pass: Number("") is 0, a valid-looking coordinate.
+    const clean = (v) => String(v).replace(/\s+/g, "");
+    const latitude = clean(lat) === "" ? NaN : Number(clean(lat));
+    const longitude = clean(lon) === "" ? NaN : Number(clean(lon));
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
       setError("Enter two numbers.");
       return;
