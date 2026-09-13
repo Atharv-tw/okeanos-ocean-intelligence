@@ -186,6 +186,29 @@ export default function OceanScene({ meta, selectedPoint, onError }) {
     };
   }, [state.day, state.dataset, onError]);
 
+  /* Each standard level's basin mean, for the depth readout. Computed here
+   * because this is where the volume lives; published once per loaded volume,
+   * not per frame. `null` for a level with no ocean cells, and for no volume at
+   * all, so the readout shows a dash rather than a stale day's temperature. */
+  useEffect(() => {
+    const means = volume
+      ? volume.slices.map(({ data }) => {
+          let sum = 0;
+          let n = 0;
+          for (const row of data) {
+            for (const v of row) {
+              if (Number.isFinite(v)) {
+                sum += v;
+                n += 1;
+              }
+            }
+          }
+          return n ? sum / n : null;
+        })
+      : null;
+    dispatch({ type: "SET", payload: { layerMeans: means } });
+  }, [volume, dispatch]);
+
   useEffect(() => {
     let alive = true;
     fetchSurface({ variable: state.surfaceVar, day: state.day })
@@ -226,6 +249,22 @@ export default function OceanScene({ meta, selectedPoint, onError }) {
       dpr={[1, 1.9]}
       camera={{ position: [30, 30, 60], fov: 55, near: 0.1, far: 600 }}
       gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true, toneMapping: THREE.ACESFilmicToneMapping }}
+      onCreated={({ gl }) => {
+        /* A lost context otherwise leaves a permanently black canvas with the
+         * HUD still drawn over it, which looks like the data failed to load.
+         * Preventing the default lets the browser hand the context back, and
+         * r3f rebuilds its resources on the restore event. */
+        const canvas = gl.domElement;
+        canvas.addEventListener("webglcontextlost", (e) => {
+          e.preventDefault();
+          // eslint-disable-next-line no-console
+          console.warn("[okeanos] WebGL context lost; waiting for restore");
+        });
+        canvas.addEventListener("webglcontextrestored", () => {
+          // eslint-disable-next-line no-console
+          console.warn("[okeanos] WebGL context restored");
+        });
+      }}
     >
       <DepthFog day={state.day} depth={state.depth} />
       <SkyDome day={state.day} />

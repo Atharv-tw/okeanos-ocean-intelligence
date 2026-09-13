@@ -103,6 +103,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     uDataW: { value: dataW },
     uDataH: { value: dataH },
     uOverlay: { value: state.showSurface ? 0.85 : 0.0 },
+  uAlpha: { value: 0.92 },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), []);
 
@@ -116,15 +117,18 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     uniforms.uSunHeight.value = sun;
     uniforms.uBaseColor.value.copy(avgSurfaceColor).multiplyScalar(0.4 + 0.6 * Math.pow(Math.max(0, sun), 0.7));
     uniforms.uOverlay.value = state.showSurface ? 0.85 : 0.0;
+    // Slightly translucent when you are below it, so the surface does not
+    // cap the stack you are trying to look into.
+    uniforms.uAlpha.value = state.depthIndex === 0 ? 0.95 : 0.62;
 
     // Displace vertices (fluid waves) - Reverted to smooth, realistic levels
     const pos = meshRef.current.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      const swell = Math.sin(x * 0.08 + t * 0.4) * 0.42 + Math.cos(y * 0.1 + t * 0.35) * 0.32;
-      const chop = Math.sin(x * 0.35 + y * 0.28 + t * 1.2) * 0.11;
-      const micro = Math.sin(x * 1.1 + y * 0.9 + t * 2.5) * 0.03;
+      const swell = Math.sin(x * 0.09 + t * 0.42) * 0.30 + Math.cos(y * 0.12 + t * 0.33) * 0.22;
+      const chop = Math.sin(x * 0.34 + y * 0.26 + t * 1.15) * 0.10;
+      const micro = Math.sin(x * 1.05 + y * 0.87 + t * 2.4) * 0.04;
       pos.setZ(i, swell + chop + micro);
     }
     pos.needsUpdate = true;
@@ -137,6 +141,13 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
     return new THREE.ShaderMaterial({
       uniforms,
       transparent: true,
+      /* Without this the water writes the depth buffer, and since it is drawn
+       * before the stack every sheet behind it fails the depth test and is
+       * simply not rendered. That is why the 0 m layer appeared to have no
+       * colour: it was not being drawn at all, and what showed through the
+       * gaps was the water's own foam. A transparent surface must not occlude
+       * what is meant to be visible through it. */
+      depthWrite: false,
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
         varying vec3 vLocalPos;
@@ -161,6 +172,7 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
         uniform sampler2D uNormalMap;
         uniform vec3 uBaseColor;
         uniform float uSunHeight;
+        uniform float uAlpha;
         uniform float uPlaneW;
         uniform float uPlaneH;
         uniform float uDataW;
@@ -175,12 +187,37 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
           vec3 nrm = texture2D(uNormalMap, vNormalUv).rgb * 2.0 - 1.0;
           nrm = normalize(nrm * vec3(0.4, 0.4, 1.0));
 
-          // Directional shading (sun from above)
+          /* Directional shading, as a *modulation* rather than a multiplier.
+           *
+           * This was max(dot(nrm, sunDir), 0.15) applied straight to the
+           * colour, so wherever the tangent-space normal pointed away the
+           * surface went to 15% brightness - near black. That was invisible
+           * while the mesh was 55% transparent over a pale sky and became the
+           * whole surface once it carried the 0 m temperature at full opacity.
+           * A data surface must not have its value darkened out of legibility
+           * by decorative lighting. */
           vec3 sunDir = normalize(vec3(0.4, 1.0, 0.5));
-          float diff = max(dot(nrm, sunDir), 0.15);
+          float diff = 0.82 + 0.18 * max(dot(nrm, sunDir), 0.0);
 
-          // Base blue water
-          vec3 base = uBaseColor;
+          /* Base water colour.
+           *
+           * This was base = uBaseColor, and uBaseColor is the *temperature*
+           * palette sampled at the mean SST - around 28 degC in this basin, so
+           * red. Shaded and specular-lit, that came out a flat grey-mauve
+           * sheet that read as glossy plastic rather than sea. The water is
+           * water-coloured now, with the SST only tinting it. */
+          /* The surface carries the 0 m temperature, on the same thermal ramp
+           * and the same COLOR RANGE as every sheet below it, so the top of
+           * the stack is continuous with the rest of it.
+           *
+           * The swell supplies relief, not colour: crests read lighter and
+           * troughs darker and slightly bluer, the way water does. Colouring
+           * the sea by its own blue instead - which is what this did - left
+           * the surface disagreeing with the layer it represents. */
+          float crest  = smoothstep(-0.28, 0.34, vElev);
+          float relief = mix(0.74, 1.16, crest);
+          vec3 base = uBaseColor * relief;
+          base = mix(base * vec3(0.62, 0.80, 1.00), base, crest);
 
           // Overlay: SST tint blended in with smooth radial fade (Removed per user request)
           /* 
@@ -195,16 +232,28 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
 
           // Specular highlight from physical normals
           float spec = pow(max(dot(reflect(-sunDir, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 32.0);
-          vec3 color = base * diff + vec3(1.0) * spec * (0.15 + uSunHeight * 0.25);
+          vec3 color = base * diff + vec3(1.0) * spec * (0.08 + uSunHeight * 0.14);
 
           // Simulate depth of water color
           color = mix(color, uBaseColor * 0.65, 0.15);
 
-          // Restore procedural caustics and crest shine from original branch
-          float caustic = pow(max(0.0, sin(dataUv.x*80.0+uTime)*sin(dataUv.y*80.0-uTime*0.7)), 6.0)*0.15;
-          float shine = smoothstep(0.15,0.4,vElev)*0.3;
+          /* Caustics, as three drifting wave trains that interfere.
+           *
+           * This was sin(u*80)*sin(v*80), which is not a caustic - it is a
+           * separable product, so its maxima land on a fixed rectangular
+           * lattice and the ocean was covered in a grid of identical dots.
+           * Three trains at incommensurate angles never repeat. */
+          vec2 cw = dataUv * 26.0;
+          float c1 = sin(cw.x * 1.00 + cw.y * 0.37 + uTime * 0.9);
+          float c2 = sin(cw.x * -0.62 + cw.y * 1.11 - uTime * 0.7);
+          float c3 = sin(cw.x * 0.48 + cw.y * -0.83 + uTime * 1.3);
+          float caustic = pow(max(0.0, (c1 + c2 + c3) * 0.333 + 0.45), 4.0) * 0.10;
 
-          gl_FragColor = vec4(color + shine + caustic, 0.55);
+          // Foam on the crests, so the swell reads as waves rather than gloss.
+          float foam  = smoothstep(0.28, 0.44, vElev) * 0.10;
+          float shine = smoothstep(0.10, 0.28, vElev) * 0.09;
+
+          gl_FragColor = vec4(color + shine + caustic + foam, uAlpha);
         }
       `,
     });
@@ -216,7 +265,12 @@ export default function SurfaceWater({ surface, state, day, timeMode }) {
       ref={meshRef}
       geometry={geo}
       rotation={[-Math.PI / 2, 0, 0]}
-      position={[WORLD.x1 / 2, 0.7, WORLD.z1 / 2]}
+      /* Exactly on 0 m. This mesh *is* the 0 m level - the sea surface and the
+       * shallowest reconstructed layer are the same quantity - so the stack
+       * does not draw a separate sheet there. Floating it above at y = 0.7
+       * made two surfaces for one depth, and they visibly disagreed. */
+      position={[WORLD.x1 / 2, 0, WORLD.z1 / 2]}
+      renderOrder={3000}
     >
       <primitive ref={matRef} object={material} attach="material" />
     </mesh>

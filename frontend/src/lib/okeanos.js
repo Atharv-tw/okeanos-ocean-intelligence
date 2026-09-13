@@ -14,7 +14,15 @@
  * the sea floor, arrive as NaN — which float16 carries natively.
  */
 
-const API_BASE = (process.env.REACT_APP_API_URL || "https://65.1.95.49.nip.io").replace(/\/$/, "");
+/* Both env names, because the two client modules were each reading a different
+ * one and only `REACT_APP_BACKEND_URL` is ever set. The map talked to the
+ * deployed box while the 3D view talked to localhost, so one screen could be
+ * drawing a different checkpoint's output from the next. */
+const API_BASE = (
+  process.env.REACT_APP_API_URL ||
+  process.env.REACT_APP_BACKEND_URL ||
+  "https://65.1.95.49.nip.io"
+).replace(/\/$/, "");
 
 /** The grid, restated only to validate what the API sends. `/metadata` is the source. */
 export const N_LAT = 101;
