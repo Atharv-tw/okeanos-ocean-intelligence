@@ -11,7 +11,6 @@ import ExpandModal from "@/components/hud/ExpandModal";
 
 const AXIS = { fontSize: 10, fontFamily: "JetBrains Mono", fill: "#94a3b8" };
 const fmt = (v, digits = 2) => (v == null || !Number.isFinite(v) ? "—" : v.toFixed(digits));
-const signed = (v, d = 2) => (v == null || !Number.isFinite(v) ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}`);
 
 /* The band the problem statement locates the operational value in. */
 const THERMOCLINE = [50, 200];
@@ -87,6 +86,152 @@ function Stat({ label, value, tone, small }) {
     <div className="bg-slate-900/50 border border-slate-800 rounded-md px-2 py-1.5">
       <p className="text-[8px] uppercase font-mono text-slate-500 tracking-wider mb-0.5">{label}</p>
       <p className={`font-mono ${small ? "text-xs mt-0.5" : "text-xs mt-0.5"} ${tone}`}>{value}</p>
+    </div>
+  );
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Basin-wide skill charts, opened on demand                           */
+/* ------------------------------------------------------------------ */
+
+const SKILL_CHARTS = [
+  { key: "rmse", label: "RMSE", title: "Depth-wise RMSE (°C)", kind: "bar", accent: "#00f0ff" },
+  { key: "bias", label: "Bias", title: "Bias (°C) · + = warm", kind: "bar", accent: "#ffb800" },
+  { key: "correlation", label: "Correlation", title: "Correlation", kind: "line", accent: "#10b981" },
+];
+
+const TOOLTIP_STYLE = {
+  background: "rgba(2,17,36,0.95)", border: "1px solid rgba(0,240,255,0.3)",
+  borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 11,
+};
+
+/**
+ * One metric by depth, reconstruction beside GLORYS.
+ *
+ * Depth runs along X, as the old panel had it, with `interval={0}` so all
+ * fifteen levels get a tick instead of recharts dropping 300 m and 700 m for
+ * space. The selected level is drawn at full strength and the rest dimmed.
+ */
+function SkillChart({ chart, stats, activeDepth, onPick, height }) {
+  const data = stats.map((r) => ({
+    depth: r.depth,
+    unet: r.models?.unet?.[chart.key] ?? r[chart.key] ?? null,
+    glorys: r.models?.glorys?.[chart.key] ?? null,
+  }));
+  const axis = { ...AXIS, fontSize: 9 };
+  const pick = (e) => {
+    const i = data.findIndex((d) => d.depth === Number(e?.activeLabel));
+    if (i >= 0) onPick(i);
+  };
+  const common = [
+    <CartesianGrid key="g" stroke="rgba(255,255,255,0.06)" vertical={false} />,
+    <XAxis key="x" dataKey="depth" tick={axis} interval={0} axisLine={{ stroke: "#334155" }} tickLine={false} />,
+    <YAxis key="y" tick={axis} axisLine={false} tickLine={false} width={34}
+      domain={chart.key === "correlation" ? [0.6, 1] : ["auto", "auto"]} />,
+    <Tooltip
+      key="t"
+      contentStyle={TOOLTIP_STYLE}
+      cursor={{ fill: "rgba(0,240,255,0.06)" }}
+      labelFormatter={(d) => `${d} m`}
+      formatter={(v, n) => [v == null ? "no observation" : v.toFixed(3), n === "unet" ? "Reconstruction" : "GLORYS"]}
+    />,
+  ];
+
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      {chart.kind === "bar" ? (
+        <BarChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: -12 }} barGap={1} onClick={pick}>
+          {common}
+          {chart.key === "bias" && <ReferenceLine y={0} stroke="#64748b" />}
+          <Bar dataKey="unet" radius={[2, 2, 0, 0]} isAnimationActive={false}>
+            {data.map((d) => (
+              <Cell key={d.depth} fill={chart.accent} fillOpacity={d.depth === activeDepth ? 1 : 0.45} />
+            ))}
+          </Bar>
+          <Bar dataKey="glorys" radius={[2, 2, 0, 0]} isAnimationActive={false}>
+            {data.map((d) => (
+              <Cell key={d.depth} fill="#94a3b8" fillOpacity={d.depth === activeDepth ? 0.9 : 0.35} />
+            ))}
+          </Bar>
+        </BarChart>
+      ) : (
+        <LineChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -12 }} onClick={pick}>
+          {common}
+          <ReferenceLine x={activeDepth} stroke="#00f0ff" strokeDasharray="3 3" />
+          <Line dataKey="glorys" stroke="#94a3b8" strokeWidth={1.4} dot={{ r: 2 }} connectNulls={false} isAnimationActive={false} />
+          <Line dataKey="unet" stroke={chart.accent} strokeWidth={2.2} dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+        </LineChart>
+      )}
+    </ResponsiveContainer>
+  );
+}
+
+function SkillCharts({ stats, activeDepth, onPick }) {
+  const [open, setOpen] = useState(() => new Set());
+  const [expanded, setExpanded] = useState(false);
+  const toggle = (k) => setOpen((prev) => {
+    const next = new Set(prev);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    return next;
+  });
+
+  return (
+    <div className="shrink-0">
+      <div className="flex items-center gap-1.5">
+        {SKILL_CHARTS.map((c) => (
+          <button
+            key={c.key}
+            data-testid={`toggle-chart-${c.key}`}
+            onClick={() => toggle(c.key)}
+            className={`hud-btn flex-1 rounded-md py-1.5 text-[10px] uppercase tracking-widest font-bold ${open.has(c.key) ? "active" : "text-slate-200"}`}
+            style={open.has(c.key) ? { color: c.accent } : undefined}
+          >
+            {c.label}
+          </button>
+        ))}
+        <button
+          data-testid="expand-skill-charts"
+          onClick={() => setExpanded(true)}
+          className="hud-btn rounded-md p-1.5 text-cyan-300"
+          title="All three charts, full size"
+        >
+          <Maximize2 size={12} />
+        </button>
+      </div>
+
+      {SKILL_CHARTS.filter((c) => open.has(c.key)).map((c) => (
+        <div key={c.key} className="mt-3" data-testid={`chart-${c.key}`}>
+          <div className="text-[10px] uppercase font-mono tracking-widest mb-1" style={{ color: c.accent }}>
+            {c.title}
+          </div>
+          <SkillChart chart={c} stats={stats} activeDepth={activeDepth} onPick={onPick} height={150} />
+        </div>
+      ))}
+
+      {open.size > 0 && (
+        <div className="flex items-center gap-3 mt-1.5 text-[10px] font-mono text-slate-300">
+          <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-cyan-400" /> Reconstruction</span>
+          <span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-slate-400" /> GLORYS</span>
+        </div>
+      )}
+
+      <ExpandModal
+        open={expanded}
+        onClose={() => setExpanded(false)}
+        testId="skill-charts-modal"
+        title="Skill against independent ARGO"
+        subtitle="Basin-wide, 24 months · reconstruction beside GLORYS · 0 m has no observation"
+      >
+        <div className="grid gap-6 lg:grid-cols-3">
+          {SKILL_CHARTS.map((c) => (
+            <div key={c.key} className="bg-black/20 border border-white/5 rounded-lg p-4">
+              <div className="text-xs uppercase font-mono tracking-widest mb-2" style={{ color: c.accent }}>{c.title}</div>
+              <SkillChart chart={c} stats={stats} activeDepth={activeDepth} onPick={onPick} height={320} />
+            </div>
+          ))}
+        </div>
+      </ExpandModal>
     </div>
   );
 }
@@ -225,10 +370,6 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
 
   const idx = Math.min(active, rows.length - 1);
   const layer = rows[idx];
-  const prev = rows[idx - 1];
-  const grad = prev && prev.ai != null && layer.ai != null
-    ? ((layer.ai - prev.ai) / (layer.depth - prev.depth || 1)).toFixed(3)
-    : "—";
   const split = meta?.splits ? splitOf(target.date, meta.splits) : null;
   const scoredWindow = skillMeta
     ? target.date.slice(0, 7) >= skillMeta.first_month && target.date.slice(0, 7) <= skillMeta.last_month
@@ -369,9 +510,9 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
           </div>
 
           <div className="grid grid-cols-3 gap-2 mb-6">
-            <Stat label="AI Recon" value={layer.ai == null ? "—" : `${fmt(layer.ai)}°`} tone="text-cyan-300" />
-            <Stat label="∇T /m" value={grad} tone="text-slate-200" />
-            <Stat label="Water" value={layer.ai == null ? "no" : "yes"} tone={layer.ai == null ? "text-slate-500" : "text-emerald-300"} />
+            <Stat label="Recon" value={layer.ai == null ? "—" : `${fmt(layer.ai)}°`} tone="text-cyan-300" />
+            <Stat label="GLORYS" value={layer.glorys == null ? "—" : `${fmt(layer.glorys)}°`} tone="text-slate-300" />
+            <Stat label="ARGO" value={layer.argo == null ? "—" : `${fmt(layer.argo)}°`} tone="text-amber-300" />
           </div>
 
           <div className="flex-1 min-h-[300px] mt-2 mb-8 bg-white/5 border border-white/10 rounded-xl p-3">
@@ -475,46 +616,6 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
             <Stat label="ARGO" value={layer.argo == null ? "—" : `${fmt(layer.argo)}°`} tone="text-amber-300" small />
           </div>
 
-          <div className="grid grid-cols-2 gap-2 shrink-0 mt-2">
-            <Stat label="∇T /m" value={grad} tone="text-slate-200" small />
-            <Stat label="Water" value={layer.ai == null ? "no" : "yes"} tone={layer.ai == null ? "text-slate-500" : "text-emerald-300"} small />
-          </div>
-
-          {/* Tier A. These are subtractions between three columns at one cell
-              in one month. That is an arithmetic fact and it is worth showing.
-              It is not RMSE, error, accuracy or skill, and it is not called
-              any of those - the measured numbers live in the panel on the
-              right, are basin-wide, and say so. */}
-          <div className="mt-3 rounded-lg border border-amber-400/25 bg-amber-400/[0.05] p-2.5 shrink-0">
-            <div className="label-caps text-amber-300/90 mb-1.5">This point, this month</div>
-            {layer.argo == null ? (
-              <p className="text-[9px] font-mono text-slate-400 leading-snug">
-                {layer.depth === 0
-                  ? "INCOIS gridded ARGO begins at 5 m — there is no observation at the surface to difference against."
-                  : "No ARGO observation at this cell and level."}
-              </p>
-            ) : (
-              <div className="space-y-1 font-mono text-[10px]">
-                <div className="flex justify-between" data-testid="residual-ai-argo">
-                  <span className="text-slate-400">Recon − ARGO</span>
-                  <span className="text-cyan-300">{signed(layer.dAiArgo)} °C</span>
-                </div>
-                <div className="flex justify-between" data-testid="residual-glorys-argo">
-                  <span className="text-slate-400">GLORYS − ARGO</span>
-                  <span className="text-slate-300">{signed(layer.dGlorysArgo)} °C</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Recon − GLORYS</span>
-                  <span className="text-slate-300">{signed(layer.dAiGlorys)} °C</span>
-                </div>
-              </div>
-            )}
-            <p className="text-[8px] text-slate-500 leading-snug mt-1.5">
-              Differences between three columns at one 1° cell in one month — not a skill
-              measurement. {argo?.cell ? `ARGO cell ${argo.cell.lat.toFixed(1)}°N ${argo.cell.lon.toFixed(1)}°E, ${argo.month} monthly mean.` : ""}
-            </p>
-          </div>
-
           {argo && !argo.available && argo.reason && (
             <div data-testid="argo-unavailable" className="mt-2 text-[9px] font-mono text-amber-300/80 leading-snug bg-amber-400/[0.05] border border-amber-400/20 rounded p-2 shrink-0">
               {argo.reason}
@@ -539,8 +640,7 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
                 <Maximize2 size={12} />
               </button>
             </div>
-            {/* A fixed height: this chart sat in whatever space the stat cards
-                left, and the residual card left it none. */}
+            {/* A fixed height, not whatever the cards above leave over. */}
             <div className="h-[280px]">
               {renderProfileChart(true)}
             </div>
@@ -550,12 +650,12 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
 
       {/* Right Panel */}
       <div className="absolute right-6 top-24 bottom-24 w-[380px] flex flex-col gap-4 z-40 overflow-y-auto hidden-scrollbar pointer-events-auto">
-        <div className="hud-panel p-5 flex flex-col h-full min-h-0">
+        <div className="hud-panel p-5 flex flex-col shrink-0">
           <div className="flex items-center gap-2 mb-1 shrink-0">
             <div className="w-1 h-3 rounded-full bg-cyan-400"></div>
             <div className="label-caps text-cyan-300">Skill vs ARGO by depth</div>
           </div>
-          <p className="text-[9px] font-mono text-slate-500 mb-2 leading-snug shrink-0">
+          <p className="text-[10px] font-mono text-slate-300 mb-3 leading-snug shrink-0">
             Basin-wide, U-Net Stage B against independent{" "}
             <span className="text-slate-400">{skillMeta?.product || "gridded ARGO"}</span>
             {skillMeta?.matched_months
@@ -577,23 +677,12 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
           {skill === null && <p className="font-mono text-[10px] text-slate-500">Loading…</p>}
           {skill && skill.length === 0 && <p className="font-mono text-[10px] text-slate-500">Validation report unavailable.</p>}
           {skill && skill.length > 0 && (
-            <div className="flex-1 min-h-0 flex flex-col gap-4">
-              <div className="h-32 shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart layout="vertical" data={skill.filter((s) => s.rmse != null)} margin={{ top: 2, right: 8, bottom: 2, left: -10 }}>
-                    <XAxis type="number" tick={AXIS} axisLine={false} tickLine={false} />
-                    <YAxis type="category" dataKey="depth" tick={{ ...AXIS, fontSize: 9 }} axisLine={false} tickLine={false} width={30} />
-                    <Tooltip contentStyle={{ background: "rgba(2,17,36,0.95)", border: "1px solid rgba(0,240,255,0.3)", borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 11 }} cursor={{ fill: "rgba(0,240,255,0.08)" }} />
-                    <Bar dataKey="rmse" radius={[0, 2, 2, 0]}>
-                      {skill.filter((s) => s.rmse != null).map((s, i) => <Cell key={i} fill={s.depth === layer.depth ? "#00f0ff" : "rgba(0, 240, 255, 0.3)"} />)}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex-1 min-h-0 overflow-y-auto hidden-scrollbar rounded bg-black/20 border border-white/5">
-                <table className="w-full font-mono text-[10px]">
+            <div className="flex flex-col gap-4">
+              <SkillCharts stats={skill} activeDepth={layer.depth} onPick={setActive} />
+              <div className="rounded bg-black/20 border border-white/5">
+                <table className="w-full font-mono text-[11px]">
                   <thead className="sticky top-0 bg-[#021124] border-b border-white/10 z-10">
-                    <tr className="text-slate-400 text-left">
+                    <tr className="text-slate-200 text-left">
                       <th className="py-2 pl-3">m</th>
                       <th>RMSE</th>
                       <th>r</th>
@@ -603,7 +692,7 @@ export default function CuboidAnalyzer({ point, ramp, onBack }) {
                   <tbody>
                     {skill.map((s, i) => (
                       <tr key={s.depth} onClick={() => setActive(i)} data-testid={`skill-row-${s.depth}`}
-                        className={`cursor-pointer transition-colors ${s.depth === layer.depth ? "text-cyan-300 bg-cyan-500/10" : "text-slate-400 hover:bg-white/5"}`}>
+                        className={`cursor-pointer transition-colors ${s.depth === layer.depth ? "text-cyan-300 bg-cyan-500/10" : "text-slate-200 hover:bg-white/5"}`}>
                         <td className="py-1.5 pl-3">{s.depth}</td>
                         <td>{fmt(s.rmse, 3)}</td>
                         <td>{fmt(s.correlation, 3)}</td>
