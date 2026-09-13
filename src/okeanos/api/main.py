@@ -13,7 +13,9 @@ import numpy as np
 from fastapi import FastAPI, HTTPException, Path, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from okeanos import paths
 from okeanos.api import __version__
+from okeanos.api.argo import ArgoReader
 from okeanos.api.schemas import (
     HealthResponse,
     MetadataResponse,
@@ -22,13 +24,17 @@ from okeanos.api.schemas import (
 from okeanos.api.service import ModelService
 from okeanos.grid import DEPTHS, INPUT_VARS, N_INPUT
 
-# Global service instance initialized in lifespan
+# Global service instances initialized in lifespan
 model_service: ModelService | None = None
+argo_reader: ArgoReader | None = None
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global model_service
+    global model_service, argo_reader
     model_service = ModelService()
+    # Absent, this reports itself unavailable rather than raising: ARGO is a
+    # comparison the viewer offers, not something inference depends on.
+    argo_reader = ArgoReader(paths.data_dir() / "argo_cube.npz")
     yield
 
 app = FastAPI(
@@ -270,6 +276,30 @@ def get_embedding(date: str = Path(..., description="Target date in YYYY-MM-DD f
     return _binary_response(latent)
 
 
+# The labels `report._argo_csv` writes, and what each row *is*. The role
+# travels with the number because a viewer that draws GLORYS beside the
+# reconstruction without saying it is the training target has implied the wrong
+# thing: agreement with GLORYS is reproducing what the model was fitted to, not
+# validation. Unknown labels fall through to a slug and "scored model" rather
+# than being dropped.
+PRIMARY_MODEL = "U-Net (Stage B)"
+MODEL_KEYS = {
+    "U-Net (Stage B)": "unet",
+    "GLORYS (target)": "glorys",
+    "Climatology (floor)": "climatology",
+}
+MODEL_LABELS = {
+    "U-Net (Stage B)": "U-Net reconstruction",
+    "GLORYS (target)": "GLORYS12V1 reanalysis",
+    "Climatology (floor)": "Day-of-year climatology",
+}
+MODEL_ROLES = {
+    "U-Net (Stage B)": "reconstruction from surface satellite observations",
+    "GLORYS (target)": "training target - agreement with it is not validation",
+    "Climatology (floor)": "skill floor - no surface information at all",
+}
+
+
 @app.get("/validation", tags=["System"])
 def get_validation():
     """Basin-wide skill against independent gridded ARGO, by depth.
@@ -289,36 +319,73 @@ def get_validation():
 
     `meta` says what the numbers are a measurement of - product, period, scope -
     so the viewer can label them instead of guessing.
+
+    **All three scored models are returned, not just the network.** The CSV has
+    carried GLORYS and the climatology floor all along and this endpoint threw
+    them away, so the viewer drew one model's absolute error with nothing to
+    read it against - 1.99 degC at 100 m means nothing until you know GLORYS is
+    2.09 there and climatology 1.73. `models[]` carries each one's *role*, so a
+    consumer does not have to know which of them is the training target.
+
+    The top-level `rmse`/`bias`/`correlation` stay the network's, so callers
+    written against the single-model shape keep working.
     """
     reports = FilePath(__file__).resolve().parents[3] / "reports"
     csv_path = reports / "argo_validation.csv"
     if not csv_path.exists():
         raise HTTPException(status_code=404, detail="Validation report not found")
 
-    stats = []
     with FilePath(csv_path).open(encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        for row in reader:
-            if not row["depth_m"].strip():
-                continue
-            depth = float(row["depth_m"])
-            # `float("nan")` parses without raising, so a ValueError guard does
-            # not catch it - the NaN then reaches the JSON encoder and 500s the
-            # request. The old fallback was worse than the crash: it substituted
-            # 0.0, turning a measurement that does not exist into a perfect
-            # score. Serve null instead.
-            stats.append({
-                "depth": depth,
-                "rmse": _finite_or_none(row.get("U-Net (Stage B)_rmse")),
-                "bias": _finite_or_none(row.get("U-Net (Stage B)_bias")),
-                "correlation": _finite_or_none(row.get("U-Net (Stage B)_corr")),
-            })
+        # The column names are a contract with `report._argo_csv`, which emits
+        # `<label>_rmse` for whatever models were scored. Deriving the labels
+        # from the header rather than naming three of them means a CSV
+        # regenerated with a fourth model needs no change here, and one missing
+        # a model does not raise.
+        labels = [c[: -len("_rmse")] for c in (reader.fieldnames or []) if c.endswith("_rmse")]
+        rows = [r for r in reader if r["depth_m"].strip()]
+
+    models = [
+        {
+            "key": MODEL_KEYS.get(lab, lab.lower().replace(" ", "_")),
+            "column": lab,
+            "label": MODEL_LABELS.get(lab, lab),
+            "role": MODEL_ROLES.get(lab, "scored model"),
+            "primary": lab == PRIMARY_MODEL,
+        }
+        for lab in labels
+    ]
+
+    stats = []
+    for row in rows:
+        # `float("nan")` parses without raising, so a ValueError guard does not
+        # catch it - the NaN then reaches the JSON encoder and 500s the request.
+        # The old fallback was worse than the crash: it substituted 0.0, turning
+        # a measurement that does not exist into a perfect score. Serve null
+        # instead: at 0 m there is genuinely no observation, because INCOIS
+        # gridded ARGO's shallowest level is 5 m.
+        per_model = {
+            m["key"]: {
+                "rmse": _finite_or_none(row.get(f"{m['column']}_rmse")),
+                "bias": _finite_or_none(row.get(f"{m['column']}_bias")),
+                "correlation": _finite_or_none(row.get(f"{m['column']}_corr")),
+            }
+            for m in models
+        }
+        head = per_model.get(MODEL_KEYS[PRIMARY_MODEL], {})
+        stats.append({
+            "depth": float(row["depth_m"]),
+            "rmse": head.get("rmse"),
+            "bias": head.get("bias"),
+            "correlation": head.get("correlation"),
+            "models": per_model,
+        })
 
     meta = None
     sidecar = reports / "argo_validation.json"
     if sidecar.exists():
         meta = json.loads(sidecar.read_text(encoding="utf-8"))
-    return {"stats": stats, "meta": meta}
+    return {"stats": stats, "models": models, "meta": meta}
 
 
 @app.get("/observations/{month}", tags=["Inference"])
@@ -340,9 +407,73 @@ def get_observations(month: str = Path(...)):
         detail=(
             "Individual ARGO float tracks are not part of this project. The in-situ "
             "product is gridded ARGO (monthly, 1°), which has no float identities. "
-            "Use /profile/{date} for the reconstructed column at a point."
+            "Use /profile/{date} for the reconstructed column at a point, and "
+            "/argo/{date}?lat&lon for an observed one."
         ),
     )
+
+
+@app.get("/reference-profile/{date}", tags=["Inference"])
+def get_reference_profile(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format"),
+    lat: float = Query(..., ge=5.0, le=30.0),
+    lon: float = Query(..., ge=45.0, le=105.0),
+):
+    """The GLORYS column at a point - the reanalysis the model was trained on.
+
+    A sibling of /profile, and it exists for the same reason: the alternative is
+    fifteen /reference/{date}/{depth} calls to read one column, each of which
+    ships a whole 101x241 slice to recover a single cell.
+
+    Not a validation series. GLORYS is the training *target*, so agreement with
+    it says the model reproduced what it was fitted to. The independent
+    comparison is /argo/{date}.
+    """
+    svc = require_service()
+    target_vol = svc.fields_reader.get_target(date)
+    if target_vol is None:
+        raise HTTPException(status_code=404, detail=f"No GLORYS target on disk for {date!r}")
+
+    i_lat, i_lon = svc.lat_lon_to_indices(lat, lon)
+    column = target_vol[:, i_lat, i_lon]
+    return {
+        "date": date,
+        "lat": lat,
+        "lon": lon,
+        "source": "GLORYS12V1 reanalysis (the training target, not an observation)",
+        "profile": [
+            {"depth_m": float(d), "temp_c": (float(v) if np.isfinite(v) else None)}
+            for d, v in zip(DEPTHS, column, strict=False)
+        ],
+    }
+
+
+@app.get("/argo/coverage", tags=["Validation"])
+def get_argo_coverage():
+    """Which months the gridded ARGO record covers. Declared before /argo/{date}
+    so that "coverage" is not matched as a date."""
+    if argo_reader is None:
+        raise HTTPException(status_code=500, detail="Service uninitialized")
+    return argo_reader.coverage()
+
+
+@app.get("/argo/{date}", tags=["Validation"])
+def get_argo_profile(
+    date: str = Path(..., description="Target date in YYYY-MM-DD format; resolved to its month"),
+    lat: float = Query(..., ge=5.0, le=30.0),
+    lon: float = Query(..., ge=45.0, le=105.0),
+):
+    """The observed ARGO column at a point, for the date's calendar month.
+
+    Returns `available: false` with a `reason` rather than a 404 when the month
+    or the cell has no coverage - the viewer has to say *why* there is no
+    observation, and "floats do not sample this shelf sea" and "the record does
+    not reach this month" are different statements.
+    """
+    if argo_reader is None:
+        raise HTTPException(status_code=500, detail="Service uninitialized")
+    return argo_reader.profile(date, lat, lon)
+
 
 # Keep profile endpoint for backward compatibility with UI routes if needed
 @app.get("/profile/{date}", tags=["Inference"])

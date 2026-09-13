@@ -7,5 +7,117 @@
   "first_month": "2020-01",
   "last_month": "2021-12",
   "seeds": 3,
-  "note": "Basin-wide skill against independent gridded ARGO over the matched months. Not the error at any particular point."
+  "note": "Basin-wide skill against independent gridded ARGO over the matched months. Not the error at any particular point.",
+  "aggregates": {
+    "definition": {
+      "below_surface": "mean over the 14 levels below 0 m; 0 m is excluded because the SST input very nearly determines it",
+      "thermocline": "mean over 50-200 m inclusive"
+    },
+    "models": {
+      "GLORYS (target)": {
+        "rmse_mean_sub": 0.9061422199010849,
+        "corr_mean_sub": 0.8593968900030217,
+        "rmse_thermocline": 1.363943487405777,
+        "corr_thermocline": 0.7771960235091901
+      },
+      "Climatology (floor)": {
+        "rmse_mean_sub": 0.8211855632918221,
+        "corr_mean_sub": 0.8422787236300463,
+        "rmse_thermocline": 1.2034988502661388,
+        "corr_thermocline": 0.7411485676331105
+      },
+      "U-Net (Stage B)": {
+        "rmse_mean_sub": 0.8538943919397536,
+        "corr_mean_sub": 0.8701357088104485,
+        "rmse_thermocline": 1.2622546056906383,
+        "corr_thermocline": 0.7876451764475508,
+        "seeds": 3,
+        "spread": {
+          "rmse_mean_sub": 0.015715096764439412,
+          "corr_mean_sub": 0.0027756700869452228,
+          "rmse_thermocline": 0.03834622611192392,
+          "corr_thermocline": 0.007251959567297307
+        }
+      }
+    }
+  },
+  "provenance": {
+    "cleaning": {
+      "undeclared_fill": 1596,
+      "non_physical": 56,
+      "kept": 2685718,
+      "unsupported": 604264,
+      "dataset": "incois_argo_mnt_VAM",
+      "first_month": "2004-01",
+      "last_month": "2026-07",
+      "physical_range": [
+        -2.5,
+        36.0
+      ],
+      "max_rel_error": 0.5
+    },
+    "orientation_r_5m": {
+      "as read": 0.9143610621262023,
+      "latitude reversed": 0.48419461709132366,
+      "longitude reversed": 0.31179252373025385,
+      "one month early": 0.7474895070888904,
+      "one month late": 0.6695759056293807
+    },
+    "sensitivity": {
+      "rel_error<=0.3": {
+        "GLORYS (target)": {
+          "rmse_mean_sub": 0.7523473671504429,
+          "corr_mean_sub": 0.9001231348128671,
+          "rmse_thermocline": 1.159318705399831,
+          "corr_thermocline": 0.8328412229947433
+        },
+        "Climatology (floor)": {
+          "rmse_mean_sub": 0.7515301619257245,
+          "corr_mean_sub": 0.8676777536734698,
+          "rmse_thermocline": 1.1166867713133495,
+          "corr_thermocline": 0.7687300641646942
+        },
+        "U-Net (Stage B)": {
+          "rmse_mean_sub": 0.7379879376717976,
+          "corr_mean_sub": 0.9008674561051168,
+          "rmse_thermocline": 1.1098273860083687,
+          "corr_thermocline": 0.8315658113101252,
+          "spread": {
+            "rmse_mean_sub": 0.01573060010297055,
+            "corr_mean_sub": 0.0034743450297255864,
+            "rmse_thermocline": 0.04349316088480754,
+            "corr_thermocline": 0.008383650191402622
+          }
+        }
+      },
+      "unmasked": {
+        "GLORYS (target)": {
+          "rmse_mean_sub": 1.2874040944235665,
+          "corr_mean_sub": 0.725204462581335,
+          "rmse_thermocline": 1.5458850860595703,
+          "corr_thermocline": 0.7261312331103734
+        },
+        "Climatology (floor)": {
+          "rmse_mean_sub": 1.1582179069519043,
+          "corr_mean_sub": 0.7137592171455684,
+          "rmse_thermocline": 1.3576256235440571,
+          "corr_thermocline": 0.6958822948717729
+        },
+        "U-Net (Stage B)": {
+          "rmse_mean_sub": 1.196181085847673,
+          "corr_mean_sub": 0.7442208854690534,
+          "rmse_thermocline": 1.4100122650464375,
+          "corr_thermocline": 0.7437027998252805,
+          "spread": {
+            "rmse_mean_sub": 0.019609444081323018,
+            "corr_mean_sub": 0.0026670800035076547,
+            "rmse_thermocline": 0.04061846609913017,
+            "corr_thermocline": 0.00841695450299558
+          }
+        }
+      }
+    },
+    "scoring_event": "6458e9133350",
+    "regenerate": "python -m okeanos.validate_argo && python -m okeanos.report"
+  }
 }
