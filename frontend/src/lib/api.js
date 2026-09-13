@@ -1,7 +1,14 @@
 import { DataUtils } from 'three';
 
-const ROOT_BASE = process.env.REACT_APP_BACKEND_URL || "https://65.1.95.49.nip.io";
-const API_BASE = `${ROOT_BASE}/api`;
+/* Both env names, and in the same order as `lib/okeanos.js` resolves them.
+ * This module read only REACT_APP_BACKEND_URL and that one read only
+ * REACT_APP_API_URL, so with one of the two set the map and the 3D view
+ * pointed at different hosts. */
+const ROOT_BASE = (
+  process.env.REACT_APP_API_URL ||
+  process.env.REACT_APP_BACKEND_URL ||
+  "https://65.1.95.49.nip.io"
+).replace(/\/$/, "");
 
 const GRID_NX = 241;
 const GRID_NY = 101;

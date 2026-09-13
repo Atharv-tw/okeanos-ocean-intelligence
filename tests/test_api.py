@@ -206,3 +206,115 @@ def test_validation_says_what_it_measured(client: TestClient):
     assert meta["scope"] == "basin-wide"
     assert meta["product"], "the reference product has to be named"
     assert meta["matched_months"] > 0
+
+
+def test_validation_carries_every_scored_model(client: TestClient):
+    """The CSV has GLORYS and the climatology floor; the API used to drop them.
+
+    A single model's absolute error is unreadable on its own - 1.99 degC at
+    100 m means nothing until you know GLORYS is 2.09 there. The viewer drew
+    exactly that for weeks.
+    """
+    response = client.get("/validation")
+    if response.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    body = response.json()
+
+    keys = {m["key"] for m in body["models"]}
+    assert {"unet", "glorys", "climatology"} <= keys, f"models dropped: {keys}"
+
+    primary = [m for m in body["models"] if m["primary"]]
+    assert [m["key"] for m in primary] == ["unet"]
+
+    glorys = next(m for m in body["models"] if m["key"] == "glorys")
+    assert "training target" in glorys["role"], (
+        "GLORYS drawn beside the reconstruction without saying it is the target "
+        "implies agreement with it is validation")
+
+
+def test_validation_top_level_stays_the_network(client: TestClient):
+    """The single-model shape is a contract with two existing viewers."""
+    response = client.get("/validation")
+    if response.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    for row in response.json()["stats"]:
+        assert row["rmse"] == row["models"]["unet"]["rmse"]
+        assert row["bias"] == row["models"]["unet"]["bias"]
+        assert row["correlation"] == row["models"]["unet"]["correlation"]
+
+
+def test_validation_has_no_measurement_at_the_surface(client: TestClient):
+    """INCOIS gridded ARGO starts at 5 m, so 0 m is null for *every* model.
+
+    The viewer says so in words. If a number ever appears here the copy is
+    lying, and the likeliest cause is somebody filling 0 m from 5 m.
+    """
+    response = client.get("/validation")
+    if response.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    surface = next(r for r in response.json()["stats"] if r["depth"] == 0.0)
+    for key, values in surface["models"].items():
+        assert values["rmse"] is None, f"{key} has a 0 m RMSE against an observation that stops at 5 m"
+
+
+def test_validation_aggregates_are_the_two_we_defend(client: TestClient):
+    """Below-surface and thermocline, with the network's seed spread.
+
+    Without these the viewer aggregates the per-depth column itself and invents
+    a third statistic that no report can regenerate.
+    """
+    response = client.get("/validation")
+    if response.status_code == 404:
+        pytest.skip("reports/argo_validation.csv not present")
+    meta = response.json().get("meta") or {}
+    aggs = meta.get("aggregates")
+    if aggs is None:
+        pytest.skip("reports/argo_validation.json not regenerated yet")
+
+    unet = aggs["models"]["U-Net (Stage B)"]
+    assert unet["seeds"] > 1, "a single-run margin is exactly what CLAIMS.md forbids quoting"
+    assert unet["spread"]["rmse_mean_sub"] > 0
+    assert set(aggs["definition"]) == {"below_surface", "thermocline"}
+
+
+def test_argo_coverage_is_not_parsed_as_a_date(client: TestClient):
+    """/argo/coverage must be declared before /argo/{date}."""
+    response = client.get("/argo/coverage")
+    assert response.status_code == 200
+    body = response.json()
+    assert "source" in body and "months" in body
+
+
+def test_argo_profile_reports_absence_rather_than_404(client: TestClient):
+    """A cell floats do not sample is not an error, and the viewer has to say
+    *why* - "floats do not reach this shelf sea" and "the record stops here"
+    are different statements."""
+    response = client.get("/argo/2021-06-15", params={"lat": 26.0, "lon": 52.0})
+    assert response.status_code == 200
+    body = response.json()
+    if body["available"]:
+        pytest.skip("the Persian Gulf cell has coverage in this cube")
+    assert body["reason"], "an unavailable profile has to explain itself"
+
+
+def test_argo_profile_has_no_surface_observation(client: TestClient):
+    """The 0 m level of the cube is NaN everywhere - INCOIS starts at 5 m."""
+    response = client.get("/argo/2021-06-15", params={"lat": 15.0, "lon": 88.0})
+    assert response.status_code == 200
+    body = response.json()
+    if not body["available"]:
+        pytest.skip("no ARGO cube on disk")
+    assert body["profile"][0]["depth_m"] == 0.0
+    assert body["profile"][0]["temp_c"] is None, (
+        "a 0 m observation would mean the cube was filled by extrapolation")
+
+
+def test_argo_out_of_record_differs_from_uncovered(client: TestClient):
+    """Two absences with different causes must not read the same."""
+    old = client.get("/argo/1990-01-01", params={"lat": 15.0, "lon": 88.0})
+    assert old.status_code == 200
+    body = old.json()
+    if body.get("reason") is None:
+        pytest.skip("no ARGO cube on disk")
+    assert not body["available"]
+    assert "1990-01" in body["reason"] or "record" in body["reason"].lower()

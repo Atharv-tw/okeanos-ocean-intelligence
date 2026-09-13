@@ -30,6 +30,7 @@ const initial = {
   followingTrajectory: null,
   simpleMode: false,
   cinematicKey: 0, // increments on region change to trigger camera tween
+  layerMeans: null, // basin mean per standard level, set by OceanScene
 };
 
 function reducer(state, action) {

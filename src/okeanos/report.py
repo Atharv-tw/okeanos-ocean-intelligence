@@ -729,14 +729,49 @@ def argo_figure(found: list[tuple[str, dict, dict]], path: Path, product: str) -
     log.info("figure -> %s", path)
 
 
-def _argo_sidecar(product: str, meta: dict, unet_meta: dict, path: Path) -> None:
+def _argo_sidecar(product: str, meta: dict, unet_meta: dict, path: Path,
+                  found: list[tuple[str, dict, dict]] | None = None) -> None:
     """What the CSV beside it is a measurement *of*.
 
     The API serves these numbers to the viewer, and a skill figure without its
     reference product, its period and its scope is a number a reader will
     reasonably assume is the error at the point they clicked. The CSV has no
     room for that, so it travels here.
+
+    It also carries the two aggregates this project actually defends -
+    below-surface and thermocline, defined in `evaluate.py` - because a viewer
+    left to aggregate the per-depth column itself will invent a third one. A
+    flat mean over fifteen levels appears in no report here and cannot be
+    regenerated; a mean of *signed* bias is worse still, since +1.5 degC at
+    100 m partly cancels -0.3 at 1000 m and the result describes nothing.
+
+    And the provenance: the cleaning counts, the axis-orientation check and the
+    masking sensitivity. All of it is already recorded per model in `results/`;
+    none is recomputed here. `results/` is gitignored and dockerignored, so
+    `reports/` is the only place it can reach a deployed API.
     """
+    aggregates = None
+    if found:
+        aggregates = {
+            "definition": {
+                "below_surface": ("mean over the 14 levels below 0 m; 0 m is excluded "
+                                  "because the SST input very nearly determines it"),
+                "thermocline": "mean over 50-200 m inclusive",
+            },
+            "models": {},
+        }
+        for label, arrays, m in found:
+            entry = dict(_argo_aggs(arrays, m))
+            n = len(m.get("seeds") or [])
+            if n > 1:
+                entry["seeds"] = n
+                entry["spread"] = dict(m.get("spread") or {})
+            aggregates["models"][label] = entry
+
+    provenance = {k: unet_meta[k] for k in ("cleaning", "orientation_r_5m", "sensitivity",
+                                            "scoring_event") if unet_meta.get(k)}
+    provenance["regenerate"] = "python -m okeanos.validate_argo && python -m okeanos.report"
+
     path.write_text(json.dumps({
         "product": product,
         "source": meta.get("argo_description"),
@@ -748,6 +783,8 @@ def _argo_sidecar(product: str, meta: dict, unet_meta: dict, path: Path) -> None
         "seeds": len(unet_meta.get("seeds") or []),
         "note": ("Basin-wide skill against independent gridded ARGO over the "
                  "matched months. Not the error at any particular point."),
+        "aggregates": aggregates,
+        "provenance": provenance,
     }, indent=2) + "\n", encoding="utf-8")
 
 
@@ -1089,7 +1126,7 @@ def write_argo_report() -> bool:
 
     _argo_csv(found, REPORTS / "argo_validation.csv")
     _argo_sidecar(names[head], meta, metas.get("U-Net (Stage B)", {}),
-                  REPORTS / "argo_validation.json")
+                  REPORTS / "argo_validation.json", found)
     (REPORTS / "argo_validation.md").write_text("\n".join(lines), encoding="utf-8")
     log.info("wrote %s", REPORTS / "argo_validation.md")
     return True

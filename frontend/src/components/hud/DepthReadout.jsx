@@ -34,9 +34,16 @@ export default function DepthReadout() {
       
       <div className="w-px h-10 bg-white/10" />
       
-      <div className="flex flex-col justify-center items-center opacity-70">
-        <div className="label-caps mb-0.5">Scroll to dive</div>
-        <div className="font-mono text-xs text-slate-400">↕</div>
+      {/* The selected level's basin-mean temperature, published by OceanScene
+          when a volume loads. A level with no data shows a dash rather than a
+          number from another day. */}
+      <div data-testid="depth-temperature" className="flex flex-col justify-center items-center min-w-[88px]">
+        <div className="label-caps mb-0.5">Temperature</div>
+        <div className="font-mono text-sm font-bold text-white">
+          {state.layerMeans?.[state.depthIndex] == null
+            ? "—"
+            : `${state.layerMeans[state.depthIndex].toFixed(1)} °C`}
+        </div>
       </div>
     </div>
   );

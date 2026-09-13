@@ -1,36 +1,14 @@
 import { useMemo } from "react";
 import * as THREE from "three";
-import { PALETTES, sampleColor } from "@/lib/palette";
+import { PALETTES } from "@/lib/palette";
 import { WORLD } from "@/components/three/OceanScene";
-
-function buildTexture(data, nx, ny, palette, min, max, log) {
-  const size = nx * ny;
-  const buf = new Uint8Array(size * 4);
-  const flat = data.flat();
-  const range = max - min || 1;
-  for (let idx = 0; idx < size; idx++) {
-    const v = flat[idx];
-    let t = (v - min) / range;
-    if (log) t = Math.log10(Math.max(1e-3, t * 9 + 1));
-    const [r, g, b] = sampleColor(t, palette);
-    buf[idx * 4] = r;
-    buf[idx * 4 + 1] = g;
-    buf[idx * 4 + 2] = b;
-    buf[idx * 4 + 3] = 255;
-  }
-  const tex = new THREE.DataTexture(buf, nx, ny, THREE.RGBAFormat);
-  tex.needsUpdate = true;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearFilter;
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  return tex;
-}
+import { buildSliceTexture } from "@/lib/sliceTexture";
 
 export default function DepthSlice({ slice, state, isActive, nx, ny }) {
   const palette = PALETTES[state.paletteName] || PALETTES.thermal;
   const tex = useMemo(
     () =>
-      buildTexture(
+      buildSliceTexture(
         slice.data,
         nx,
         ny,
