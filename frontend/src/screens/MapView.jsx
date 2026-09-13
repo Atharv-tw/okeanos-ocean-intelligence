@@ -373,19 +373,7 @@ export default function MapView({ onSelectPoint, selectedPoint: point, onViewCha
           </div>
         )}
 
-        {(metaError || error) && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/70 p-6 backdrop-blur-sm">
-            <div className="hud-panel max-w-md p-6 text-center">
-              <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-rose-400" />
-              <h2 className="font-mono text-base font-bold text-white">
-                {metaError ? "Not showing this" : "No field to show"}
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-300">
-                {metaError || error.message || error}
-              </p>
-            </div>
-          </div>
-        )}
+
 
         {hover && (
           <div
