@@ -28,8 +28,8 @@ function signed(v, digits = 2) {
 }
 
 const TOOLTIP = {
-  background: "rgba(2,17,36,0.95)",
-  border: "1px solid rgba(0,240,255,0.3)",
+  background: "#021124",
+  border: "1px solid rgba(0,240,255,0.4)",
   fontSize: 11,
   borderRadius: 8,
 };
@@ -194,6 +194,8 @@ function DepthChart({ stats, metric, activeDepth, showClimatology, onPickDepth, 
         />
         <Tooltip
           contentStyle={TOOLTIP}
+          labelStyle={{ color: "#e2e8f0", fontWeight: 700 }}
+          itemStyle={{ color: "#e2e8f0" }}
           formatter={(v, n) => [v == null ? "—" : v.toFixed(3), SERIES[n]?.name ?? n]}
           labelFormatter={(d) => `${d} m`}
         />

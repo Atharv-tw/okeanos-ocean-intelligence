@@ -102,9 +102,14 @@ const SKILL_CHARTS = [
 ];
 
 const TOOLTIP_STYLE = {
-  background: "rgba(2,17,36,0.95)", border: "1px solid rgba(0,240,255,0.3)",
-  borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 11,
+  background: "#021124", border: "1px solid rgba(0,240,255,0.4)",
+  borderRadius: 8, fontFamily: "JetBrains Mono", fontSize: 12,
 };
+// Recharts colours each tooltip row by its series fill. These bars are coloured
+// per depth through <Cell>, so the series has no fill and the text came out
+// near-black on a dark box. Set it explicitly.
+const TOOLTIP_LABEL = { color: "#e2e8f0", fontWeight: 700, marginBottom: 4 };
+const TOOLTIP_ITEM = { color: "#e2e8f0" };
 
 /**
  * One metric by depth, reconstruction beside GLORYS.
@@ -132,6 +137,8 @@ function SkillChart({ chart, stats, activeDepth, onPick, height }) {
     <Tooltip
       key="t"
       contentStyle={TOOLTIP_STYLE}
+      labelStyle={TOOLTIP_LABEL}
+      itemStyle={TOOLTIP_ITEM}
       cursor={{ fill: "rgba(0,240,255,0.06)" }}
       labelFormatter={(d) => `${d} m`}
       formatter={(v, n) => [v == null ? "no observation" : v.toFixed(3), n === "unet" ? "Reconstruction" : "GLORYS"]}
@@ -144,12 +151,12 @@ function SkillChart({ chart, stats, activeDepth, onPick, height }) {
         <BarChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: -12 }} barGap={1} onClick={pick}>
           {common}
           {chart.key === "bias" && <ReferenceLine y={0} stroke="#64748b" />}
-          <Bar dataKey="unet" radius={[2, 2, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="unet" fill={chart.accent} radius={[2, 2, 0, 0]} isAnimationActive={false}>
             {data.map((d) => (
               <Cell key={d.depth} fill={chart.accent} fillOpacity={d.depth === activeDepth ? 1 : 0.45} />
             ))}
           </Bar>
-          <Bar dataKey="glorys" radius={[2, 2, 0, 0]} isAnimationActive={false}>
+          <Bar dataKey="glorys" fill="#94a3b8" radius={[2, 2, 0, 0]} isAnimationActive={false}>
             {data.map((d) => (
               <Cell key={d.depth} fill="#94a3b8" fillOpacity={d.depth === activeDepth ? 0.9 : 0.35} />
             ))}
