@@ -3,6 +3,8 @@
 Reconstructing the three-dimensional temperature field of the North Indian Ocean
 from surface satellite observations alone.
 
+**[Watch the demo](https://youtu.be/uufrmJR8MEI)** · **[Live site](https://okeanos-pirates.vercel.app)**
+
 **Smart India Hackathon 2026 — Problem Statement [SIH26066](https://sih.gov.in/sih2026PS)**
 (*OceanEmbed: Satellite Embedding-Based Deep Learning Framework for Reconstruction
 of Subsurface Ocean Temperature from Surface Satellite Observations*),
